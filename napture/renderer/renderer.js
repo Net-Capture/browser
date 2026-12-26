@@ -6769,7 +6769,7 @@ function renderDownloadsList(items) {
   listEl.innerHTML = '';
 
   if (!items || items.length === 0) {
-    listEl.innerHTML = `<div style="padding: 24px; text-align: center; color: #565f89; font-size: 12px;">${escapeHtml(t('no_recent_downloads'))}</div>`;
+    listEl.innerHTML = `<div style="padding: 12px; text-align: center; color: #565f89; font-size: 12px;">${escapeHtml(t('no_recent_downloads'))}</div>`;
     return;
   }
 
@@ -7434,7 +7434,7 @@ function renderHistoryList(items) {
   listEl.innerHTML = '';
 
   if (!items || items.length === 0) {
-    listEl.innerHTML = '<div style="padding: 24px; text-align: center; color: #565f89; font-size: 12px;">No history entries</div>';
+    listEl.innerHTML = '<div style="padding: 12px; text-align: center; color: #565f89; font-size: 12px;">No history entries</div>';
     return;
   }
 
@@ -10139,7 +10139,7 @@ function renderOmnibarDownloadsList(items) {
   listEl.innerHTML = '';
 
   if (!items || items.length === 0) {
-    listEl.innerHTML = `<div style="padding: 24px; text-align: center; color: #9ca3af; font-size: 12.5px;">${escapeHtml(t('no_recent_downloads'))}</div>`;
+    listEl.innerHTML = `<div style="padding: 12px; text-align: center; color: #9ca3af; font-size: 12.5px;">${escapeHtml(t('no_recent_downloads'))}</div>`;
     return;
   }
 
@@ -10277,7 +10277,7 @@ function renderOmnibarHistoryList(items) {
 
   const recents = (items || []).slice(0, 15);
   if (recents.length === 0) {
-    listEl.innerHTML = `<div style="padding: 24px; text-align: center; color: #9ca3af; font-size: 12.5px;">${escapeHtml(t('no_browsing_history'))}</div>`;
+    listEl.innerHTML = `<div style="padding: 12px; text-align: center; color: #9ca3af; font-size: 12.5px;">${escapeHtml(t('no_browsing_history'))}</div>`;
     return;
   }
 
@@ -10736,7 +10736,7 @@ if (typeof module !== 'undefined' && module.exports) {
     margin: 0;
   }
   #remote-tab-overlay .remote-body {
-    padding: var(--nb-space-9) var(--nb-space-8);
+    padding: var(--nb-space-7) var(--nb-space-6);
     gap: var(--nb-space-2);
   }
   #remote-tab-overlay .remote-icon {
@@ -10750,7 +10750,7 @@ if (typeof module !== 'undefined' && module.exports) {
     color: var(--nb-text-muted);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  #remote-tab-overlay .remote-desc { margin: 0 0 var(--nb-space-6); }
+  #remote-tab-overlay .remote-desc { margin: 0 0 var(--nb-space-4); }
   #remote-tab-overlay .remote-actions {
     display: flex; gap: var(--nb-space-4); justify-content: center; flex-wrap: wrap;
   }

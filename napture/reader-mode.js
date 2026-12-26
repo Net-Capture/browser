@@ -737,7 +737,7 @@
       opacity: 0.72;
     }
     .nb-reader-scroll { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
-    .nb-reader-article { max-width: 44rem; margin: 0 auto; padding: 48px 28px 96px; }
+    .nb-reader-article { max-width: 44rem; margin: 0 auto; padding: 32px 24px 64px; }
     .nb-reader-title {
       font-size: clamp(1.9rem, 4vw, 2.6rem);
       line-height: 1.2;

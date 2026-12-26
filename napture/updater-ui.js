@@ -35,7 +35,7 @@ const FALLBACK_HTML = `<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 18px 20px 16px;
+      padding: 12px 16px;
       border-bottom: 1px solid var(--nb-border-subtle);
     }
     .brand-logo { width: 30px; height: 30px; object-fit: contain; }
@@ -56,7 +56,7 @@ const FALLBACK_HTML = `<!DOCTYPE html>
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 16px 20px;
+      padding: 12px 16px;
     }
     .status-title { font-size: 16px; font-weight: 600; line-height: 1.25; }
     .status-subtitle {
@@ -68,7 +68,7 @@ const FALLBACK_HTML = `<!DOCTYPE html>
     }
     .progress-track {
       height: 6px;
-      margin-top: 14px;
+      margin-top: 10px;
       border-radius: 9999px;
       background: var(--nb-bg-input);
       overflow: hidden;

@@ -97,12 +97,12 @@ function buildHistoryPage() {
 
     /* Sticky search header. The input itself is the shared .nb-input-group. */
     .top-bar {
-      height: 61px;
+      height: 48px;
       background-color: var(--nb-bg-app);
       border-bottom: 1px solid var(--nb-border-subtle);
       display: flex;
       align-items: center;
-      padding: 0 var(--nb-space-10);
+      padding: 0 var(--nb-space-7);
       flex-shrink: 0;
     }
 
@@ -112,7 +112,7 @@ function buildHistoryPage() {
     }
 
     .view-tabs-header {
-      margin-bottom: var(--nb-space-6);
+      margin-bottom: var(--nb-space-4);
     }
 
     /* Batch bar: a shared card with shared buttons. */
@@ -122,7 +122,7 @@ function buildHistoryPage() {
       align-items: center;
       justify-content: space-between;
       padding: var(--nb-space-4) var(--nb-space-5);
-      margin-bottom: var(--nb-space-6);
+      margin-bottom: var(--nb-space-4);
       border-color: var(--nb-border-focus);
       box-shadow: var(--nb-shadow-md);
     }
@@ -147,7 +147,7 @@ function buildHistoryPage() {
 
     /* Groups use .nb-section + .nb-card--list; rows use .nb-list-item. */
     .group-section {
-      margin-bottom: var(--nb-space-8);
+      margin-bottom: var(--nb-space-6);
       animation: nb-fade-in var(--nb-duration-moderate) ease both;
     }
 
@@ -157,7 +157,7 @@ function buildHistoryPage() {
 
     /* Date/type headings are list labels, not page section headings. */
     .group-section .nb-section__header {
-      margin-bottom: var(--nb-space-4);
+      margin-bottom: var(--nb-space-3);
     }
 
     .group-section .nb-section__title {

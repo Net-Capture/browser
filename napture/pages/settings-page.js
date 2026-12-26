@@ -886,7 +886,7 @@ PAGE_DATA.releaseNotesSource
 
       if (!currentSnippets || currentSnippets.length === 0) {
         const empty = document.createElement('div');
-        empty.style.cssText = 'color: var(--text-muted); font-size: 12px; padding: 20px; text-align: center;';
+        empty.style.cssText = 'color: var(--text-muted); font-size: 12px; padding: 12px; text-align: center;';
         empty.textContent = 'No snippets set! Add one above, then type its .key in the address bar.';
         container.appendChild(empty);
         return;
@@ -896,7 +896,7 @@ PAGE_DATA.releaseNotesSource
         const row = document.createElement('div');
         row.className = 'card-row snippet-item-row';
         row.dataset.index = String(idx);
-        row.style.cssText = 'display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 20px;';
+        row.style.cssText = 'display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px;';
 
         const makeInput = (className, value, placeholder) => {
           const input = document.createElement('input');
@@ -937,7 +937,7 @@ PAGE_DATA.releaseNotesSource
         row.appendChild(urlCell);
 
         const removeCell = document.createElement('div');
-        removeCell.style.cssText = 'display: flex; align-items: flex-end; margin-top: 14px;';
+        removeCell.style.cssText = 'display: flex; align-items: flex-end; margin-top: 10px;';
         const removeBtn = document.createElement('button');
         removeBtn.className = 'btn nb-btn btn-danger btn-remove-snippet nb-btn--danger';
         removeBtn.dataset.index = String(idx);
