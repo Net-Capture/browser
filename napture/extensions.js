@@ -6,9 +6,10 @@ const { app, session } = require('electron');
 const https = require('https');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 const { SHIM_SOURCE } = require('./extension-api-shim');
-const { verifyCrx3Signature, EXTENSION_UNVERIFIED_MESSAGE } = require('./crx-verify');
+const { verifyCrx3Signature, extensionIdFromPublicKey, EXTENSION_UNVERIFIED_MESSAGE } = require('./crx-verify');
 
 let i18n = null;
 try {
@@ -26,6 +27,11 @@ const STORE_ID_PATTERN = /^[a-p]{32}$/;
 const EXTENSIONS_DIR_NAME = 'extensions';
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const UPDATE_MARKER_NAME = '.last-update-check';
+const ZIP_META_NAME = '.napture-zip.json';
+// Caps for an extension installed from a .zip. A zip bomb is refused before
+// extraction and again while files are written.
+const MAX_ZIP_FILES = 2000;
+const MAX_ZIP_TOTAL_BYTES = 50 * 1024 * 1024;
 
 // id -> { id, dir, name, version, manifest, popupPath, iconDataUrl, hasAction }
 const installed = new Map();
@@ -635,6 +641,315 @@ async function installFromStore(input) {
   }
 }
 
+function isZipInstalledDir(dir) {
+  try {
+    return fs.existsSync(path.join(dir, ZIP_META_NAME));
+  } catch (e) {
+    return false;
+  }
+}
+
+function getZipLimits(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const maxFiles = Number.isInteger(opts.maxFiles) && opts.maxFiles > 0 ? opts.maxFiles : MAX_ZIP_FILES;
+  const maxTotalBytes = Number.isFinite(opts.maxTotalBytes) && opts.maxTotalBytes > 0
+    ? opts.maxTotalBytes
+    : MAX_ZIP_TOTAL_BYTES;
+  return { maxFiles, maxTotalBytes };
+}
+
+function isSymlinkZipEntry(entry) {
+  const attr = entry && entry.header ? Number(entry.header.attr) || 0 : 0;
+  if (!attr) return false;
+  const unixMode = (attr >>> 16) & 0xffff;
+  return (unixMode & 0o170000) === 0o120000;
+}
+
+// Reject zip entries that could escape the install folder. Returns the clean
+// relative path, or null for macOS junk that should not be unpacked.
+function normalizeZipEntryPath(entryName) {
+  if (typeof entryName !== 'string' || !entryName) return null;
+  if (entryName.includes('\0')) {
+    throw new Error(t('ext_zip_unsafe_path', { path: entryName }));
+  }
+  const normalized = entryName.replace(/\\/g, '/');
+  if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
+    throw new Error(t('ext_zip_unsafe_path', { path: entryName }));
+  }
+  const parts = normalized.split('/').filter((part) => part !== '' && part !== '.');
+  if (parts.some((part) => part === '..')) {
+    throw new Error(t('ext_zip_unsafe_path', { path: entryName }));
+  }
+  if (!parts.length) return null;
+  if (parts[0] === '__MACOSX' || parts[parts.length - 1] === '.DS_Store') return null;
+  return parts.join('/');
+}
+
+// Read the zip directory without extracting anything. Checks every path, skips
+// symlinks and refuses archives that exceed the file count or size caps.
+function collectZipEntries(zip, limits) {
+  const entries = [];
+  let totalBytes = 0;
+  let rawEntries;
+  try {
+    rawEntries = zip.getEntries();
+  } catch (e) {
+    throw new Error(t('ext_zip_invalid'));
+  }
+  for (const entry of rawEntries) {
+    const rawName = entry.entryName;
+    const normalized = normalizeZipEntryPath(rawName);
+    if (!normalized) continue;
+    if (isSymlinkZipEntry(entry)) continue;
+    if (entry.isDirectory || /\/$/.test(rawName)) continue;
+    if (entries.length + 1 > limits.maxFiles) {
+      throw new Error(t('ext_zip_too_many_files', { max: limits.maxFiles }));
+    }
+    const size = Number(entry.header && entry.header.size) || 0;
+    totalBytes += size > 0 ? size : 0;
+    if (totalBytes > limits.maxTotalBytes) {
+      throw new Error(t('ext_zip_too_large', { maxMb: Math.max(1, Math.round(limits.maxTotalBytes / (1024 * 1024))) }));
+    }
+    entries.push({ entry, path: normalized });
+  }
+  return entries;
+}
+
+// Find manifest.json at the zip root or inside a single top folder, the shape
+// GitHub gives a downloaded repository.
+function findZipManifestRoot(entries) {
+  const names = new Set(entries.map((entry) => entry.path));
+  if (names.has('manifest.json')) return '';
+  const topFolders = new Set(entries.map((entry) => entry.path.split('/')[0]));
+  if (topFolders.size === 1) {
+    const top = Array.from(topFolders)[0];
+    if (names.has(top + '/manifest.json')) return top + '/';
+  }
+  return null;
+}
+
+function validateZipManifest(raw) {
+  let manifest;
+  try {
+    manifest = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  if (manifest.manifest_version !== 2 && manifest.manifest_version !== 3) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  if (typeof manifest.name !== 'string' || !manifest.name.trim()) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  if (typeof manifest.version !== 'string' || !manifest.version.trim()) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  if (manifest.key !== undefined) {
+    if (typeof manifest.key !== 'string' || !manifest.key.trim()) {
+      throw new Error(t('ext_zip_bad_manifest'));
+    }
+    try {
+      const keyBytes = Buffer.from(manifest.key.replace(/\s+/g, ''), 'base64');
+      if (!keyBytes.length) throw new Error('empty key');
+      crypto.createPublicKey({ key: keyBytes, format: 'der', type: 'spki' });
+    } catch (e) {
+      throw new Error(t('ext_zip_bad_manifest'));
+    }
+  }
+  return manifest;
+}
+
+function findZipInstalledByName(name) {
+  const root = getExtensionsRoot();
+  let entries = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch (e) {
+    return null;
+  }
+  const wanted = String(name || '').trim();
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isValidExtensionId(entry.name)) continue;
+    const dir = resolveExtensionDir(entry.name);
+    if (!dir || !isZipInstalledDir(dir)) continue;
+    const manifest = readManifest(dir);
+    if (manifest && String(manifest.name || '').trim() === wanted) {
+      return { id: entry.name, dir, manifest };
+    }
+  }
+  return null;
+}
+
+// Install an extension from a local .zip file. The archive is unpacked into a
+// temporary folder under the extensions root, checked, then moved into place
+// through the same load path the store installer uses.
+async function installFromZip(input, options = {}) {
+  const limits = getZipLimits(options);
+  const zipPath = typeof input === 'string' ? input.trim() : '';
+  if (!zipPath || !/\.zip$/i.test(zipPath)) {
+    throw new Error(t('ext_zip_wrong_type'));
+  }
+  let stat;
+  try {
+    stat = fs.statSync(zipPath);
+  } catch (e) {
+    throw new Error(t('ext_zip_not_found'));
+  }
+  if (!stat.isFile()) {
+    throw new Error(t('ext_zip_wrong_type'));
+  }
+
+  let zip;
+  try {
+    zip = new AdmZip(zipPath);
+  } catch (e) {
+    throw new Error(t('ext_zip_invalid'));
+  }
+  const zipEntries = collectZipEntries(zip, limits);
+  const prefix = findZipManifestRoot(zipEntries);
+  if (prefix === null) {
+    throw new Error(t('ext_zip_no_manifest'));
+  }
+  const manifestEntry = zipEntries.find((item) => item.path === prefix + 'manifest.json');
+  if (!manifestEntry) {
+    throw new Error(t('ext_zip_no_manifest'));
+  }
+  const manifest = validateZipManifest(manifestEntry.entry.getData().toString('utf8'));
+
+  const root = getExtensionsRoot();
+  fs.mkdirSync(root, { recursive: true });
+
+  // The folder must be named after the extension ID Chromium will assign. A
+  // manifest key fixes the ID. When a zip has no key, reuse the key of an
+  // earlier zip install with the same name so a newer zip updates it in place.
+  let id = null;
+  let keyBase64 = null;
+  if (typeof manifest.key === 'string' && manifest.key.trim()) {
+    keyBase64 = manifest.key.replace(/\s+/g, '');
+    id = extensionIdFromPublicKey(Buffer.from(keyBase64, 'base64'));
+  } else {
+    const existing = findZipInstalledByName(manifest.name);
+    const existingKey = existing && existing.manifest && typeof existing.manifest.key === 'string'
+      ? existing.manifest.key.replace(/\s+/g, '')
+      : '';
+    if (existing && existingKey) {
+      keyBase64 = existingKey;
+      id = extensionIdFromPublicKey(Buffer.from(keyBase64, 'base64'));
+    }
+  }
+  if (!keyBase64) {
+    const generated = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    keyBase64 = generated.publicKey
+      .export({ type: 'spki', format: 'der' })
+      .toString('base64');
+    id = extensionIdFromPublicKey(Buffer.from(keyBase64, 'base64'));
+  }
+  if (!isValidExtensionId(id)) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  const targetDir = resolveExtensionDir(id);
+  if (!targetDir) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+
+  const suffix = process.pid + '-' + crypto.randomBytes(6).toString('hex');
+  const tmpDir = path.join(root, '.zip-install-' + suffix);
+  const backupDir = path.join(root, '.zip-backup-' + suffix);
+  if (!isInsideExtensionsRoot(tmpDir) || !isInsideExtensionsRoot(backupDir)) {
+    throw new Error(t('ext_zip_bad_manifest'));
+  }
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(backupDir, { recursive: true, force: true });
+  fs.mkdirSync(tmpDir, { recursive: true });
+
+  let movedOld = false;
+  let installedNew = false;
+  try {
+    let remaining = limits.maxTotalBytes;
+    for (const item of zipEntries) {
+      if (prefix && !item.path.startsWith(prefix)) continue;
+      const relative = prefix ? item.path.slice(prefix.length) : item.path;
+      if (!relative) continue;
+      if (relative === ZIP_META_NAME) continue;
+      const target = path.resolve(tmpDir, relative);
+      if (!isPathInside(tmpDir, target)) {
+        throw new Error(t('ext_zip_unsafe_path', { path: item.path }));
+      }
+      const data = item.entry.getData();
+      if (data.length > remaining) {
+        throw new Error(t('ext_zip_too_large', { maxMb: Math.max(1, Math.round(limits.maxTotalBytes / (1024 * 1024))) }));
+      }
+      remaining -= data.length;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, data);
+    }
+
+    const storedManifest = { ...manifest, key: keyBase64 };
+    fs.writeFileSync(path.join(tmpDir, 'manifest.json'), JSON.stringify(storedManifest, null, 2));
+    fs.writeFileSync(path.join(tmpDir, ZIP_META_NAME), JSON.stringify({
+      source: 'zip',
+      name: manifest.name,
+      zipFileName: path.basename(zipPath),
+      installedAt: Date.now()
+    }, null, 2));
+
+    if (fs.existsSync(targetDir)) {
+      fs.rmSync(backupDir, { recursive: true, force: true });
+      // Unload before swapping folders so Chromium reads the new files and the
+      // same extension ID keeps its sign-in state and saved settings.
+      for (const ses of sessionsForExtensions()) {
+        try { if (ses.extensions && typeof ses.extensions.removeExtension === 'function') ses.extensions.removeExtension(id); } catch (e) {}
+      }
+      installed.delete(id);
+      extensionDirs.delete(id);
+      fs.renameSync(targetDir, backupDir);
+      movedOld = true;
+    }
+    fs.renameSync(tmpDir, targetDir);
+    installedNew = true;
+
+    try {
+      const descriptor = await loadFromDir(targetDir, id);
+      if (movedOld) {
+        try { fs.rmSync(backupDir, { recursive: true, force: true }); } catch (e) {}
+        movedOld = false;
+      }
+      return descriptor;
+    } catch (loadError) {
+      try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch (e) {}
+      installedNew = false;
+      if (movedOld && fs.existsSync(backupDir)) {
+        try {
+          fs.renameSync(backupDir, targetDir);
+          movedOld = false;
+        } catch (e) {}
+        installed.delete(id);
+        try { await loadFromDir(targetDir, id); } catch (e) {}
+      }
+      throw loadError;
+    }
+  } catch (err) {
+    if (installedNew) {
+      try { fs.rmSync(targetDir, { recursive: true, force: true }); } catch (e) {}
+    }
+    if (movedOld && fs.existsSync(backupDir) && !fs.existsSync(targetDir)) {
+      try {
+        fs.renameSync(backupDir, targetDir);
+        movedOld = false;
+      } catch (e) {}
+    }
+    throw err;
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
+    if (!movedOld) {
+      try { fs.rmSync(backupDir, { recursive: true, force: true }); } catch (e) {}
+    }
+  }
+}
+
 // Chrome updates installed extensions in the background. Napture loads unpacked
 // folders, so without this check an extension installed months ago stays on its
 // old code forever. That left Proton Pass on versions before its passkey fixes
@@ -645,6 +960,9 @@ async function updateFromStore(input, options = {}) {
   const targetDir = resolveExtensionDir(id);
   if (!targetDir) throw new Error('Invalid extension ID');
   if (!fs.existsSync(path.join(targetDir, 'manifest.json'))) return null;
+  // A zip-installed extension is updated by installing a newer zip, not from
+  // the Chrome Web Store.
+  if (isZipInstalledDir(targetDir)) return null;
 
   const current = installed.get(id);
   const localManifest = readManifest(targetDir) || {};
@@ -803,6 +1121,7 @@ module.exports = {
   init,
   list,
   installFromStore,
+  installFromZip,
   updateFromStore,
   updateAll,
   compareVersions,

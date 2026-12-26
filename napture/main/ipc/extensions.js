@@ -346,6 +346,17 @@ module.exports = function registerExtensionIpc(deps) {
     return ext;
   });
 
+  ipcMain.handle('extensions:install-zip', async (event, zipPath) => {
+    if (!isTrustedExtensionSender(event)) {
+      throw new Error('Not allowed');
+    }
+    const ext = await extensionHost.installFromZip(zipPath);
+    addExtensionToolbarButton(ext);
+    broadcastExtensionsChanged();
+    refreshExtensionContextMenus(ext.id).catch(() => {});
+    return ext;
+  });
+
   ipcMain.handle('extensions:remove', async (event, extensionId) => {
     if (!isTrustedExtensionSender(event)) {
       throw new Error('Not allowed');
