@@ -123,6 +123,7 @@ const customBackgroundRules = require('./custom-background-rules');
 const siteData = require('./site-data');
 const blockAi = require('./block-ai');
 const permissionPrompts = require('./permission-prompts');
+const { createWebAuthnHandler } = require('./main/webauthn');
 const faviconContrast = require('./favicon-contrast');
 const mediaDownloader = require('./media-download-options');
 const { getWidevineStatus, registerWidevineCdm, startWidevineComponents } = require('./widevine');
@@ -9975,6 +9976,35 @@ app.whenReady().then(async () => {
       });
   }
 
+  // Passkey requests from web pages and extension pages report on the
+  // requesting frame's session. Without a listener Electron cancels
+  // discoverable credentials with NotAllowedError.
+  const webAuthnHandler = createWebAuthnHandler({
+    dialog,
+    webContentsFromFrame: (frame) => {
+      try {
+        return webContents && typeof webContents.fromFrame === 'function'
+          ? webContents.fromFrame(frame)
+          : null;
+      } catch (e) {
+        return null;
+      }
+    },
+    getWindowFromWebContents,
+    isExtensionInstalled: (extensionId) => {
+      if (typeof extensionHost === 'undefined' || !extensionHost) return false;
+      try {
+        if (typeof extensionHost.getDescriptor === 'function') {
+          return Boolean(extensionHost.getDescriptor(extensionId));
+        }
+        if (typeof extensionHost.getPermissions === 'function') {
+          return Boolean(extensionHost.getPermissions(extensionId));
+        }
+      } catch (e) {}
+      return false;
+    }
+  });
+
   function configureSession(targetSession, isDefaultSession = false) {
     // Custom protocols are per-session: the chrome renderer's default session
     // and every container partition each need their own napture:// handler.
@@ -9992,6 +10022,7 @@ app.whenReady().then(async () => {
     targetSession.setPermissionRequestHandler(handlePermissionRequest);
     targetSession.setPermissionCheckHandler(handlePermissionCheck);
     targetSession.setDisplayMediaRequestHandler(handleDisplayMediaRequest);
+    try { webAuthnHandler.attachSession(targetSession); } catch (e) {}
     targetSession.on('will-download', handleWillDownload);
     if (adBlocker) registerAdblockPreload(targetSession);
 
@@ -10019,6 +10050,7 @@ app.whenReady().then(async () => {
         const containerSession = containerStore.getSessionForContainer(container.id);
         if (!containerSession) continue;
         extensionSessionSetup.add(containerSession);
+        try { webAuthnHandler.attachSession(containerSession); } catch (e) {}
         await extensionHost.addSession(containerSession);
       } catch (e) {}
     }
