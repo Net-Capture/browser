@@ -1,7 +1,7 @@
 // Electron Preload script - Exposes safe IPC bridge methods to renderer contexts
 // Do not create new modals; reuse existing ones.
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // Localization for the chrome UI. The i18n module has no dependencies, so the
 // preload can load it directly and hand the renderer synchronous translations.
@@ -419,6 +419,8 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   },
   extensionsList: () => ipcRenderer.invoke('extensions:list'),
   extensionsInstall: (input) => ipcRenderer.invoke('extensions:install', input),
+  extensionsInstallZip: (input) => ipcRenderer.invoke('extensions:install-zip',
+    typeof input === 'string' ? input : (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(input) : '')),
   extensionsRemove: (extensionId) => ipcRenderer.invoke('extensions:remove', extensionId),
   openExtensionPopup: (payload) => ipcRenderer.send('extensions:open-popup', payload),
   hideExtensionPopup: () => ipcRenderer.send('hide-extension-popup'),

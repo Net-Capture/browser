@@ -139,8 +139,8 @@ body {
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
-.g-wrap { max-width: 1180px; margin: 0 auto; padding: 24px 28px 48px; }
-.g-panel { padding: 20px 22px; }
+.g-wrap { max-width: 1180px; margin: 0 auto; padding: 12px 16px 24px; }
+.g-panel { padding: 12px 16px; }
 /* Match the shared page glass over the window material. */
 html.has-window-material[data-nb-surface="page"] .g-panel,
 html.has-window-material[data-nb-surface="page"] .g-sort,
@@ -154,7 +154,7 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
 }
-.g-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.g-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .g-heading { margin-right: auto; min-width: 0; }
 .g-heading h1 { font-size: 17px; font-weight: 650; letter-spacing: -0.2px; }
 .g-status {
@@ -180,12 +180,12 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
 .g-view[hidden] { display: none !important; }
 .g-card {
   background: var(--nb-bg-card); border: 1px solid var(--nb-border-subtle);
-  border-radius: 14px; padding: 22px;
+  border-radius: 14px; padding: 16px;
 }
 .g-empty h2 { font-size: 15px; font-weight: 650; margin-bottom: 8px; }
 .g-empty p { color: var(--nb-text-secondary); max-width: 62ch; line-height: 1.6; }
-.g-steps { margin: 16px 0 0; padding-left: 18px; color: var(--nb-text-secondary); line-height: 1.9; }
-.g-list { display: grid; gap: 8px; margin-top: 16px; }
+.g-steps { margin: 12px 0 0; padding-left: 18px; color: var(--nb-text-secondary); line-height: 1.9; }
+.g-list { display: grid; gap: 8px; margin-top: 12px; }
 .g-device {
   display: flex; align-items: center; gap: 12px; padding: 12px 14px;
   border: 1px solid var(--nb-border-subtle); border-radius: 11px; background: var(--nb-bg-input);
@@ -226,11 +226,11 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
 .g-search-field { flex: 1 1 220px; min-width: 160px; max-width: 420px; }
 .g-foot { display: flex; justify-content: flex-end; margin-top: 14px; min-height: 14px; }
 .g-cache { font-size: 11px; color: var(--nb-info); }
-.g-crumb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 16px 0 0; font-size: 12px; color: var(--nb-text-secondary); }
+.g-crumb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; font-size: 12px; color: var(--nb-text-secondary); }
 .g-crumb b { color: var(--nb-text-primary); font-weight: 600; }
 .g-crumb .g-btn { padding: 5px 10px; }
 .g-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 16px; margin-top: 18px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-top: 12px;
 }
 .g-book {
   text-align: left; padding: 0; overflow: hidden; cursor: pointer; font: inherit;
@@ -247,7 +247,7 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
 .g-book.folder .g-thumb { background: #f6f3eb; }
 .g-book.folder .g-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .g-book.folder .g-thumb svg { width: 46%; height: auto; color: #8b8577; opacity: .9; }
-.g-book-meta { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
+.g-book-meta { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
 .g-book-name {
   font-size: 12.5px; font-weight: 600; color: var(--nb-text-primary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -258,7 +258,7 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
 }
 
 /* A notebook, on this page: the whole page fits one screen, scaled down if need be. */
-.g-reader-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.g-reader-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .g-reader-title { font-size: 14px; font-weight: 650; margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-page-input {
   width: 58px; font: inherit; font-size: 12px; text-align: center; padding: 7px 6px;
@@ -282,7 +282,7 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
 /* Live view: Share's own page, in a native view over this pane (main/grimoire-live.js). The page
    draws itself, so the pane is only the dark frame the view is measured against: no padding or
    border, which would be covered by the view anyway. */
-.g-live-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.g-live-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .g-live-head strong { font-size: 14px; }
 .g-live-note { font-size: 11px; color: var(--nb-text-secondary); margin-right: auto; }
 .g-live-stage {
@@ -292,18 +292,18 @@ html.has-window-material[data-nb-surface="page"] .g-live-stage {
 }
 .g-modal {
   position: fixed; inset: 0; z-index: 60; display: none; place-items: center;
-  background: rgba(11,12,17,.72); padding: 20px;
+  background: rgba(11,12,17,.72); padding: 16px;
 }
 .g-modal.open { display: grid; }
 .g-dialog {
   width: 100%; max-width: 380px; background: var(--nb-bg-panel);
-  border: 1px solid var(--nb-border); border-radius: 16px; padding: 22px;
+  border: 1px solid var(--nb-border); border-radius: 16px; padding: 16px;
 }
 .g-dialog h2 { font-size: 15px; font-weight: 650; margin-bottom: 6px; }
 .g-dialog p { font-size: 12px; line-height: 1.6; color: var(--nb-text-secondary); }
 /* The number both screens show while pairing: large, so it is read and compared, never typed. */
 .g-number {
-  margin: 18px 0 6px; padding: 12px 14px; font-size: 34px; font-weight: 650; letter-spacing: 4px;
+  margin: 12px 0 6px; padding: 12px 14px; font-size: 34px; font-weight: 650; letter-spacing: 4px;
   text-align: center; font-variant-numeric: tabular-nums; color: var(--nb-text-primary);
   background: var(--nb-bg-input); border: 1px solid var(--nb-border-subtle); border-radius: 10px;
 }

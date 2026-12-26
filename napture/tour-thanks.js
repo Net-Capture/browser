@@ -68,7 +68,7 @@ function buildTourThanksPage(logoBase64) {
       display: flex;
       align-items: center;
       gap: var(--nb-space-5);
-      padding: 18px var(--nb-space-8) 14px;
+      padding: 12px 16px 10px;
       border-bottom: 1px solid var(--nb-border-subtle);
     }
 
@@ -97,7 +97,7 @@ function buildTourThanksPage(logoBase64) {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 6px 28px 10px;
+      padding: 6px 16px 10px;
       text-align: center;
     }
 
@@ -136,7 +136,7 @@ function buildTourThanksPage(logoBase64) {
       z-index: 3;
       display: flex;
       justify-content: flex-end;
-      padding: 0 var(--nb-space-8) 18px;
+      padding: 0 16px 12px;
     }
 
     .thanks-actions .nb-btn {

@@ -2,7 +2,7 @@
 
 // Preload for the Settings window. The page is local, so it gets only the
 // bridge methods it needs to read and change settings.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const subscribe = (channel, callback) => {
   const subscription = (event, ...args) => callback(...args);
@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   onSystemPageThemeChanged: (callback) => subscribe('system-page-theme-changed', (theme) => callback(theme)),
   extensionsList: () => ipcRenderer.invoke('extensions:list'),
   extensionsInstall: (input) => ipcRenderer.invoke('extensions:install', input),
+  extensionsInstallZip: (input) => ipcRenderer.invoke('extensions:install-zip',
+    typeof input === 'string' ? input : (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(input) : '')),
   extensionsRemove: (extensionId) => ipcRenderer.invoke('extensions:remove', extensionId),
   onExtensionsChanged: (callback) => subscribe('extensions-changed', (data) => callback(data)),
   getContainers: () => ipcRenderer.invoke('containers:get-state'),

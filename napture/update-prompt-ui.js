@@ -72,7 +72,7 @@ function getUpdatePromptHtml(logoBase64, version) {
       display: flex;
       align-items: center;
       gap: var(--nb-space-5);
-      padding: 18px var(--nb-space-8) 14px;
+      padding: 12px 16px 10px;
       border-bottom: 1px solid var(--nb-border-subtle);
     }
 
@@ -111,7 +111,7 @@ function getUpdatePromptHtml(logoBase64, version) {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 14px var(--nb-space-8);
+      padding: 12px 16px;
     }
 
     .update-prompt-title {
@@ -144,7 +144,7 @@ function getUpdatePromptHtml(logoBase64, version) {
       display: flex;
       justify-content: flex-end;
       gap: 8px;
-      padding: 0 var(--nb-space-8) 18px;
+      padding: 0 16px 12px;
     }
 
     .update-prompt-actions .nb-btn {

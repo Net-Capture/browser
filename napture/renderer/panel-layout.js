@@ -3399,17 +3399,17 @@
     app.style.setProperty('--sidebar-cutoff-left-width', leftWidth + 'px');
     app.style.setProperty('--sidebar-cutoff-right-width', rightWidth + 'px');
     // A vertical panel on either side gets the same 4px page gap; a side
-    // without a panel keeps the 12px window inset. Moving a panel between the
+    // without a panel keeps the 8px window inset. Moving a panel between the
     // left and right docks mirrors the page margins instead of keeping the
     // old left-panel padding.
-    app.style.setProperty('--viewport-gutter-left', (leftPanels.length ? 4 : 12) + 'px');
-    app.style.setProperty('--viewport-gutter-right', (rightPanels.length ? 4 : 12) + 'px');
+    app.style.setProperty('--viewport-gutter-left', (leftPanels.length ? 4 : 8) + 'px');
+    app.style.setProperty('--viewport-gutter-right', (rightPanels.length ? 4 : 8) + 'px');
     // A horizontal panel docked at the top or bottom neighbours the page just
     // like a vertical panel on a side: the page keeps the same 4px gutter
-    // beside it. An edge without a panel keeps the 12px window inset as the
+    // beside it. An edge without a panel keeps the 8px window inset as the
     // floating-card gutter.
-    app.style.setProperty('--viewport-gutter-top', (topPanels.some((panel) => panelOccupiesSpace(panel)) ? 4 : 12) + 'px');
-    app.style.setProperty('--viewport-gutter-bottom', (bottomPanels.some((panel) => panelOccupiesSpace(panel)) ? 4 : 12) + 'px');
+    app.style.setProperty('--viewport-gutter-top', (topPanels.some((panel) => panelOccupiesSpace(panel)) ? 4 : 8) + 'px');
+    app.style.setProperty('--viewport-gutter-bottom', (bottomPanels.some((panel) => panelOccupiesSpace(panel)) ? 4 : 8) + 'px');
     app.style.setProperty('--sidebar-cutoff-top', topHeight + 'px');
     app.style.setProperty('--sidebar-cutoff-bottom', bottomHeight + 'px');
     app.style.setProperty('--sidebar-cutoff-top-rest', topRestHeight + 'px');

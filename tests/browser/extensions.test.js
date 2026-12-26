@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const vm = require('vm');
+const crypto = require('crypto');
+const AdmZip = require('adm-zip');
 
 const { SHIM_MARKER, SHIM_SOURCE } = require('../../napture/extension-api-shim');
 
@@ -562,6 +564,228 @@ describe('Chrome Extension Host', () => {
 
       expect(descriptor.id).toBe(STORE_ID);
       expect(loadExtension).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('installFromZip', () => {
+    const { extensionIdFromPublicKey } = require('../../napture/crx-verify');
+
+    function mockZipLoadExtension() {
+      loadExtension.mockImplementation(async (dir) => {
+        const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+        const id = extensionIdFromPublicKey(Buffer.from(manifest.key, 'base64'));
+        return { id, name: manifest.name, version: manifest.version, manifest };
+      });
+    }
+
+    function writeZip(fileName, entries) {
+      const zip = new AdmZip();
+      for (const [name, spec] of Object.entries(entries)) {
+        const value = spec && typeof spec === 'object' && !Buffer.isBuffer(spec) ? spec : { content: spec };
+        const content = value.content === undefined ? '' : value.content;
+        const entry = zip.addFile(name, Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8'));
+        // adm-zip cleans names on add; set the raw name back to test unsafe paths.
+        if (value.rawName) entry.entryName = value.rawName;
+        if (value.attr !== undefined) entry.attr = value.attr;
+      }
+      const zipPath = path.join(mockUserDataPath, fileName);
+      zip.writeZip(zipPath);
+      return zipPath;
+    }
+
+    function baseManifest(overrides = {}) {
+      return { manifest_version: 3, name: 'Zip Extension', version: '1.0.0', ...overrides };
+    }
+
+    function entryDirs() {
+      const root = extensions.getExtensionsRoot();
+      if (!fs.existsSync(root)) return [];
+      return fs.readdirSync(root).filter((name) => name.startsWith('.zip-'));
+    }
+
+    beforeEach(() => {
+      mockZipLoadExtension();
+    });
+
+    it('installs a zip whose manifest.json is at the root', async () => {
+      const zipPath = writeZip('root.zip', {
+        'manifest.json': JSON.stringify(baseManifest()),
+        'script.js': 'console.log(1);'
+      });
+
+      const ext = await extensions.installFromZip(zipPath);
+
+      expect(ext.id).toMatch(/^[a-p]{32}$/);
+      expect(ext.name).toBe('Zip Extension');
+      const dir = path.join(extensions.getExtensionsRoot(), ext.id);
+      expect(fs.existsSync(path.join(dir, 'manifest.json'))).toBe(true);
+      expect(fs.readFileSync(path.join(dir, 'script.js'), 'utf8')).toBe('console.log(1);');
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+      expect(typeof manifest.key).toBe('string');
+      expect(fs.existsSync(path.join(dir, '.napture-zip.json'))).toBe(true);
+      expect(entryDirs()).toEqual([]);
+      expect(extensions.getDescriptor(ext.id)).toMatchObject({ name: 'Zip Extension' });
+    });
+
+    it('installs a zip whose manifest.json sits inside one top folder', async () => {
+      const zipPath = writeZip('github.zip', {
+        'repo-main/': '',
+        'repo-main/manifest.json': JSON.stringify(baseManifest({ name: 'Top Folder' })),
+        'repo-main/content/runner.js': 'run();'
+      });
+
+      const ext = await extensions.installFromZip(zipPath);
+
+      const dir = path.join(extensions.getExtensionsRoot(), ext.id);
+      expect(fs.existsSync(path.join(dir, 'manifest.json'))).toBe(true);
+      expect(fs.existsSync(path.join(dir, 'content', 'runner.js'))).toBe(true);
+      expect(fs.existsSync(path.join(dir, 'repo-main'))).toBe(false);
+    });
+
+    it('uses the manifest key to pick the extension ID', async () => {
+      const { publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const key = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+      const expectedId = extensionIdFromPublicKey(Buffer.from(key, 'base64'));
+      const zipPath = writeZip('keyed.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Keyed', key }))
+      });
+
+      const ext = await extensions.installFromZip(zipPath);
+
+      expect(ext.id).toBe(expectedId);
+      expect(fs.existsSync(path.join(extensions.getExtensionsRoot(), expectedId, 'manifest.json'))).toBe(true);
+    });
+
+    it('rejects wrong file types and missing files', async () => {
+      const textPath = path.join(mockUserDataPath, 'extension.txt');
+      fs.writeFileSync(textPath, 'hello');
+
+      await expect(extensions.installFromZip(textPath)).rejects.toThrow('Choose a .zip file to install');
+      await expect(extensions.installFromZip('')).rejects.toThrow('Choose a .zip file to install');
+      await expect(extensions.installFromZip(path.join(mockUserDataPath, 'missing.zip')))
+        .rejects.toThrow('The .zip file could not be found');
+      expect(loadExtension).not.toHaveBeenCalled();
+    });
+
+    it('rejects a file that is not a valid zip archive', async () => {
+      const bogus = path.join(mockUserDataPath, 'bogus.zip');
+      fs.writeFileSync(bogus, 'this is not a zip file');
+
+      await expect(extensions.installFromZip(bogus)).rejects.toThrow('not a valid .zip archive');
+      expect(entryDirs()).toEqual([]);
+      expect(loadExtension).not.toHaveBeenCalled();
+    });
+
+    it('rejects a zip with no manifest.json', async () => {
+      const zipPath = writeZip('nomanifest.zip', { 'readme.txt': 'hello' });
+
+      await expect(extensions.installFromZip(zipPath)).rejects.toThrow('no manifest.json');
+      expect(entryDirs()).toEqual([]);
+    });
+
+    it('rejects a zip with a bad manifest.json', async () => {
+      const badManifests = [
+        '{not json',
+        JSON.stringify({ manifest_version: 3, name: 'No version' }),
+        JSON.stringify({ manifest_version: 4, name: 'Bad version', version: '1.0.0' }),
+        JSON.stringify({ manifest_version: 3, name: 'Bad key', version: '1.0.0', key: 'not-a-key' })
+      ];
+      for (let i = 0; i < badManifests.length; i++) {
+        const zipPath = writeZip('bad-' + i + '.zip', { 'manifest.json': badManifests[i] });
+        await expect(extensions.installFromZip(zipPath)).rejects.toThrow('invalid manifest.json');
+      }
+      expect(entryDirs()).toEqual([]);
+      expect(loadExtension).not.toHaveBeenCalled();
+    });
+
+    it('blocks entries that escape the install folder', async () => {
+      const unsafeNames = ['../escape.txt', '/absolute.txt', '..\\escape.txt'];
+      for (let i = 0; i < unsafeNames.length; i++) {
+        const zipPath = writeZip('slip-' + i + '.zip', {
+          'manifest.json': JSON.stringify(baseManifest()),
+          'safe.txt': { content: 'safe', rawName: unsafeNames[i] }
+        });
+        await expect(extensions.installFromZip(zipPath)).rejects.toThrow('unsafe path');
+      }
+      expect(fs.existsSync(path.join(mockUserDataPath, 'escape.txt'))).toBe(false);
+      expect(entryDirs()).toEqual([]);
+      expect(loadExtension).not.toHaveBeenCalled();
+    });
+
+    it('skips symlink entries', async () => {
+      const zipPath = writeZip('symlink.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Symlinks' })),
+        'content.js': 'ok();',
+        'link.js': { content: '/etc/passwd', attr: (0o120777 << 16) >>> 0 }
+      });
+
+      const ext = await extensions.installFromZip(zipPath);
+
+      const dir = path.join(extensions.getExtensionsRoot(), ext.id);
+      expect(fs.existsSync(path.join(dir, 'content.js'))).toBe(true);
+      expect(fs.existsSync(path.join(dir, 'link.js'))).toBe(false);
+      expect(fs.lstatSync(path.join(dir, 'content.js')).isSymbolicLink()).toBe(false);
+    });
+
+    it('refuses a zip with too many files and leaves no temp folder', async () => {
+      const zipPath = writeZip('many.zip', {
+        'manifest.json': JSON.stringify(baseManifest()),
+        'one.js': '1;',
+        'two.js': '2;'
+      });
+
+      await expect(extensions.installFromZip(zipPath, { maxFiles: 2 })).rejects.toThrow('too many files');
+      expect(entryDirs()).toEqual([]);
+      expect(loadExtension).not.toHaveBeenCalled();
+    });
+
+    it('refuses a zip whose unpacked size is too large and leaves no temp folder', async () => {
+      const manifestText = JSON.stringify(baseManifest());
+      const zipPath = writeZip('big.zip', {
+        'manifest.json': manifestText,
+        'big.bin': Buffer.alloc(4096, 0x41)
+      });
+
+      await expect(extensions.installFromZip(zipPath, {
+        maxTotalBytes: Buffer.byteLength(manifestText) + 1024
+      })).rejects.toThrow('too large');
+      expect(entryDirs()).toEqual([]);
+      expect(loadExtension).not.toHaveBeenCalled();
+    });
+
+    it('replaces an earlier zip install with the same name and keeps its ID', async () => {
+      const v1 = writeZip('v1.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Updater', version: '1.0.0' })),
+        'script.js': 'v1();'
+      });
+      const first = await extensions.installFromZip(v1);
+
+      const v2 = writeZip('v2.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Updater', version: '2.0.0' })),
+        'script.js': 'v2();'
+      });
+      const second = await extensions.installFromZip(v2);
+
+      expect(second.id).toBe(first.id);
+      expect(second.version).toBe('2.0.0');
+      const dir = path.join(extensions.getExtensionsRoot(), first.id);
+      expect(fs.readFileSync(path.join(dir, 'script.js'), 'utf8')).toBe('v2();');
+      expect(entryDirs()).toEqual([]);
+      expect(extensions.list().filter((ext) => ext.name === 'Updater')).toHaveLength(1);
+    });
+
+    it('does not let the store updater replace a zip-installed extension', async () => {
+      const zipPath = writeZip('zip.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Local Zip' }))
+      });
+      const ext = await extensions.installFromZip(zipPath);
+      const https = require('https');
+      const getSpy = jest.spyOn(https, 'get').mockImplementation(() => {
+        throw new Error('unexpected network request');
+      });
+
+      await expect(extensions.updateFromStore(ext.id)).resolves.toBeNull();
+      expect(getSpy).not.toHaveBeenCalled();
     });
   });
 

@@ -423,6 +423,10 @@ function buildSettingsPage(options = {}) {
     extension_install_btn: t('extension_install_btn'),
     extension_installed_toast: t('extension_installed_toast'),
     extension_installing: t('extension_installing'),
+    extension_zip_install_label: t('extension_zip_install_label'),
+    extension_zip_install_desc: t('extension_zip_install_desc'),
+    extension_zip_install_btn: t('extension_zip_install_btn'),
+    extension_zip_installed_toast: t('extension_zip_installed_toast'),
     extension_removed_toast: t('extension_removed_toast'),
     extension_removing: t('extension_removing'),
     extension_remove_confirm: t('extension_remove_confirm'),
@@ -526,7 +530,7 @@ function buildSettingsPage(options = {}) {
       background: var(--border-color);
       border-top: 1px solid var(--border-color);
     }
-    .dev-metric { display: flex; flex-direction: column; gap: 3px; padding: 11px 16px; background: var(--bg-card); }
+    .dev-metric { display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; background: var(--bg-card); }
     .dev-metric span { font-size: 11px; color: var(--text-secondary); }
     .dev-metric strong { font-size: 12px; font-weight: 600; color: var(--text-primary); word-break: break-all; }
     .dev-metric-wide { grid-column: 1 / -1; }
@@ -541,12 +545,12 @@ function buildSettingsPage(options = {}) {
 
     /* Sticky Search Bar Header */
     .top-bar {
-      height: 61px;
+      height: 48px;
       background-color: var(--bg-app);
       border-bottom: 1px solid var(--border-color);
       display: flex;
       align-items: center;
-      padding: 0 36px;
+      padding: 0 16px;
       flex-shrink: 0;
     }
 
@@ -562,13 +566,13 @@ function buildSettingsPage(options = {}) {
     .content-viewport {
       flex-grow: 1;
       overflow-y: auto;
-      padding: 32px 40px;
+      padding: 12px 16px;
     }
 
     .settings-container {
-      max-width: 760px;
+      max-width: 880px;
       margin: 0 auto;
-      padding-bottom: 60px;
+      padding-bottom: 16px;
     }
 
     @keyframes sectionFadeIn {
@@ -584,7 +588,7 @@ function buildSettingsPage(options = {}) {
 
     .section {
       display: none;
-      margin-bottom: 32px;
+      margin-bottom: 16px;
     }
 
     .section.active {
@@ -597,7 +601,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .section-header {
-      margin-bottom: 16px;
+      margin-bottom: 12px;
       padding-bottom: 8px;
       border-bottom: 1px solid var(--border-color);
     }
@@ -615,7 +619,7 @@ function buildSettingsPage(options = {}) {
       border: 1px solid var(--border-color);
       border-radius: 12px;
       overflow: hidden;
-      margin-bottom: 20px;
+      margin-bottom: 12px;
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
@@ -642,7 +646,7 @@ function buildSettingsPage(options = {}) {
       display: flex;
       flex-direction: column;
       gap: 10px;
-      padding: 0 20px 16px;
+      padding: 0 16px 12px;
     }
 
     .block-ai-options {
@@ -714,9 +718,9 @@ function buildSettingsPage(options = {}) {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 16px 20px;
+      padding: 12px 16px;
       border-bottom: 1px solid var(--border-color);
-      gap: 20px;
+      gap: 12px;
       transition: background-color 0.18s ease;
     }
 
@@ -811,7 +815,7 @@ function buildSettingsPage(options = {}) {
 
     .sync-privacy-footer {
       flex-shrink: 0;
-      padding: 8px 40px;
+      padding: 8px 16px;
       border-top: 1px solid var(--border-color);
       background-color: var(--bg-app);
       font-size: 12px;
@@ -879,7 +883,7 @@ function buildSettingsPage(options = {}) {
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 12px 20px;
+      padding: 10px 16px;
       cursor: pointer;
       list-style: none;
       font-size: 12px;
@@ -906,7 +910,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .widevine-help-body {
-      padding: 0 20px 16px;
+      padding: 0 16px 12px;
       font-size: 12px;
       line-height: 1.65;
       color: var(--text-secondary);
@@ -955,7 +959,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .container-settings-empty {
-      padding: 16px 20px;
+      padding: 12px 16px;
       color: var(--text-muted);
       font-size: 12px;
     }
@@ -968,7 +972,7 @@ function buildSettingsPage(options = {}) {
     .container-settings-form {
       flex-direction: column;
       align-items: stretch;
-      gap: 14px;
+      gap: 12px;
     }
 
     .container-settings-form-title {
@@ -1049,8 +1053,8 @@ function buildSettingsPage(options = {}) {
       cursor: pointer;
       /* Large histories can produce hundreds of host rows. Let Chromium skip
          layout/paint for rows outside the viewport instead of laying out the
-         whole list on first render. 41.5px content + 32px padding + 1px border
-         matches the measured 74.5px row height. */
+         whole list on first render. 41.5px content + 24px padding + 1px border
+         matches the measured 66.5px row height. */
       content-visibility: auto;
       contain-intrinsic-size: auto 41.5px;
     }
@@ -1065,7 +1069,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .site-settings-detail-dropdown .card-row {
-      padding-left: 32px;
+      padding-left: 24px;
     }
 
     .site-settings-toggle {
@@ -1113,7 +1117,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .site-settings-detail-dropdown .site-permissions-dropdown .card-row {
-      padding-left: 48px;
+      padding-left: 36px;
     }
 
     .site-blocker-section {
@@ -1121,7 +1125,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .site-blocker-section .card-row {
-      padding-left: 32px;
+      padding-left: 24px;
     }
 
     .site-block-ai-row {
@@ -1203,7 +1207,7 @@ function buildSettingsPage(options = {}) {
       grid-template-columns: repeat(2, 1fr);
       gap: 12px;
       width: 100%;
-      padding: 16px 20px;
+      padding: 12px 16px;
     }
 
     .radio-grid.three-col {
@@ -1220,7 +1224,7 @@ function buildSettingsPage(options = {}) {
       background-color: var(--bg-input);
       border: 1px solid var(--border-color);
       border-radius: 10px;
-      padding: 14px;
+      padding: 12px;
       cursor: pointer;
       display: flex;
       flex-direction: column;
@@ -1261,7 +1265,7 @@ function buildSettingsPage(options = {}) {
     }
 
     .metrics-table th, .metrics-table td {
-      padding: 12px 20px;
+      padding: 10px 16px;
       text-align: left;
       border-bottom: 1px solid var(--border-color);
       font-size: 13px;
@@ -1291,13 +1295,13 @@ function buildSettingsPage(options = {}) {
 
     #toast-bar {
       position: fixed;
-      bottom: 24px;
-      right: 24px;
+      bottom: 16px;
+      right: 16px;
       background-color: var(--bg-card);
       border: 1px solid var(--border-focus);
       border-radius: 10px;
       color: var(--text-primary);
-      padding: 12px 20px;
+      padding: 10px 16px;
       font-weight: 500;
       font-size: 13px;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
@@ -1311,7 +1315,7 @@ function buildSettingsPage(options = {}) {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 60px 20px;
+      padding: 24px 16px;
       text-align: center;
       color: var(--text-muted);
     }
@@ -1360,7 +1364,7 @@ function buildSettingsPage(options = {}) {
       border-radius: 16px;
       width: 100%;
       max-width: 460px;
-      padding: 24px;
+      padding: 16px;
       animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
@@ -1373,7 +1377,7 @@ function buildSettingsPage(options = {}) {
     .modal-desc {
       font-size: 13px;
       color: var(--text-secondary);
-      margin-bottom: 20px;
+      margin-bottom: 12px;
     }
 
     .checkbox-row {
@@ -1395,7 +1399,7 @@ function buildSettingsPage(options = {}) {
       display: flex;
       justify-content: flex-end;
       gap: 12px;
-      margin-top: 24px;
+      margin-top: 12px;
     }
 
     .delete-napture-list {
@@ -1449,7 +1453,7 @@ function buildSettingsPage(options = {}) {
       display: flex !important;
       flex-direction: column !important;
       overflow: hidden !important;
-      padding: 24px 28px !important;
+      padding: 16px !important;
     }
 
     .toolbar-builder-container {
@@ -1466,7 +1470,7 @@ function buildSettingsPage(options = {}) {
       background: rgba(255, 255, 255, 0.02);
       border: 1px solid var(--border-color);
       border-radius: var(--nb-radius-chrome);
-      padding: 12px 16px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -2162,6 +2166,11 @@ function buildSettingsPage(options = {}) {
       height: 18px;
       object-fit: contain;
     }
+    #extension-zip-row.zip-drop-active {
+      outline: 2px dashed var(--border-focus, #7f8cff);
+      outline-offset: -2px;
+      background: var(--bg-hover);
+    }
     .slot-icon img,
     .tray-card-icon img,
     .preview-item img {
@@ -2234,7 +2243,7 @@ function buildSettingsPage(options = {}) {
             <h2 class="section-title">${t('sec_snippets')}</h2>
             <button class="btn nb-btn btn-primary nb-btn--primary" id="btn-add-snippet">${t('add_snippet_btn')}</button>
           </div>
-          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 16px;">
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
             ${t('snippets_desc')}
           </div>
           <div class="card-group" id="snippets-list-container">
@@ -2305,7 +2314,7 @@ function buildSettingsPage(options = {}) {
         <!-- SECTION: Chrome Extensions -->
         <div class="section" id="sec-extensions">
           <div class="section-header"><h2 class="section-title">${t('sec_extensions')}</h2></div>
-          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 16px;">
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
             ${t('extensions_desc')}
           </div>
           <div class="card-group">
@@ -2319,6 +2328,16 @@ function buildSettingsPage(options = {}) {
                 <button class="btn nb-btn btn-primary nb-btn--primary" id="btn-install-extension">${t('extension_install_btn')}</button>
               </div>
             </div>
+            <div class="card-row" id="extension-zip-row">
+              <div class="row-info">
+                <div class="row-label">${t('extension_zip_install_label')}</div>
+                <div class="row-desc">${t('extension_zip_install_desc')}</div>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <input type="file" id="extension-zip-input" accept=".zip,application/zip" hidden>
+                <button class="btn nb-btn btn-primary nb-btn--primary" id="btn-install-extension-zip">${t('extension_zip_install_btn')}</button>
+              </div>
+            </div>
             <div class="card-row">
               <div class="row-info">
                 <div class="row-label">${t('extension_toolbar_label')}</div>
@@ -2326,7 +2345,7 @@ function buildSettingsPage(options = {}) {
               </div>
             </div>
           </div>
-          <div class="section-header" style="margin-top: 22px;"><h2 class="section-title">${t('extension_installed_title')}</h2></div>
+          <div class="section-header" style="margin-top: 16px;"><h2 class="section-title">${t('extension_installed_title')}</h2></div>
           <div class="card-group" id="extensions-list-container"></div>
         </div>
 
@@ -2800,7 +2819,7 @@ function buildSettingsPage(options = {}) {
 
         <div class="section" id="sec-sites">
           <div class="section-header"><h2 class="section-title">Site settings</h2></div>
-          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 16px;">
+          <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
             View and clear the data each website has stored in Napture. Clearing cookies or site data may sign you out of a site or reset its preferences. Each container has its own cookies, storage and permissions; site history is shared across containers.
           </div>
           <div class="card-group">
@@ -3250,7 +3269,7 @@ function buildSettingsPage(options = {}) {
       <!-- Custom Slot Context Menu -->
       <div id="customizer-context-menu" class="customizer-context-menu hidden"></div>
 
-      <div class="modal-actions" style="margin-top: 16px; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 14px;">
+      <div class="modal-actions" style="margin-top: 12px; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 12px;">
         <button class="btn nb-btn btn-secondary nb-btn--secondary" id="btn-reset-toolbar-defaults">Reset Defaults</button>
         <div style="display: flex; gap: 10px;">
           <button class="btn nb-btn" id="btn-close-toolbar-modal">Cancel</button>

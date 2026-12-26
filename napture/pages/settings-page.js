@@ -886,7 +886,7 @@ PAGE_DATA.releaseNotesSource
 
       if (!currentSnippets || currentSnippets.length === 0) {
         const empty = document.createElement('div');
-        empty.style.cssText = 'color: var(--text-muted); font-size: 12px; padding: 20px; text-align: center;';
+        empty.style.cssText = 'color: var(--text-muted); font-size: 12px; padding: 12px; text-align: center;';
         empty.textContent = 'No snippets set! Add one above, then type its .key in the address bar.';
         container.appendChild(empty);
         return;
@@ -896,7 +896,7 @@ PAGE_DATA.releaseNotesSource
         const row = document.createElement('div');
         row.className = 'card-row snippet-item-row';
         row.dataset.index = String(idx);
-        row.style.cssText = 'display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 20px;';
+        row.style.cssText = 'display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px;';
 
         const makeInput = (className, value, placeholder) => {
           const input = document.createElement('input');
@@ -937,7 +937,7 @@ PAGE_DATA.releaseNotesSource
         row.appendChild(urlCell);
 
         const removeCell = document.createElement('div');
-        removeCell.style.cssText = 'display: flex; align-items: flex-end; margin-top: 14px;';
+        removeCell.style.cssText = 'display: flex; align-items: flex-end; margin-top: 10px;';
         const removeBtn = document.createElement('button');
         removeBtn.className = 'btn nb-btn btn-danger btn-remove-snippet nb-btn--danger';
         removeBtn.dataset.index = String(idx);
@@ -2914,6 +2914,77 @@ PAGE_DATA.releaseNotesSource
           installExtensionBtn.disabled = false;
           installExtensionBtn.textContent = PAGE_DATA.extension_install_btn;
         }
+      });
+    }
+
+    // --- Install an extension from a .zip file ---
+    const extensionsSection = document.getElementById('sec-extensions');
+    const extensionZipInput = document.getElementById('extension-zip-input');
+    const installExtensionZipBtn = document.getElementById('btn-install-extension-zip');
+    const extensionZipRow = document.getElementById('extension-zip-row');
+    let extensionZipBusy = false;
+
+    async function installExtensionFromZip(source) {
+      if (!source || extensionZipBusy) return;
+      if (!window.naptureAPI || typeof window.naptureAPI.extensionsInstallZip !== 'function') return;
+      extensionZipBusy = true;
+      if (installExtensionZipBtn) {
+        installExtensionZipBtn.disabled = true;
+        installExtensionZipBtn.textContent = PAGE_DATA.extension_installing;
+      }
+      try {
+        const ext = await window.naptureAPI.extensionsInstallZip(source);
+        showToast((ext && ext.name ? ext.name : 'Extension') + ' ' + PAGE_DATA.extension_zip_installed_toast);
+        await loadExtensions();
+      } catch (err) {
+        const message = err && err.message ? err.message : String(err);
+        showToast('Install failed: ' + message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      } finally {
+        extensionZipBusy = false;
+        if (installExtensionZipBtn) {
+          installExtensionZipBtn.disabled = false;
+          installExtensionZipBtn.textContent = PAGE_DATA.extension_zip_install_btn;
+        }
+      }
+    }
+
+    if (installExtensionZipBtn && extensionZipInput) {
+      installExtensionZipBtn.addEventListener('click', () => extensionZipInput.click());
+      extensionZipInput.addEventListener('change', () => {
+        const file = extensionZipInput.files && extensionZipInput.files[0];
+        extensionZipInput.value = '';
+        if (file) installExtensionFromZip(file);
+      });
+    }
+
+    // Keep file drags from navigating the settings page when they miss the
+    // extensions section.
+    const isFileDrag = (event) => Boolean(event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files'));
+    window.addEventListener('dragover', (event) => {
+      if (isFileDrag(event)) event.preventDefault();
+    });
+    window.addEventListener('drop', (event) => {
+      if (isFileDrag(event)) event.preventDefault();
+    });
+
+    if (extensionsSection) {
+      extensionsSection.addEventListener('dragover', (event) => {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        if (extensionZipRow) extensionZipRow.classList.add('zip-drop-active');
+      });
+      extensionsSection.addEventListener('dragleave', (event) => {
+        if (!isFileDrag(event)) return;
+        if (!event.relatedTarget || !extensionsSection.contains(event.relatedTarget)) {
+          if (extensionZipRow) extensionZipRow.classList.remove('zip-drop-active');
+        }
+      });
+      extensionsSection.addEventListener('drop', (event) => {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        if (extensionZipRow) extensionZipRow.classList.remove('zip-drop-active');
+        const file = event.dataTransfer.files && event.dataTransfer.files[0];
+        if (file) installExtensionFromZip(file);
       });
     }
 

@@ -623,8 +623,8 @@ describe('Collapsed rail geometry', () => {
     expect(box).not.toBeNull();
     expect(box[1]).toMatch(/width:\s*auto/);
     expect(box[1]).toMatch(/align-self:\s*stretch/);
-    expect(box[1]).toMatch(/margin-left:\s*-9px/);
-    expect(box[1]).toMatch(/margin-right:\s*-9px/);
+    expect(box[1]).toMatch(/margin-left:\s*-5px/);
+    expect(box[1]).toMatch(/margin-right:\s*-5px/);
     expect(box[1]).toMatch(/padding-left:\s*0/);
     expect(box[1]).toMatch(/padding-right:\s*0/);
     const column = cssContent.match(/\.chrome-panel--vertical\.panel-is-narrow \.panel-widgets > \.panel-widget,\s*\.chrome-panel--vertical\.panel-is-narrow \.panel-widget-row > \.panel-widget,\s*\.chrome-panel--vertical\.panel-is-narrow \.panel-actions\.panel-widgets-host > \.panel-widget:not\(\.panel-widget--active\):not\(\.panel-widget--separator\):not\(\.panel-widget--spacer\)\s*\{([^}]*)\}/);

@@ -4,7 +4,7 @@
 // Internal Napture pages (napture://) get the safe IPC bridge their chrome UI
 // needs. External pages -- including local file:// documents -- get no bridge,
 // and their fingerprint is sanitized to standard Google Chrome.
-const { contextBridge, ipcRenderer, webFrame } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 // Chrome returns a WindowProxy to every script-initiated window.open(), even
 // when the open carries no features. Electron reports such a call exactly like a
@@ -1877,6 +1877,8 @@ if (isInternalPage()) {
       },
       extensionsList: () => ipcRenderer.invoke('extensions:list'),
       extensionsInstall: (input) => ipcRenderer.invoke('extensions:install', input),
+      extensionsInstallZip: (input) => ipcRenderer.invoke('extensions:install-zip',
+        typeof input === 'string' ? input : (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(input) : '')),
       extensionsRemove: (extensionId) => ipcRenderer.invoke('extensions:remove', extensionId),
       openExtensionPopup: (payload) => ipcRenderer.send('extensions:open-popup', payload),
       onExtensionsChanged: (callback) => {

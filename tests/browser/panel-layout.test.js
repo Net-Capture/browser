@@ -1557,7 +1557,7 @@ describe('KDE-style panel and widget chrome', () => {
   it('switches narrow extra vertical panels to an icon-only rail', () => {
     expect(CHROME_CSS).toMatch(/\.chrome-panel\.panel-extra\.chrome-panel--vertical\s*\{[^}]*container-type:\s*inline-size/s);
     expect(CHROME_CSS).toMatch(/\.chrome-panel\.panel-extra\.chrome-panel--vertical\s*\{[^}]*container-name:\s*narrow-vertical-panel/s);
-    expect(CHROME_CSS).toMatch(/@container\s+narrow-vertical-panel\s*\(max-width:\s*95px\)\s*\{/);
+    expect(CHROME_CSS).toMatch(/@container\s+narrow-vertical-panel\s*\(max-width:\s*103px\)\s*\{/);
 
     const queryStart = CHROME_CSS.indexOf('@container narrow-vertical-panel');
     const narrowRules = CHROME_CSS.slice(queryStart, CHROME_CSS.indexOf('@container', queryStart + 1));
@@ -1569,7 +1569,7 @@ describe('KDE-style panel and widget chrome', () => {
     // Pins use the same bare squares as the rail's tabs and bookmarks.
     expect(narrowRules).toMatch(/\.panel-widget--pinned \.shortcut-btn\s*\{[^}]*background-color:\s*transparent/s);
     expect(narrowRules).toMatch(/\.panel-widget--pinned \.shortcut-btn\.active\s*\{[^}]*background-color:\s*var\(--bg-active\)/s);
-    expect(narrowRules).toMatch(/\.panel-widgets\s*\{[^}]*margin-left:\s*-9px/s);
+    expect(narrowRules).toMatch(/\.panel-widgets\s*\{[^}]*margin-left:\s*-5px/s);
   });
 
   it('keeps panel editor chrome inside a narrow rail', () => {
@@ -1961,13 +1961,13 @@ describe('KDE-style panel and widget chrome', () => {
     // scaled sidebar still start their widgets on the same line. Horizontal
     // panels own their side gutter on the panel itself, which keeps the widget
     // host (and its drop outline) edge to edge in every bar.
-    expect(CHROME_CSS).toMatch(/#header-bar\.chrome-panel--horizontal\s*\{[^}]*padding-left:\s*12px/s);
-    expect(CHROME_CSS).toMatch(/#header-bar\.chrome-panel--horizontal\s*\{[^}]*padding-right:\s*12px/s);
-    expect(CHROME_CSS).toMatch(/#header-bar > \.panel-widgets\s*\{[^}]*padding:\s*0 12px/s);
+    expect(CHROME_CSS).toMatch(/#header-bar\.chrome-panel--horizontal\s*\{[^}]*padding-left:\s*8px/s);
+    expect(CHROME_CSS).toMatch(/#header-bar\.chrome-panel--horizontal\s*\{[^}]*padding-right:\s*8px/s);
+    expect(CHROME_CSS).toMatch(/#header-bar > \.panel-widgets\s*\{[^}]*padding:\s*0 8px/s);
     expect(CHROME_CSS).toMatch(/#header-bar\.chrome-panel--horizontal > \.panel-widgets\s*\{[^}]*padding:\s*0[;}]/s);
-    expect(CHROME_CSS).toMatch(/\.chrome-panel\.panel-extra\.chrome-panel--horizontal\s*\{[^}]*padding:\s*0 12px/s);
-    expect(CHROME_CSS).toMatch(/\.chrome-panel\.panel-extra\.chrome-panel--vertical\s*\{[^}]*padding:\s*12px/s);
-    expect(CHROME_CSS).toMatch(/#sidebar\s*\{[^}]*padding:\s*12px/s);
+    expect(CHROME_CSS).toMatch(/\.chrome-panel\.panel-extra\.chrome-panel--horizontal\s*\{[^}]*padding:\s*0 8px/s);
+    expect(CHROME_CSS).toMatch(/\.chrome-panel\.panel-extra\.chrome-panel--vertical\s*\{[^}]*padding:\s*8px/s);
+    expect(CHROME_CSS).toMatch(/#sidebar\s*\{[^}]*padding:\s*8px/s);
     expect(CHROME_CSS).not.toMatch(/gap:\s*calc\(4px \* var\(--panel-scale/);
 
     // The sidebar follows its live width instead of the thickness slider.
