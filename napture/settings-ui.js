@@ -423,6 +423,10 @@ function buildSettingsPage(options = {}) {
     extension_install_btn: t('extension_install_btn'),
     extension_installed_toast: t('extension_installed_toast'),
     extension_installing: t('extension_installing'),
+    extension_zip_install_label: t('extension_zip_install_label'),
+    extension_zip_install_desc: t('extension_zip_install_desc'),
+    extension_zip_install_btn: t('extension_zip_install_btn'),
+    extension_zip_installed_toast: t('extension_zip_installed_toast'),
     extension_removed_toast: t('extension_removed_toast'),
     extension_removing: t('extension_removing'),
     extension_remove_confirm: t('extension_remove_confirm'),
@@ -2162,6 +2166,11 @@ function buildSettingsPage(options = {}) {
       height: 18px;
       object-fit: contain;
     }
+    #extension-zip-row.zip-drop-active {
+      outline: 2px dashed var(--border-focus, #7f8cff);
+      outline-offset: -2px;
+      background: var(--bg-hover);
+    }
     .slot-icon img,
     .tray-card-icon img,
     .preview-item img {
@@ -2317,6 +2326,16 @@ function buildSettingsPage(options = {}) {
               <div style="display: flex; gap: 8px; align-items: center;">
                 <input type="text" id="extension-store-input" placeholder="https://chromewebstore.google.com/detail/..." style="width: 320px;">
                 <button class="btn nb-btn btn-primary nb-btn--primary" id="btn-install-extension">${t('extension_install_btn')}</button>
+              </div>
+            </div>
+            <div class="card-row" id="extension-zip-row">
+              <div class="row-info">
+                <div class="row-label">${t('extension_zip_install_label')}</div>
+                <div class="row-desc">${t('extension_zip_install_desc')}</div>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <input type="file" id="extension-zip-input" accept=".zip,application/zip" hidden>
+                <button class="btn nb-btn btn-primary nb-btn--primary" id="btn-install-extension-zip">${t('extension_zip_install_btn')}</button>
               </div>
             </div>
             <div class="card-row">

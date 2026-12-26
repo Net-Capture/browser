@@ -2917,6 +2917,77 @@ PAGE_DATA.releaseNotesSource
       });
     }
 
+    // --- Install an extension from a .zip file ---
+    const extensionsSection = document.getElementById('sec-extensions');
+    const extensionZipInput = document.getElementById('extension-zip-input');
+    const installExtensionZipBtn = document.getElementById('btn-install-extension-zip');
+    const extensionZipRow = document.getElementById('extension-zip-row');
+    let extensionZipBusy = false;
+
+    async function installExtensionFromZip(source) {
+      if (!source || extensionZipBusy) return;
+      if (!window.naptureAPI || typeof window.naptureAPI.extensionsInstallZip !== 'function') return;
+      extensionZipBusy = true;
+      if (installExtensionZipBtn) {
+        installExtensionZipBtn.disabled = true;
+        installExtensionZipBtn.textContent = PAGE_DATA.extension_installing;
+      }
+      try {
+        const ext = await window.naptureAPI.extensionsInstallZip(source);
+        showToast((ext && ext.name ? ext.name : 'Extension') + ' ' + PAGE_DATA.extension_zip_installed_toast);
+        await loadExtensions();
+      } catch (err) {
+        const message = err && err.message ? err.message : String(err);
+        showToast('Install failed: ' + message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+      } finally {
+        extensionZipBusy = false;
+        if (installExtensionZipBtn) {
+          installExtensionZipBtn.disabled = false;
+          installExtensionZipBtn.textContent = PAGE_DATA.extension_zip_install_btn;
+        }
+      }
+    }
+
+    if (installExtensionZipBtn && extensionZipInput) {
+      installExtensionZipBtn.addEventListener('click', () => extensionZipInput.click());
+      extensionZipInput.addEventListener('change', () => {
+        const file = extensionZipInput.files && extensionZipInput.files[0];
+        extensionZipInput.value = '';
+        if (file) installExtensionFromZip(file);
+      });
+    }
+
+    // Keep file drags from navigating the settings page when they miss the
+    // extensions section.
+    const isFileDrag = (event) => Boolean(event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files'));
+    window.addEventListener('dragover', (event) => {
+      if (isFileDrag(event)) event.preventDefault();
+    });
+    window.addEventListener('drop', (event) => {
+      if (isFileDrag(event)) event.preventDefault();
+    });
+
+    if (extensionsSection) {
+      extensionsSection.addEventListener('dragover', (event) => {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        if (extensionZipRow) extensionZipRow.classList.add('zip-drop-active');
+      });
+      extensionsSection.addEventListener('dragleave', (event) => {
+        if (!isFileDrag(event)) return;
+        if (!event.relatedTarget || !extensionsSection.contains(event.relatedTarget)) {
+          if (extensionZipRow) extensionZipRow.classList.remove('zip-drop-active');
+        }
+      });
+      extensionsSection.addEventListener('drop', (event) => {
+        if (!isFileDrag(event)) return;
+        event.preventDefault();
+        if (extensionZipRow) extensionZipRow.classList.remove('zip-drop-active');
+        const file = event.dataTransfer.files && event.dataTransfer.files[0];
+        if (file) installExtensionFromZip(file);
+      });
+    }
+
     if (window.naptureAPI && window.naptureAPI.onExtensionsChanged) {
       window.naptureAPI.onExtensionsChanged((list) => {
         extensionDescriptors = Array.isArray(list) ? list : [];
