@@ -6102,7 +6102,7 @@ function getShortcutsHtml() {
       background-color: #12131a;
       color: #8F90A6;
       font-family: 'Inter', 'Outfit', -apple-system, sans-serif;
-      padding: 24px;
+      padding: 16px;
       user-select: none;
       -webkit-font-smoothing: antialiased;
     }
@@ -6360,7 +6360,7 @@ function getAboutHtml() {
       background-color: #12131a;
       color: #8F90A6;
       font-family: 'Inter', 'Outfit', -apple-system, sans-serif;
-      padding: 32px 24px;
+      padding: 20px 16px;
       user-select: none;
       display: flex;
       flex-direction: column;

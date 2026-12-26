@@ -56,7 +56,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 14px 18px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--nb-border-subtle);
       -webkit-app-region: drag;
     }
@@ -126,7 +126,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
       flex: 1;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding: 26px 22px 32px;
+      padding: 16px;
     }
 
     .wn-body::-webkit-scrollbar { width: 10px; }
@@ -156,7 +156,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
     }
 
     .wn-subtitle {
-      margin: 0 0 26px;
+      margin: 0 0 16px;
       font-size: var(--nb-text-sm);
       line-height: 1.55;
       color: var(--nb-text-secondary);
@@ -176,7 +176,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
     .wn-markdown h4,
     .wn-markdown h5,
     .wn-markdown h6 {
-      margin: 26px 0 8px;
+      margin: 16px 0 8px;
       font-family: var(--nb-font-display);
       font-weight: 650;
       line-height: 1.25;
@@ -228,7 +228,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
       color: var(--nb-text-secondary);
     }
     .wn-markdown hr {
-      margin: 22px 0;
+      margin: 16px 0;
       border: 0;
       border-top: 1px solid var(--nb-border-subtle);
     }
@@ -278,7 +278,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
     .wn-markdown .release-chart-note { font-size: 11px; color: var(--nb-text-muted); }
 
     .wn-empty {
-      padding: 18px;
+      padding: 12px;
       border: 1px dashed var(--nb-border);
       border-radius: var(--nb-radius-lg);
       color: var(--nb-text-secondary);
@@ -289,7 +289,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
       display: flex;
       justify-content: flex-end;
       gap: 10px;
-      padding: 14px 20px;
+      padding: 10px 16px;
       border-top: 1px solid var(--nb-border-subtle);
       background: color-mix(in srgb, var(--nb-bg-panel-solid) 82%, transparent);
     }
@@ -298,7 +298,7 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
       appearance: none;
       -webkit-appearance: none;
       min-width: 104px;
-      padding: 9px 18px;
+      padding: 8px 16px;
       border: 0;
       border-radius: var(--nb-radius-full);
       background: linear-gradient(90deg, var(--nb-accent-hover), var(--nb-accent));
@@ -315,8 +315,8 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
     .wn-primary:active { transform: translateY(1px); }
 
     @media (max-width: 560px) {
-      .wn-body { padding: 22px 18px 26px; }
-      .wn-footer { padding: 12px 18px; }
+      .wn-body { padding: 16px; }
+      .wn-footer { padding: 10px 14px; }
     }
 
     @media (prefers-reduced-motion: reduce) {

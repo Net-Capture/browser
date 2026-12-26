@@ -532,7 +532,7 @@ function buildOnboardingPage() {
       display: flex;
       align-items: center;
       gap: var(--nb-space-5);
-      padding: 14px 18px;
+      padding: 10px 14px;
       border-bottom: 1px solid var(--nb-border-subtle);
       -webkit-app-region: drag;
     }
@@ -561,7 +561,7 @@ function buildOnboardingPage() {
     .ob-main {
       flex: 1;
       min-height: 0;
-      padding: 0 var(--nb-space-9);
+      padding: 0 var(--nb-space-7);
     }
     .ob-wizard {
       width: 100%;
@@ -570,7 +570,7 @@ function buildOnboardingPage() {
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      padding: var(--nb-space-8) 0 var(--nb-space-10);
+      padding: var(--nb-space-7) 0 var(--nb-space-9);
     }
     .ob-screen { display: flex; flex-direction: column; }
     .ob-screen[hidden] { display: none !important; }
@@ -581,17 +581,17 @@ function buildOnboardingPage() {
       margin: auto 0;
       align-items: center;
       text-align: center;
-      padding: var(--nb-space-8) 0;
+      padding: var(--nb-space-7) 0;
     }
     .ob-welcome-logo {
       width: 96px;
       height: 96px;
       object-fit: contain;
-      margin-bottom: var(--nb-space-8);
+      margin-bottom: var(--nb-space-7);
       filter: drop-shadow(0 10px 34px var(--nb-accent-glow));
     }
     .ob-welcome-title {
-      margin: 0 0 var(--nb-space-6);
+      margin: 0 0 var(--nb-space-4);
       font-family: var(--nb-font-display);
       font-size: var(--nb-text-3xl);
       font-weight: var(--nb-weight-bold);
@@ -601,7 +601,7 @@ function buildOnboardingPage() {
     }
     .ob-welcome-lede {
       max-width: 46ch;
-      margin: 0 0 var(--nb-space-9);
+      margin: 0 0 var(--nb-space-7);
       color: var(--nb-text-secondary);
       font-size: var(--nb-text-md);
       line-height: var(--nb-leading-relaxed);
@@ -613,7 +613,7 @@ function buildOnboardingPage() {
       flex-direction: column;
       align-items: center;
       text-align: center;
-      margin-bottom: var(--nb-space-9);
+      margin-bottom: var(--nb-space-7);
     }
     .ob-title-row {
       display: flex;
@@ -645,7 +645,7 @@ function buildOnboardingPage() {
       flex-direction: row;
       align-items: center;
       gap: var(--nb-space-6);
-      padding: var(--nb-space-5) var(--nb-space-6);
+      padding: var(--nb-space-4) var(--nb-space-5);
       text-align: left;
       font: inherit;
       color: inherit;
@@ -708,7 +708,7 @@ function buildOnboardingPage() {
     .ob-shell .nb-card--interactive.is-selected,
     .ob-shell .nb-segmented__item.is-active { animation: none; }
 
-    .ob-section { margin-top: var(--nb-space-9); }
+    .ob-section { margin-top: var(--nb-space-7); }
     .ob-section:first-child { margin-top: 0; }
     .ob-section .nb-section__header { text-align: center; }
     .ob-section .nb-section__desc { max-width: 54ch; margin: 0 auto; }
@@ -737,7 +737,7 @@ function buildOnboardingPage() {
       align-items: center;
       justify-content: center;
       gap: var(--nb-space-3);
-      padding: var(--nb-space-6) var(--nb-space-9) 0;
+      padding: var(--nb-space-4) var(--nb-space-7) 0;
     }
     .ob-dot {
       width: var(--nb-space-3);
@@ -758,7 +758,7 @@ function buildOnboardingPage() {
       align-items: center;
       justify-content: center;
       gap: var(--nb-space-4);
-      padding: var(--nb-space-6) var(--nb-space-9) var(--nb-space-8);
+      padding: var(--nb-space-4) var(--nb-space-7) var(--nb-space-6);
     }
     .ob-footer-actions { display: flex; align-items: center; gap: var(--nb-space-4); }
     .ob-status { position: absolute; left: var(--nb-space-9); max-width: 30%; }
@@ -775,11 +775,11 @@ function buildOnboardingPage() {
     .ob-overlay .nb-modal__dialog { position: relative; z-index: 1; }
     .ob-overlay .nb-modal__body { padding: var(--nb-space-6) 0 0; }
     .ob-overlay .nb-spinner { margin-bottom: var(--nb-space-6); }
-    .ob-overlay .nb-modal__footer { justify-content: center; margin-top: var(--nb-space-7); }
+    .ob-overlay .nb-modal__footer { justify-content: center; margin-top: var(--nb-space-6); }
     .ob-overlay .btn { min-width: 88px; }
 
     @media (max-width: 760px) {
-      .ob-wizard { padding: var(--nb-space-6) 0 var(--nb-space-8); }
+      .ob-wizard { padding: var(--nb-space-4) 0 var(--nb-space-6); }
       .ob-choice__preview { display: none; }
       .ob-status { position: static; max-width: none; }
       .ob-footer { flex-direction: column; }

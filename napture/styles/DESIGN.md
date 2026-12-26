@@ -254,7 +254,7 @@ Never invent a z-index; pick the layer.
 | `.nb-sidebar` | Vertical sidebar | Fixed width, 1px right border |
 | `.nb-main` | Content column | `min-width: 0` to allow truncation |
 | `.nb-page` | Standalone page | 100vh column |
-| `.nb-page__scroll` | Page scroll region | 24/32px padding |
+| `.nb-page__scroll` | Page scroll region | 12/16px padding |
 | `.nb-content` | Centered column | max `--nb-page-max-width` |
 | `.nb-toolbar` | Draggable header row | Children are `no-drag` automatically |
 

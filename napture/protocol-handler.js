@@ -568,7 +568,7 @@ function buildWebErrorPage({ url: targetUrl, code, desc }) {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: var(--nb-space-9);
+      padding: var(--nb-space-7);
       font-family: "Outfit", var(--nb-font-sans);
       background: var(--nb-bg-app);
       color: var(--nb-text-primary);
@@ -578,7 +578,7 @@ function buildWebErrorPage({ url: targetUrl, code, desc }) {
     .error-card {
       width: 100%;
       max-width: 480px;
-      padding: var(--nb-space-10);
+      padding: var(--nb-space-8);
       align-items: center;
       gap: 0;
       text-align: center;
@@ -633,7 +633,7 @@ function buildWebErrorPage({ url: targetUrl, code, desc }) {
       align-items: flex-start;
       gap: var(--nb-space-4);
       width: 100%;
-      margin-top: var(--nb-space-7);
+      margin-top: var(--nb-space-5);
       padding: var(--nb-space-5) var(--nb-space-6);
       border: 1px solid var(--nb-border);
       border-radius: var(--nb-radius-lg);
@@ -645,7 +645,7 @@ function buildWebErrorPage({ url: targetUrl, code, desc }) {
     .error-notice svg { width: 16px; height: 16px; margin-top: 2px; flex-shrink: 0; color: var(--nb-warning); }
     .error-details {
       width: 100%;
-      margin-top: var(--nb-space-8);
+      margin-top: var(--nb-space-6);
       border: 1px solid var(--nb-border);
       border-radius: var(--nb-radius-xl);
       text-align: left;
@@ -680,7 +680,7 @@ function buildWebErrorPage({ url: targetUrl, code, desc }) {
       flex-wrap: wrap;
       gap: var(--nb-space-4);
       width: 100%;
-      margin-top: var(--nb-space-9);
+      margin-top: var(--nb-space-7);
     }
     .error-actions .nb-btn { text-decoration: none; }
     .error-continue-btn { color: var(--nb-warning); }
@@ -786,7 +786,7 @@ function buildNetWatchPage({ url: targetUrl, reason, domain }) {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: var(--nb-space-9);
+      padding: var(--nb-space-7);
       font-family: "Outfit", var(--nb-font-sans);
       background: var(--nb-bg-app);
       color: var(--nb-text-primary);
@@ -797,7 +797,7 @@ function buildNetWatchPage({ url: targetUrl, reason, domain }) {
     .netwatch-card {
       width: 100%;
       max-width: 480px;
-      padding: var(--nb-space-10);
+      padding: var(--nb-space-8);
       align-items: center;
       gap: 0;
       text-align: center;
@@ -860,7 +860,7 @@ function buildNetWatchPage({ url: targetUrl, reason, domain }) {
     }
     .netwatch-details {
       width: 100%;
-      margin-top: var(--nb-space-8);
+      margin-top: var(--nb-space-6);
       border: 1px solid var(--nb-border);
       border-radius: var(--nb-radius-xl);
       text-align: left;
@@ -890,7 +890,7 @@ function buildNetWatchPage({ url: targetUrl, reason, domain }) {
       flex-wrap: wrap;
       gap: var(--nb-space-4);
       width: 100%;
-      margin-top: var(--nb-space-9);
+      margin-top: var(--nb-space-7);
     }
     .netwatch-actions .nb-btn { text-decoration: none; }
     .netwatch-continue {
@@ -1032,11 +1032,11 @@ body {
 .page {
   width: 100%;
   max-width: 560px;
-  padding: 0 1.5rem;
+  padding: 0 1rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
   transition: opacity 0.25s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .search-container {
@@ -1054,9 +1054,9 @@ body {
   -webkit-backdrop-filter: blur(20px) saturate(150%);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
-  padding: 0 18px;
+  padding: 0 14px;
   height: 52px;
-  gap: 14px;
+  gap: 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1107,7 +1107,7 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 18px;
+  padding: 9px 14px;
   font-size: 0.95rem;
   color: #a9b1d6;
   cursor: pointer;
@@ -1176,7 +1176,7 @@ function buildAboutPage() {
     '  align-items: center;',
     '  justify-content: center;',
     '  user-select: none;',
-    '  padding: 1.5rem;',
+    '  padding: 1rem;',
     '}',
     '.about-card {',
     '  background: rgba(18, 19, 26, 0.52);',
@@ -1184,7 +1184,7 @@ function buildAboutPage() {
     '  -webkit-backdrop-filter: blur(20px) saturate(150%);',
     '  border: 1px solid rgba(255, 255, 255, 0.08);',
     '  border-radius: 20px;',
-    '  padding: 2.5rem;',
+    '  padding: 1.5rem;',
     '  width: 100%;',
     '  max-width: 480px;',
     '  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);',
@@ -1215,14 +1215,14 @@ function buildAboutPage() {
     '.app-subtitle {',
     '  color: #565f89;',
     '  font-size: 0.95rem;',
-    '  margin-bottom: 1.75rem;',
+    '  margin-bottom: 1.25rem;',
     '}',
     '.version-list {',
     '  width: 100%;',
     '  display: flex;',
     '  flex-direction: column;',
     '  gap: 12px;',
-    '  margin-bottom: 1.75rem;',
+    '  margin-bottom: 1.25rem;',
     '}',
     '.version-item {',
     '  display: flex;',
@@ -1230,7 +1230,7 @@ function buildAboutPage() {
     '  align-items: center;',
     '  background: transparent;',
     '  border: 1px solid rgba(255, 255, 255, 0.05);',
-    '  padding: 12px 18px;',
+    '  padding: 10px 14px;',
     '  border-radius: 12px;',
     '  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;',
     '}',
@@ -1263,7 +1263,7 @@ function buildAboutPage() {
     '  font-size: 0.88rem;',
     '  font-weight: 500;',
     '  cursor: pointer;',
-    '  margin-bottom: 1.5rem;',
+    '  margin-bottom: 1rem;',
     '  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;',
     '}',
     '.btn-tech-details:hover {',
@@ -1293,7 +1293,7 @@ function buildAboutPage() {
     '  align-items: center;',
     '  justify-content: center;',
     '  user-select: none;',
-    '  padding: 1.5rem;',
+    '  padding: 1rem;',
     '}',
     '.about-card {',
     '  background: var(--nb-bg-card);',
@@ -1360,7 +1360,7 @@ function buildKeyboardPage() {
     '  align-items: center;',
     '  justify-content: center;',
     '  user-select: none;',
-    '  padding: 1.5rem;',
+    '  padding: 1rem;',
     '}',
     '@keyframes cardFadeIn {',
     '  from { opacity: 0; transform: translateY(8px) scale(0.98); }',
@@ -1372,13 +1372,13 @@ function buildKeyboardPage() {
     '  -webkit-backdrop-filter: blur(20px) saturate(150%);',
     '  border: 1px solid rgba(255, 255, 255, 0.08);',
     '  border-radius: 20px;',
-    '  padding: 2.5rem;',
+    '  padding: 1.5rem;',
     '  width: 100%;',
     '  max-width: 520px;',
     '  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);',
     '  display: flex;',
     '  flex-direction: column;',
-    '  gap: 1.5rem;',
+    '  gap: 1.25rem;',
     '  animation: cardFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;',
     '}',
     '.title-section {',
@@ -1500,7 +1500,7 @@ body {
   font-family: sans-serif;
   background: #12131a;
   color: #ffffff;
-  padding: 2rem;
+  padding: 1.25rem;
   margin: 0;
 }
 #status {
