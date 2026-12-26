@@ -2367,6 +2367,7 @@ const getDeclaredVersion = (field) => {
 // written from one platform's Chrome release made macOS/Windows claim a stale
 // Chromium version that also disagreed with the real sec-ch-ua client hints.
 const { buildUserAgent } = require('./user-agent');
+const clientHints = require('./client-hints');
 const activeChromiumVersion = process.versions.chrome || getDeclaredVersion('chromiumVersion') || '134.0.6998.35';
 const activeElectronVersion = process.versions.electron || getDeclaredVersion('electronVersion') || 'Unknown';
 const activeNaptureVersion = getAppVersions().naptureVersion || app.getVersion();
@@ -9917,21 +9918,35 @@ app.whenReady().then(async () => {
   // Intercept HTTP request headers to remove Electron identifiers and sanitize Client Hints.
   // Preserves X-Requested-With: XMLHttpRequest required by GitHub merge status / AJAX fragments.
   const chromeVersion = activeChromiumVersion;
-  const chromeMajorVersion = chromeVersion.split('.')[0];
 
   // Every container runs in its own Session. The privacy/header/profile
   // configuration is therefore applied per session instead of once to the
   // default session only.
+  // Chrome sends its low-entropy client hints only on potentially trustworthy
+  // URLs (HTTPS, localhost and loopback). Use the same rule so the header set
+  // matches stock Chrome on every request.
+  function isPotentiallyTrustworthyUrl(url) {
+    try {
+      const parsed = new URL(String(url || ''));
+      if (parsed.protocol === 'https:') return true;
+      if (parsed.protocol !== 'http:') return false;
+      const host = parsed.hostname.toLowerCase();
+      return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
+    } catch (e) {
+      return false;
+    }
+  }
+
   function applyRequestHeaders(targetSession) {
     targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const mobileAgent = sidePageIpc && typeof sidePageIpc.getUserAgentForRequest === 'function'
       ? sidePageIpc.getUserAgentForRequest(details)
       : '';
-    const headers = { ...details.requestHeaders };
+    let headers = { ...details.requestHeaders };
     if (getRequestSettings().doNotTrack) {
       headers['DNT'] = '1';
     }
-    
+
     for (const key of Object.keys(headers)) {
       const lower = key.toLowerCase();
       if (lower === 'x-electron-version') {
@@ -9943,31 +9958,23 @@ app.whenReady().then(async () => {
         }
       } else if (lower === 'user-agent') {
         headers[key] = mobileAgent || cleanUserAgent;
-      } else if (lower.startsWith('sec-ch-')) {
-        if (mobileAgent && lower === 'sec-ch-ua-mobile') {
-          headers[key] = '?1';
-        } else if (mobileAgent && lower === 'sec-ch-ua-platform') {
-          headers[key] = '"Android"';
-        } else if (typeof headers[key] === 'string') {
-          // Sanitize Chromium Client Hints to replace Electron brand with Google Chrome.
-          // Google, Cloudflare, and GitHub require matching Chromium headers and User-Agent without Electron leaks.
-          if (lower === 'sec-ch-ua-full-version-list') {
-            headers[key] = headers[key]
-              .replace(/"Electron";v="[^"]*"/gi, `"Google Chrome";v="${chromeVersion}"`)
-              .replace(/Electron/gi, 'Google Chrome');
-          } else {
-            headers[key] = headers[key]
-              .replace(/"Electron";v="[^"]*"/gi, `"Google Chrome";v="${chromeMajorVersion}"`)
-              .replace(/Electron/gi, 'Google Chrome');
-          }
-        }
       }
     }
-    if (mobileAgent) {
-      const hasHeader = (name) => Object.keys(headers).some((key) => key.toLowerCase() === name);
-      if (!hasHeader('user-agent')) headers['User-Agent'] = mobileAgent;
-      if (!hasHeader('sec-ch-ua-mobile')) headers['sec-ch-ua-mobile'] = '?1';
-      if (!hasHeader('sec-ch-ua-platform')) headers['sec-ch-ua-platform'] = '"Android"';
+
+    // Electron drops the low-entropy Sec-CH-UA hints on navigation requests and
+    // sends only the Chromium brand when it does send them. Akamai Bot Manager
+    // (bestbuy.com, bestbuy.ca, ebay.com) rejects a Chrome User-Agent whose
+    // client hints are missing or disagree, so send the same brand list,
+    // platform and mobile flag as the User-Agent above.
+    headers = clientHints.applyClientHints(headers, {
+      chromiumVersion: chromeVersion,
+      platform: mobileAgent ? 'android' : process.platform,
+      mobile: Boolean(mobileAgent),
+      secure: isPotentiallyTrustworthyUrl(details.url)
+    });
+
+    if (mobileAgent && !Object.keys(headers).some((key) => key.toLowerCase() === 'user-agent')) {
+      headers['User-Agent'] = mobileAgent;
     }
       callback({ cancel: false, requestHeaders: headers });
     });
