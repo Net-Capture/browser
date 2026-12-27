@@ -63,6 +63,28 @@ function uploadsIn(dataDir) {
   return fs.readdirSync(path.join(dataDir, 'uploads')).sort();
 }
 
+// Parses every src/href value in the HTML with new URL, so tests can check
+// exact hostnames instead of substring matches.
+function attributeUrls(html, base = 'https://shop.napture.xyz') {
+  const urls = [];
+  const pattern = /\b(?:src|href)\s*=\s*"([^"]*)"/gi;
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    urls.push(new URL(match[1], base));
+  }
+  return urls;
+}
+
+function tagAttributeUrls(html, tag, attribute, base = 'https://shop.napture.xyz') {
+  const urls = [];
+  const pattern = new RegExp(`<${tag}\\b[^>]*\\b${attribute}\\s*=\\s*"([^"]*)"`, 'gi');
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    urls.push(new URL(match[1], base));
+  }
+  return urls;
+}
+
 test('public pages, static assets, robots.txt and admin noindex headers', async () => {
   const ctx = await startServer();
   const client = createClient(ctx.port);
@@ -76,9 +98,18 @@ test('public pages, static assets, robots.txt and admin noindex headers', async 
     assert.ok(home.text.includes('Cookie settings'));
     assert.ok(home.text.includes('/design-system.css'));
     assert.ok(home.text.includes('/footer.js'));
-    // No external script or font requests on public pages by default.
-    assert.ok(!home.text.includes('fonts.googleapis.com'));
-    assert.ok(!home.text.includes('challenges.cloudflare.com'));
+    // No external font, script, stylesheet or Turnstile requests on public
+    // pages by default. Check exact hostnames from parsed URLs.
+    const pageOrigin = 'https://shop.napture.xyz';
+    const pageUrls = attributeUrls(home.text, pageOrigin);
+    assert.equal(pageUrls.filter((url) => url.hostname === 'fonts.googleapis.com').length, 0);
+    assert.equal(pageUrls.filter((url) => url.hostname === 'challenges.cloudflare.com').length, 0);
+    for (const url of tagAttributeUrls(home.text, 'script', 'src', pageOrigin)) {
+      assert.equal(url.origin, pageOrigin, `script must be local, got ${url.href}`);
+    }
+    for (const url of tagAttributeUrls(home.text, 'link', 'href', pageOrigin)) {
+      assert.equal(url.origin, pageOrigin, `link must be local, got ${url.href}`);
+    }
     assert.match(home.headers['content-security-policy'], /default-src 'self'/);
     assert.match(home.headers['content-security-policy'], /frame-ancestors 'none'/);
 
