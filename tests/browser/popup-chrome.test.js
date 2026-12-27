@@ -200,6 +200,14 @@ describe('popup mini toolbar files', () => {
     expect(main).not.toContain('moveSettleTimer');
   });
 
+  test('shows Napture system pages inside real popup windows', () => {
+    expect(main).toContain('attachLoadFailureHandler(pageContents');
+    expect(main).toContain('consumeBlockedLoad: (contentsId, url) =>');
+    expect(main).toContain('recordCertificateFailure: (contentsId, url) =>');
+    expect(main).toContain('try { url = getDisplayUrl(page.getURL()) || url; } catch (e) {}');
+    expect(main).toContain('try { retryTarget = getErrorPageRetryTarget(page.getURL()); } catch (e) { retryTarget = \'\'; }');
+  });
+
   test('creates the popup shell window with the toolbar and page views', () => {
     expect(main).toContain('createWindow: (options) => createChromePopupWindow(options, details, sourceContainerId, tabId)');
     expect(main).toContain('new BaseWindow({');

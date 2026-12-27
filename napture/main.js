@@ -112,6 +112,7 @@ const tabPopups = createTabPopupRegistry();
 // Glance windows: the small window that shows a link or a login popup over the
 // tab that opened it.
 const { createGlanceController, glanceTarget } = require('./main/glance');
+const { attachLoadFailureHandler, recordCertificateFailure } = require('./main/load-failure');
 const { createMediaWatermark } = require('./main/media-watermark');
 const { MENU_GEOMETRY, menuOuterHeight, menuOuterWidth, menuDepth, menuChainWidth } = require('./styles/design-tokens');
 const { lockNavigation } = require('./main/navigation-lock');
@@ -1599,7 +1600,7 @@ function popupChromeState(record) {
   let canGoBack = false;
   let canGoForward = false;
   if (page && !page.isDestroyed()) {
-    try { url = page.getURL() || url; } catch (e) {}
+    try { url = getDisplayUrl(page.getURL()) || url; } catch (e) {}
     try { title = page.getTitle() || ''; } catch (e) {}
     try {
       const history = page.navigationHistory;
@@ -1760,6 +1761,7 @@ function createChromePopupWindow(options, details, containerId, tabId) {
     title: 'Napture'
   });
 
+  try { ensureContainerSessionConfigured(containerId); } catch (e) {}
   let pageView;
   try {
     pageView = source.webContents
@@ -1828,6 +1830,15 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   try { pageContents.setUserAgent(cleanUserAgent); } catch (e) {}
   watchExternalProtocols(pageContents, () => win);
   pageContents.setWindowOpenHandler((details) => routePopupChromeWindowOpen(record, details));
+  attachLoadFailureHandler(pageContents, {
+    consumeBlockedLoad: (contentsId, url) => {
+      try { return netWatch.consumeBlockedLoad(contentsId, url); } catch (e) { return null; }
+    },
+    recordCertificateFailure: (contentsId, url) => {
+      recordCertificateFailure(certificateExceptions, contentsId, url);
+    },
+    isClosed: () => record.closed || record.closing
+  });
 
   const sendState = () => sendPopupChromeState(record);
   pageContents.on('did-start-loading', () => {
@@ -1844,17 +1855,17 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   });
   pageContents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
     if (isMainFrame === false || isInPlace) return;
-    if (typeof url === 'string' && url) record.url = url;
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url) || url;
     record.lastThemeUrl = '';
     sendState();
   });
   pageContents.on('did-navigate', (event, url) => {
-    if (typeof url === 'string' && url) record.url = url;
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url) || url;
     sendState();
   });
   pageContents.on('did-navigate-in-page', (event, url, isMainFrame) => {
     if (isMainFrame === false) return;
-    if (typeof url === 'string' && url) record.url = url;
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url) || url;
     sendState();
   });
   pageContents.on('page-title-updated', (event, title) => {
@@ -1939,7 +1950,13 @@ ipcMain.on('popup-chrome:action', (event, payload) => {
       page.goForward();
     }
   } else if (action === 'reload') {
-    if (typeof page.reload === 'function') page.reload();
+    let retryTarget = '';
+    try { retryTarget = getErrorPageRetryTarget(page.getURL()); } catch (e) { retryTarget = ''; }
+    if (retryTarget) {
+      try { page.loadURL(retryTarget).catch(() => {}); } catch (e) {}
+    } else if (typeof page.reload === 'function') {
+      page.reload();
+    }
   } else if (action === 'minimize') {
     try { record.win.minimize(); } catch (e) {}
   } else if (action === 'close') {
@@ -2052,6 +2069,12 @@ const glance = createGlanceController({
     try { if (info && info.tabId) containerId = getTabContainerId(info.tabId); } catch (e) {}
     win.webContents.send('open-url-in-new-tab', containerId ? { url, containerId } : { url });
     return true;
+  },
+  consumeBlockedLoad: (contentsId, url) => {
+    try { return netWatch.consumeBlockedLoad(contentsId, url); } catch (e) { return null; }
+  },
+  recordCertificateFailure: (contentsId, url) => {
+    recordCertificateFailure(certificateExceptions, contentsId, url);
   },
   flushSession: flushSessionData,
   // A right-click menu opened on the glance page belongs to that view; close
