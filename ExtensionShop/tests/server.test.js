@@ -666,8 +666,8 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     const shotTwo = await client.req({ path: '/extensions/tab-notes?shot=1' });
     assert.ok(shotTwo.text.includes('screenshot 2'));
 
-    // Install page for non-Napture browsers.
-    const install = await client.req({ path: '/extensions/tab-notes/install' });
+    // Install page for non-Napture browsers (after accepting the privacy policy).
+    const install = await client.req({ path: '/extensions/tab-notes/install', headers: { Cookie: 'shop_policy=1' } });
     assert.equal(install.status, 200);
     assert.ok(install.text.includes('This installs in Napture'));
     assert.ok(install.text.includes('href="https://napture.xyz"'));

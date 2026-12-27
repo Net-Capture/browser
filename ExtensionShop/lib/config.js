@@ -7,6 +7,8 @@ const DEFAULTS = {
   host: '0.0.0.0',
   port: 8791,
   siteUrl: 'https://shop.napture.xyz',
+  privacyVersion: '1',
+  privacyVersionDate: '27 December 2026',
   turnstileVerifyUrl: 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
   sessionTtlMs: 12 * 60 * 60 * 1000,
   adminMaxFailures: 5,
@@ -52,6 +54,12 @@ function loadConfig(env = process.env) {
       ? path.resolve(env.DATA_DIR.trim())
       : path.join(__dirname, '..', 'data'),
     siteUrl: trimTrailingSlash(env.SITE_URL, DEFAULTS.siteUrl),
+    privacyVersion: typeof env.PRIVACY_VERSION === 'string' && env.PRIVACY_VERSION.trim()
+      ? env.PRIVACY_VERSION.trim().slice(0, 20)
+      : DEFAULTS.privacyVersion,
+    privacyVersionDate: typeof env.PRIVACY_VERSION_DATE === 'string' && env.PRIVACY_VERSION_DATE.trim()
+      ? env.PRIVACY_VERSION_DATE.trim().slice(0, 60)
+      : DEFAULTS.privacyVersionDate,
     setupToken: setupToken || null,
     resendApiKey,
     emailFrom,

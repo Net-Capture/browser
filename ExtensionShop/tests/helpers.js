@@ -344,11 +344,14 @@ async function signupDeveloper(client, options = {}) {
   const password = options.password !== undefined ? options.password : dev.password;
   const page = await client.req({ path: '/developer/signup' });
   const csrf = extractCsrf(page.text);
+  const policyMatch = /data-policy-version="([^"]+)"/.exec(page.text);
   const fields = {
     _csrf: csrf,
     username,
     password,
-    confirmPassword: options.confirmPassword !== undefined ? options.confirmPassword : password
+    confirmPassword: options.confirmPassword !== undefined ? options.confirmPassword : password,
+    policyVersion: options.policyVersion !== undefined ? options.policyVersion : (policyMatch ? policyMatch[1] : '1'),
+    policyAgreed: options.policyAgreed !== undefined ? options.policyAgreed : 'yes'
   };
   if (options.email) fields.email = options.email;
   const res = await postForm(client, '/developer/signup', fields);

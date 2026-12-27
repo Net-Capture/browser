@@ -58,6 +58,8 @@ function normalizeData(raw) {
     if (typeof dev.lastActiveAt !== 'string') dev.lastActiveAt = dev.createdAt || '';
     if (typeof dev.warningSentAt !== 'string') dev.warningSentAt = '';
     if (typeof dev.deactivatedAt !== 'string') dev.deactivatedAt = '';
+    if (typeof dev.policyVersion !== 'string') dev.policyVersion = '';
+    if (typeof dev.policyAcceptedAt !== 'string') dev.policyAcceptedAt = '';
     if (typeof dev.usernameLower !== 'string') dev.usernameLower = String(dev.username || '').toLowerCase();
   }
   if (raw.downloads && typeof raw.downloads === 'object') {

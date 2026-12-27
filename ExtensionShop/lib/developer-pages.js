@@ -7,6 +7,7 @@
 const { escapeHtml, formatBytes, formatDate, formatNumber, layout, CHECK_ICON } = require('./html');
 const { CATEGORIES, LICENSES } = require('./config');
 const { publishFormFields, uploadFields, fieldError } = require('./pages');
+const { policyVersionLabel, policyDialogHtml } = require('./policy');
 
 function noticeHtml(notice, errorMessage) {
   return [
@@ -60,7 +61,7 @@ function developerHeader({ developer, active, csrf }) {
   ].join('\n');
 }
 
-function developerLayout({ title, developer, active, csrf, content, config }) {
+function developerLayout({ title, developer, active, csrf, content, config, scripts = [] }) {
   return layout({
     title: `${title} — Napture Extension Shop Developer`,
     description: 'Napture Extension Shop developer.',
@@ -69,7 +70,7 @@ function developerLayout({ title, developer, active, csrf, content, config }) {
     bodyClass: 'shop-page admin-page developer-page',
     mainClass: 'admin-main',
     header: developerHeader({ developer, active, csrf }),
-    scripts: ['/developer.js'],
+    scripts: ['/developer.js', ...scripts],
     content
   });
 }
@@ -97,8 +98,10 @@ function renderSignup({ config, csrf, values = {}, errors = {}, errorMessage = '
     '    <p class="shop-lede">Use a username and a password. At signup you get a random auth ID. You need it, with your password, to log in.</p>',
     '  </div>',
     noticeHtml('', errorMessage),
-    '<form class="nb-card shop-form" method="post" action="/developer/signup">',
+    '<form class="nb-card shop-form" method="post" action="/developer/signup" data-policy-signup-form>',
     `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <input type="hidden" name="policyVersion" value="" data-policy-version-input>',
+    '  <input type="hidden" name="policyAgreed" value="" data-policy-agreed-input>',
     '  <div class="nb-field">',
     '    <label class="nb-label" for="username">Username</label>',
     `    <input class="nb-input${errors.username ? ' is-invalid' : ''}" id="username" name="username" type="text" minlength="3" maxlength="32" required value="${escapeHtml(values.username || '')}" autocomplete="username" autocapitalize="none" spellcheck="false">`,
@@ -124,13 +127,16 @@ function renderSignup({ config, csrf, values = {}, errors = {}, errorMessage = '
     '    <p class="nb-hint">Add an email to get updates about your extensions. We also subscribe you to shop emails. You can change this or unsubscribe in account settings. Email is never used to log in.</p>',
     fieldError(errors, 'email'),
     '  </div>',
+    `  <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> (${escapeHtml(policyVersionLabel(config))}) for how the shop handles data.</p>`,
+    fieldError(errors, 'policy'),
     '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Create account</button></div>',
     '</form>',
+    policyDialogHtml({ config, mode: 'signup', errorMessage: errors.policy || '' }),
     '  <p class="admin-help">Already have an account? <a href="/developer/login">Log in</a></p>',
     '</div>'
   ].filter(Boolean).join('\n');
 
-  return developerLayout({ title: 'Create account', developer: null, active: '', csrf: '', content, config });
+  return developerLayout({ title: 'Create account', developer: null, active: '', csrf: '', content, config, scripts: ['/policy.js'] });
 }
 
 function renderAuthId({ config, csrf, developer, authId }) {
@@ -285,6 +291,7 @@ function renderNewExtension({ config, csrf, developer, values = {}, errors = {},
     '      <input type="checkbox" id="rights" name="rights" value="yes" required>',
     '      <span>I have the right to distribute this extension and its screenshots.</span>',
     '    </label>',
+    '    <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> for how the shop handles data.</p>',
     fieldError(errors, 'rights'),
     config.turnstileEnabled
       ? `    <div class="turnstile-wrap"><div class="cf-turnstile" data-sitekey="${escapeHtml(config.turnstileSiteKey)}"></div><p class="nb-hint">Protected by Cloudflare Turnstile to keep spam out.</p></div>`
@@ -465,6 +472,7 @@ function renderExtensionDetail({
     '        <input type="checkbox" id="versionRights" name="rights" value="yes" required>',
     '        <span>I have the right to distribute this extension and its screenshots.</span>',
     '      </label>',
+    '      <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> for how the shop handles data.</p>',
     '      ' + fieldError(versionErrors, 'rights'),
     '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Upload new version</button></div>',
     '    </form>',

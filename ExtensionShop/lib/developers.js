@@ -87,6 +87,8 @@ function createDeveloperAccount({ username, password, email = '', nowIso = '' })
       verified: false,
       warningSentAt: '',
       deactivatedAt: '',
+      policyVersion: '',
+      policyAcceptedAt: '',
       lastActiveAt: iso,
       createdAt: iso,
       updatedAt: iso

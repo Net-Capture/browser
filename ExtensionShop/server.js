@@ -42,6 +42,7 @@ const adminPages = require('./lib/admin-pages');
 const developerPages = require('./lib/developer-pages');
 const developersLib = require('./lib/developers');
 const { createEmailService } = require('./lib/emails');
+const { hasAcceptedPolicy, policyCookie } = require('./lib/policy');
 const webauthn = require('./lib/webauthn');
 
 const MAX_FORM_BYTES = 64 * 1024;
@@ -2373,6 +2374,11 @@ function createExtensionShopServer(options = {}) {
     if (!errors.username && store.findDeveloperByUsername(validation.values.username)) {
       errors.username = 'That username is already taken.';
     }
+    const policyAgreed = fieldValue(fields, 'policyAgreed') === 'yes';
+    const policyVersionGiven = fieldValue(fields, 'policyVersion');
+    if (!policyAgreed || policyVersionGiven !== config.privacyVersion) {
+      errors.policy = 'You must agree to the current Privacy Policy to create an account.';
+    }
     if (Object.keys(errors).length > 0) {
       sendHtml(res, 400, developerPages.renderSignup({
         config,
@@ -2389,6 +2395,8 @@ function createExtensionShopServer(options = {}) {
       nowIso: isoNow()
     });
     account.emailSubscribed = validation.emailSubscribed;
+    account.policyVersion = config.privacyVersion;
+    account.policyAcceptedAt = isoNow();
     store.mutate((data) => { data.developers.push(account); });
     const fresh = devSessions.rotate(csrfSession.id, { userId: account.id });
     sendHtml(
@@ -3382,6 +3390,11 @@ function createExtensionShopServer(options = {}) {
       }), method);
     }
 
+    if (pathname === '/privacy') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      return sendHtml(res, 200, pages.renderPrivacy({ config }), method);
+    }
+
     if (pathname === '/publish') {
       if (method === 'GET' || method === 'HEAD') {
         const { session } = readDevSession(req);
@@ -3397,11 +3410,29 @@ function createExtensionShopServer(options = {}) {
 
     const installMatch = /^\/extensions\/([^/]+)\/install$/.exec(pathname);
     if (installMatch) {
-      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return sendMethodNotAllowed(res, 'GET, HEAD, POST');
       let slug;
       try { slug = decodeURIComponent(installMatch[1]); } catch (error) { slug = ''; }
       const ext = isValidSlug(slug) ? store.findPublishedBySlug(slug) : null;
       if (!ext) return sendHtml(res, 404, pages.renderNotFound({ config, message: 'That extension is not in the shop.' }), method);
+      if (method === 'POST') {
+        let parsed;
+        try {
+          parsed = await parseRequest(req, MAX_FORM_BYTES);
+        } catch (error) {
+          return sendHtml(res, 400, pages.renderInstallConsent({ ext, config, errorMessage: 'The form could not be read.' }), method);
+        }
+        const agreed = fieldValue(parsed.fields, 'policyAgreed') === 'yes';
+        const versionOk = fieldValue(parsed.fields, 'policyVersion') === config.privacyVersion;
+        if (!agreed || !versionOk) {
+          return sendHtml(res, 400, pages.renderInstallConsent({ ext, config, errorMessage: 'You must agree to the current Privacy Policy to install.' }), method);
+        }
+        redirect(res, `/extensions/${encodeURIComponent(ext.slug)}/install`, { 'Set-Cookie': policyCookie(config) });
+        return;
+      }
+      if (!hasAcceptedPolicy(req.headers.cookie, config)) {
+        return sendHtml(res, 200, pages.renderInstallConsent({ ext, config }), method);
+      }
       return sendHtml(res, 200, pages.renderInstall({ ext, config }), method);
     }
 
@@ -3414,7 +3445,12 @@ function createExtensionShopServer(options = {}) {
       if (!ext) return sendHtml(res, 404, pages.renderNotFound({ config, message: 'That extension is not in the shop.' }), method);
       const shotRaw = url.searchParams.get('shot');
       const shotIndex = shotRaw !== null ? Number.parseInt(shotRaw, 10) : 0;
-      return sendHtml(res, 200, pages.renderExtension({ ext, shotIndex, config }), method);
+      return sendHtml(res, 200, pages.renderExtension({
+        ext,
+        shotIndex,
+        config,
+        policyAccepted: hasAcceptedPolicy(req.headers.cookie, config)
+      }), method);
     }
 
     // Admin.
