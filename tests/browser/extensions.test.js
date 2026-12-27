@@ -607,6 +607,46 @@ describe('Chrome Extension Host', () => {
       mockZipLoadExtension();
     });
 
+    describe('readZipManifestInfo', () => {
+      it('reads the real name and version without installing anything', () => {
+        const zipPath = writeZip('manifest-info.zip', {
+          'manifest.json': JSON.stringify(baseManifest({ name: 'Shop Extension', version: '2.4.1' })),
+          'script.js': 'run();'
+        });
+
+        expect(extensions.readZipManifestInfo(zipPath)).toEqual({ name: 'Shop Extension', version: '2.4.1' });
+        expect(loadExtension).not.toHaveBeenCalled();
+        expect(entryDirs()).toEqual([]);
+      });
+
+      it('reads a manifest inside one top folder', () => {
+        const zipPath = writeZip('nested-info.zip', {
+          'repo-main/manifest.json': JSON.stringify(baseManifest({ name: 'Nested Shop', version: '1.0.0' }))
+        });
+
+        expect(extensions.readZipManifestInfo(zipPath)).toEqual({ name: 'Nested Shop', version: '1.0.0' });
+        expect(loadExtension).not.toHaveBeenCalled();
+      });
+
+      it('rejects wrong file types and invalid zips with clear errors', () => {
+        const textPath = path.join(mockUserDataPath, 'shop.txt');
+        fs.writeFileSync(textPath, 'hello');
+        const bogus = path.join(mockUserDataPath, 'shop-bogus.zip');
+        fs.writeFileSync(bogus, 'not a zip');
+        const noManifest = writeZip('shop-nomanifest.zip', { 'readme.txt': 'hello' });
+        const badManifest = writeZip('shop-bad.zip', { 'manifest.json': '{not json' });
+
+        expect(() => extensions.readZipManifestInfo(textPath)).toThrow('Choose a .zip file to install');
+        expect(() => extensions.readZipManifestInfo('')).toThrow('Choose a .zip file to install');
+        expect(() => extensions.readZipManifestInfo(path.join(mockUserDataPath, 'missing.zip')))
+          .toThrow('The .zip file could not be found');
+        expect(() => extensions.readZipManifestInfo(bogus)).toThrow('not a valid .zip archive');
+        expect(() => extensions.readZipManifestInfo(noManifest)).toThrow('no manifest.json');
+        expect(() => extensions.readZipManifestInfo(badManifest)).toThrow('invalid manifest.json');
+        expect(loadExtension).not.toHaveBeenCalled();
+      });
+    });
+
     it('installs a zip whose manifest.json is at the root', async () => {
       const zipPath = writeZip('root.zip', {
         'manifest.json': JSON.stringify(baseManifest()),

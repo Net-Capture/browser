@@ -7,7 +7,14 @@
 const { glanceTarget } = require('../glance');
 
 module.exports = function registerGlanceIpc(deps) {
-  const { ipcMain, glance, isForcedGlanceContents } = deps;
+  const { ipcMain, glance, isForcedGlanceContents, getWindowFromWebContents, getShopInstaller } = deps;
+
+  function handleShopInstall(sender, url) {
+    const installer = typeof getShopInstaller === 'function' ? getShopInstaller() : deps.shopInstaller;
+    if (!installer || typeof installer.handleShopNavigationUrl !== 'function') return false;
+    const win = typeof getWindowFromWebContents === 'function' ? getWindowFromWebContents(sender) : null;
+    return installer.handleShopNavigationUrl(win, url);
+  }
 
   // A pinned or bookmarked tab sends links, popups and redirects to another
   // domain to a glance, even one that would normally keep its own real window.
@@ -33,6 +40,10 @@ module.exports = function registerGlanceIpc(deps) {
   // Synchronous: the page's window.open() has to return a handle right away.
   ipcMain.on('glance:open', (event, payload) => {
     const request = payload && typeof payload === 'object' ? payload : {};
+    if (handleShopInstall(event.sender, request.url)) {
+      event.returnValue = null;
+      return;
+    }
     const forced = forcedGlanceSender(event.sender, request.url);
     // A sign-in endpoint needs a real window and window.opener. Answer null so
     // the page's own window.open() runs and the normal window-open handler
@@ -60,6 +71,7 @@ module.exports = function registerGlanceIpc(deps) {
   // shift+click in the page, or any link in a pinned/bookmarked tab: the
   // preload stopped the navigation already.
   ipcMain.on('glance:open-link', (event, payload) => {
+    if (handleShopInstall(event.sender, payload && payload.url)) return;
     glance.open({
       url: payload && payload.url,
       source: payload && payload.source,

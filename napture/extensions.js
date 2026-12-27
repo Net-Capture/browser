@@ -783,6 +783,43 @@ function findZipInstalledByName(name) {
   return null;
 }
 
+// Read the real name and version from a .zip without installing anything.
+// Uses the same archive checks as installFromZip so a bad file is refused
+// before the user is asked to confirm.
+function readZipManifestInfo(input, options = {}) {
+  const limits = getZipLimits(options);
+  const zipPath = typeof input === 'string' ? input.trim() : '';
+  if (!zipPath || !/\.zip$/i.test(zipPath)) {
+    throw new Error(t('ext_zip_wrong_type'));
+  }
+  let stat;
+  try {
+    stat = fs.statSync(zipPath);
+  } catch (e) {
+    throw new Error(t('ext_zip_not_found'));
+  }
+  if (!stat.isFile()) {
+    throw new Error(t('ext_zip_wrong_type'));
+  }
+  let zip;
+  try {
+    zip = new AdmZip(zipPath);
+  } catch (e) {
+    throw new Error(t('ext_zip_invalid'));
+  }
+  const zipEntries = collectZipEntries(zip, limits);
+  const prefix = findZipManifestRoot(zipEntries);
+  if (prefix === null) {
+    throw new Error(t('ext_zip_no_manifest'));
+  }
+  const manifestEntry = zipEntries.find((item) => item.path === prefix + 'manifest.json');
+  if (!manifestEntry) {
+    throw new Error(t('ext_zip_no_manifest'));
+  }
+  const manifest = validateZipManifest(manifestEntry.entry.getData().toString('utf8'));
+  return { name: manifest.name.trim(), version: manifest.version.trim() };
+}
+
 // Install an extension from a local .zip file. The archive is unpacked into a
 // temporary folder under the extensions root, checked, then moved into place
 // through the same load path the store installer uses.
@@ -1122,6 +1159,7 @@ module.exports = {
   list,
   installFromStore,
   installFromZip,
+  readZipManifestInfo,
   updateFromStore,
   updateAll,
   compareVersions,

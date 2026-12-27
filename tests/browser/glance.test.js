@@ -938,7 +938,8 @@ describe('glance wiring in the browser', () => {
   it('routes a window.open() popup into a glance', () => {
     expect(mainSource).toContain('openGlanceForLink(targetUrl || details.url, webContents, popupSource)');
     expect(mainSource).toContain('openGlanceForLink(childUrl || details.url, childWindow.webContents, childSource)');
-    expect(mainSource).toContain("require('./main/ipc/glance')({ ipcMain, glance })");
+    expect(mainSource).toContain("require('./main/ipc/glance')({");
+    expect(mainSource).toContain('getShopInstaller: () => shopInstaller');
     expect(require('../../napture/main/ipc/glance')).toEqual(expect.any(Function));
   });
 

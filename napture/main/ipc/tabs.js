@@ -63,6 +63,7 @@ module.exports = function registerTabIpc(deps) {
     setViewBackgroundThrottled,
     setupTabView,
     maybePromptStoreExtensionInstall,
+    shopInstaller,
     stopMediaVideoStream,
     stopSidebarResizeTracking,
     stopTabPlayback,
@@ -87,6 +88,11 @@ ipcMain.on('create-tab', (event, { tabId, url, defer, title, containerId, activa
   if (!win || !state) return;
   if (!getMainWindow()) return;
   if (url) url = getDisplayUrl(url);
+  // A shop install link opens its install prompt instead of a page. The
+  // renderer still expects the tab to exist, so it shows the welcome page.
+  if (url && shopInstaller && shopInstaller.handleShopNavigationUrl(win, url)) {
+    url = 'napture://welcome';
+  }
 
   // If another window already owns this tab id (shared bookmark/pinned id),
   // do not create a duplicate WebContentsView. The requester should show the
@@ -442,7 +448,10 @@ ipcMain.on('switch-tab', (event, { tabId, url }) => {
     presentTabView(win, state, tabId, newActiveView);
     setupTabView(newActiveView, tabId, win);
 
-    const targetUrl = getDisplayUrl((url && url !== 'about:blank') ? url : 'napture://welcome');
+    let targetUrl = getDisplayUrl((url && url !== 'about:blank') ? url : 'napture://welcome');
+    if (shopInstaller && shopInstaller.handleShopNavigationUrl(win, targetUrl)) {
+      targetUrl = 'napture://welcome';
+    }
     const archiveFile = getArchiveFilePath({ path, getArchivePath }, tabId);
     if (archiveFile && fs.existsSync(archiveFile)) {
       rehydrateArchivedTab(newActiveView, tabId, targetUrl);
@@ -460,7 +469,10 @@ ipcMain.on('switch-tab', (event, { tabId, url }) => {
       const isCrashed = typeof newActiveView.webContents.isCrashed === 'function' ? newActiveView.webContents.isCrashed() : false;
       const currentUrl = newActiveView.webContents.getURL();
       if (isCrashed || !currentUrl || currentUrl === 'about:blank') {
-        const targetUrl = getDisplayUrl((url && url !== 'about:blank') ? url : 'napture://welcome');
+        let targetUrl = getDisplayUrl((url && url !== 'about:blank') ? url : 'napture://welcome');
+        if (shopInstaller && shopInstaller.handleShopNavigationUrl(win, targetUrl)) {
+          targetUrl = 'napture://welcome';
+        }
         newActiveView.webContents.loadURL(targetUrl).catch(() => {});
       }
     } catch(e) {}
@@ -788,6 +800,7 @@ ipcMain.on('navigate', (event, url) => {
   const state = getWindowState(win);
   if (!win || !state) return;
   if (typeof hideFindBar === 'function') hideFindBar(win);
+  if (shopInstaller && shopInstaller.handleShopNavigationUrl(win, url)) return;
   let activeView = getActiveView(win);
   // Never mint a view for a remote placeholder: its id already belongs to the
   // owner window's live view, and overwriting `tabViews` would orphan that page

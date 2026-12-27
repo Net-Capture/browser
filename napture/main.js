@@ -2146,7 +2146,12 @@ ipcMain.on('chrome-surface-updated', (event, payload) => {
 });
 
 // Glance IPC: open from a page, plus the message relay its opener needs.
-require('./main/ipc/glance')({ ipcMain, glance });
+require('./main/ipc/glance')({
+  ipcMain,
+  glance,
+  getWindowFromWebContents,
+  getShopInstaller: () => shopInstaller
+});
 
 // Ensure we eat up the original pendingOpenUrl
 let pendingOpenUrl = null;
@@ -2222,6 +2227,18 @@ function t(key, params) {
 }
 const { buildSettingsPage, DEFAULT_TOOLBAR_LAYOUT } = require('./settings-ui');
 const extensionHost = require('./extensions');
+// Installs an extension from a Napture Extension Shop link. The download, the
+// confirm dialog and the existing installFromZip path live in main/shop-install.
+const shopInstaller = require('./main/shop-install')({
+  dialog,
+  extensionHost,
+  t,
+  addExtensionToolbarButton,
+  broadcastExtensionsChanged,
+  refreshExtensionContextMenus,
+  showBrowserToast,
+  openSettingsWindow
+});
 const syncEngine = require('./db/sync-engine');
 const startupSync = createStartupSync({ engine: syncEngine, startupWindow });
 ipcMain.handle('startup:cancel-sync', () => startupSync.cancel());
@@ -3698,6 +3715,17 @@ function setupTabView(view, tabId, win) {
   const getTargetWin = () => getWindowByTabId(tabId) || win;
   const state = getWindowState(win);
 
+  // A Napture Extension Shop install link is cancelled and handled by the
+  // shop installer instead of loading the page. If the current tab is the
+  // shop, that page stays right where it is.
+  const guardShopInstall = (event, navUrl, isInPlace, isMainFrame) => {
+    if (isMainFrame === false) return;
+    if (!shopInstaller.handleShopNavigationUrl(getTargetWin() || win, navUrl)) return;
+    if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  };
+  webContents.on('will-navigate', guardShopInstall);
+  webContents.on('will-redirect', guardShopInstall);
+
   // While the panel/toolbar editor is open the parked page view can keep
   // native keyboard focus (notably on Wayland). Keys then never reach the
   // chrome fields that hold DOM focus, so relay them to the chrome web
@@ -4352,6 +4380,7 @@ function setupTabView(view, tabId, win) {
   // redirect to another domain opens in a glance over the tab instead. A
   // navigation inside the same domain stays in the tab.
   webContents.on('will-navigate', (event, navUrl, isInPlace, isMainFrame) => {
+    if (event && event.defaultPrevented) return;
     if (isMainFrame === false) return;
     const currentTabId = findTabIdForWebContents(webContents) || tabId;
     if (!isPinnedOrBookmarkedTab(currentTabId)) return;
@@ -4373,6 +4402,7 @@ function setupTabView(view, tabId, win) {
   // A server redirect from a pinned or bookmarked tab to another domain also
   // opens in a glance. The first load of the tab keeps its normal redirects.
   webContents.on('will-redirect', (event, navUrl, isInPlace, isMainFrame) => {
+    if (event && event.defaultPrevented) return;
     if (isMainFrame === false) return;
     const currentTabId = findTabIdForWebContents(webContents) || tabId;
     if (!isPinnedOrBookmarkedTab(currentTabId)) return;
@@ -4391,6 +4421,9 @@ function setupTabView(view, tabId, win) {
   // window of its own. A pinned or bookmarked tab sends links, popups and
   // redirects to another domain into a glance instead of a new tab or window.
   webContents.setWindowOpenHandler((details) => {
+    if (shopInstaller.handleShopNavigationUrl(getTargetWin() || win, details.url)) {
+      return { action: 'deny' };
+    }
     // A page may also try to open another application directly; hand that to
     // the OS instead of leaving an unopenable window.
     if (externalProtocols.parseExternalProtocol(details.url)) {
@@ -4462,11 +4495,22 @@ function setupTabView(view, tabId, win) {
     } catch (e) {}
     watchExternalProtocols(childWindow.webContents, () => childWindow);
 
+    const childShopGuard = (event, navUrl, isInPlace, isMainFrame) => {
+      if (isMainFrame === false) return;
+      if (!shopInstaller.handleShopNavigationUrl(childWindow, navUrl)) return;
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    };
+    childWindow.webContents.on('will-navigate', childShopGuard);
+    childWindow.webContents.on('will-redirect', childShopGuard);
+
     // A popup that opens another window used to fall through to Electron's
     // default BrowserWindow: a bare window outside Napture with none of the
     // browser's rules and no way back into a tab. Apply the same routing the
     // tab uses, so the popup's links behave like every other link.
     childWindow.webContents.setWindowOpenHandler((details) => {
+      if (shopInstaller.handleShopNavigationUrl(childWindow, details.url)) {
+        return { action: 'deny' };
+      }
       if (externalProtocols.parseExternalProtocol(details.url)) {
         openExternalProtocol(childWindow, details.url);
         return { action: 'deny' };
@@ -11030,6 +11074,7 @@ require('./main/ipc/tabs')({
   setViewBackgroundThrottled,
   setupTabView,
   maybePromptStoreExtensionInstall,
+  shopInstaller,
   stopMediaVideoStream,
   stopSidebarResizeTracking,
   stopTabPlayback,
