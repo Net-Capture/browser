@@ -77,9 +77,11 @@ function loadOverlay() {
   });
   const { window } = dom;
   window.reported = [];
+  window.contextReports = [];
   window.naptureAPI = {
     contextMenuAction: (index) => { window.lastAction = index; },
-    bookmarkMenuDrag: (data) => { window.reported.push(data); }
+    bookmarkMenuDrag: (data) => { window.reported.push(data); },
+    bookmarkMenuContext: (data) => { window.contextReports.push(data); }
   };
   return window;
 }
@@ -142,6 +144,37 @@ describe('Folder menu drag reports', () => {
     expect(end.menuTarget).toEqual({ id: 'b-2', position: 'inside' });
     // The menu closes once the drop is reported.
     expect(window.lastAction).toBe(-1);
+  });
+
+  it('reports a bookmark row right-click so the bar opens the same context menu', () => {
+    const window = loadOverlay();
+    showMenu(window, FOLDER_MENU);
+    const first = rowLabeled(window, 'First');
+    const event = dragEvent(window, 'contextmenu', { screenX: 120, screenY: 240 });
+
+    first.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(window.contextReports).toEqual([{ id: 'b-1', screenX: 120, screenY: 240 }]);
+    // A nested folder row reports its own id too.
+    rowLabeled(window, 'Nested').dispatchEvent(dragEvent(window, 'contextmenu', { screenX: 10, screenY: 20 }));
+    expect(window.contextReports[1]).toEqual({ id: 'f-2', screenX: 10, screenY: 20 });
+  });
+
+  it('keeps a hover-opened folder menu open while the bookmark menu replaces it', () => {
+    const window = loadOverlay();
+    showMenu(window, FOLDER_MENU, true);
+    const first = rowLabeled(window, 'First');
+
+    first.dispatchEvent(dragEvent(window, 'contextmenu', { screenX: 120, screenY: 240 }));
+    // Moving the view or replacing its rows can fire a leave before the new
+    // menu arrives. It must not close the menu that is about to replace it.
+    window.document.dispatchEvent(new window.Event('mouseleave'));
+    expect(window.lastAction).toBeUndefined();
+
+    window.updateContent('<button class="nb-menu__item">Copy Link</button>', true, null, [], 'right', 0, false);
+    window.document.dispatchEvent(new window.Event('mouseleave'));
+    expect(window.lastAction).toBeUndefined();
   });
 
   it('keeps a hover-opened menu up while the drag is out', () => {

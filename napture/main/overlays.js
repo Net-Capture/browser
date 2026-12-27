@@ -83,6 +83,7 @@ function hideContextMenu(win) {
   if (state && state.contextMenuView) {
     const wasVisible = !!state.isContextMenuVisible;
     state.isContextMenuVisible = false;
+    state.isContextMenuFolderMenu = false;
     state.pendingContextMenu = null;
     state.isContextMenuHovered = false;
     try {
@@ -820,6 +821,7 @@ function initContextMenuOverlay(win, state) {
   state.contextMenuView = null;
   state.isContextMenuViewLoaded = false;
   state.isContextMenuVisible = false;
+  state.isContextMenuFolderMenu = false;
   state.pendingContextMenu = null;
 }
 
@@ -890,6 +892,24 @@ function ensureContextMenuOverlay(win, state) {
       background: transparent;
       border: 1px dashed var(--nb-border-strong);
     }
+    /* A bookmarked tab in a folder menu keeps its container colour dash. A
+       menu from a right-docked panel mirrors it to the right side. */
+    .nb-menu__item.has-container { position: relative; }
+    .nb-menu__container-stripe {
+      position: absolute;
+      left: 0;
+      top: var(--nb-space-3);
+      bottom: var(--nb-space-3);
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--container-color, var(--nb-accent));
+      pointer-events: none;
+    }
+    body[data-container-side="right"] .nb-menu__container-stripe {
+      left: auto;
+      right: 0;
+      border-radius: 3px 0 0 3px;
+    }
     /* A row being dragged, and the row that would receive it. */
     .nb-menu__item.is-dragging { opacity: 0.5; }
     .nb-menu__item.is-drop-target { background: var(--nb-popup-hover); }
@@ -919,6 +939,17 @@ function ensureContextMenuOverlay(win, state) {
     let menuDepthLevels = 0;
     let hoverCloseEnabled = false;
     let menuPointerInside = false;
+    // A right-click on a bookmark row replaces this menu with the bookmark
+    // context menu. Keep the old hover-close from firing while that swap runs.
+    let bookmarkContextPending = false;
+    let bookmarkContextPendingTimer = null;
+    function clearBookmarkContextPending() {
+      bookmarkContextPending = false;
+      if (bookmarkContextPendingTimer) {
+        clearTimeout(bookmarkContextPendingTimer);
+        bookmarkContextPendingTimer = null;
+      }
+    }
     // Report menu hover to the main process so a hover-opened folder menu is
     // not dismissed while the pointer is moving through it.
     function reportMenuHover(hovered) {
@@ -1028,13 +1059,17 @@ function ensureContextMenuOverlay(win, state) {
     window.__submenus = [];
     window.pendingUpdate = null;
     // The design system owns the skin; the palette carries the page tone.
-    window.updateContent = function(html, isLight, palette, submenus, submenuSide, depth, hoverClose, alignBottom) {
+    window.updateContent = function(html, isLight, palette, submenus, submenuSide, depth, hoverClose, alignBottom, containerSide) {
       window.pendingUpdate = null;
       const container = document.getElementById('menuContainer');
       if (!container) return;
+      // Switch hover-close before the DOM swap so the old menu cannot close
+      // the new menu during the replacement.
+      hoverCloseEnabled = !!hoverClose;
 
       document.documentElement.setAttribute('data-nb-theme', isLight ? 'light' : 'dark');
       document.body.setAttribute('data-submenu-side', submenuSide === 'left' ? 'left' : 'right');
+      document.body.setAttribute('data-container-side', containerSide === 'right' ? 'right' : 'left');
       POPUP_TOKENS.forEach(function(name) {
         document.documentElement.style.removeProperty(name);
       });
@@ -1064,7 +1099,7 @@ function ensureContextMenuOverlay(win, state) {
       container.style.top = alignBottom
         ? Math.max(0, window.innerHeight - container.offsetHeight) + 'px'
         : '0px';
-      hoverCloseEnabled = !!hoverClose;
+      clearBookmarkContextPending();
       menuPointerInside = false;
     };
     if (window.pendingUpdate) {
@@ -1191,7 +1226,7 @@ function ensureContextMenuOverlay(win, state) {
     }, { passive: true });
     document.addEventListener('mouseleave', function() {
       // A drag that leaves the menu must keep the menu up until the drop lands.
-      if (menuDragId) return;
+      if (menuDragId || bookmarkContextPending) return;
       if (!hoverCloseEnabled) return;
       reportMenuHover(false);
       triggerAction(-1);
@@ -1217,6 +1252,26 @@ function ensureContextMenuOverlay(win, state) {
     });
     document.addEventListener('contextmenu', function(e) {
       e.preventDefault();
+      // A bookmark row in a folder menu asks for the same context menu as the
+      // bookmark row in the bar. The chrome window owns the bookmark data.
+      const bookmarkRow = e.target && e.target.closest ? e.target.closest('.nb-menu__item[data-bookmark-id]') : null;
+      if (bookmarkRow) {
+        const bookmarkId = bookmarkRow.getAttribute('data-bookmark-id');
+        if (bookmarkId && window.naptureAPI && typeof window.naptureAPI.bookmarkMenuContext === 'function') {
+          // The replacement is a normal context menu, not a hover menu, so stop
+          // hover-close as soon as the right-click is seen.
+          hoverCloseEnabled = false;
+          bookmarkContextPending = true;
+          if (bookmarkContextPendingTimer) clearTimeout(bookmarkContextPendingTimer);
+          bookmarkContextPendingTimer = setTimeout(clearBookmarkContextPending, 1500);
+          window.naptureAPI.bookmarkMenuContext({
+            id: bookmarkId,
+            screenX: e.screenX,
+            screenY: e.screenY
+          });
+        }
+        return;
+      }
       if (!e.target.closest('.nb-menu__item')) {
         triggerAction(-1);
       }
@@ -1249,12 +1304,16 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
     const state = getWindowState(win);
     if (!state) return;
     const hoverClose = !!(options && options.hoverClose);
+    // Only a folder menu may be closed by the folder's hover-leave timer.
+    state.isContextMenuFolderMenu = !!(options && options.folderMenu);
     // A caller can anchor the menu to the panel it belongs to, so a brand menu
-    // docked in the bottom bar opens above the bar instead of under the pointer.
-    const placement = options && (options.placement === 'above' || options.placement === 'below')
+    // docked in the bottom bar opens above the bar instead of under the pointer,
+    // and a folder menu from a right-side vertical panel opens to its left.
+    const placement = options && (options.placement === 'above' || options.placement === 'below' || options.placement === 'left')
       ? options.placement
       : null;
     const anchorRect = placement && options.anchor ? options.anchor : null;
+    const containerSide = options && options.containerSide === 'right' ? 'right' : 'left';
     state.isContextMenuHovered = false;
 
     hideExtensionPopup(win);
@@ -1301,6 +1360,14 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
         const iconHtml = typeof item.icon === 'string' && item.icon
           ? `<span class="nb-menu__icon" aria-hidden="true">${item.icon}</span>`
           : '';
+        const containerColor = typeof item.containerColor === 'string' && item.containerColor
+          ? escapeHtml(item.containerColor)
+          : '';
+        const containerClass = containerColor ? ' has-container' : '';
+        const containerStyle = containerColor ? ` style="--container-color:${containerColor}"` : '';
+        const containerStripe = containerColor
+          ? '<span class="nb-menu__container-stripe" aria-hidden="true"></span>'
+          : '';
         // A bookmark row can be dragged out of the menu. Its id travels to the
         // chrome window, which owns the bookmarks bar and applies the move.
         const dragAttrs = item.bookmarkId
@@ -1316,7 +1383,8 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
           const submenu = renderItems(children);
           submenus[submenuIndex] = { html: submenu.html, height: submenu.height };
           html += `
-            <button type="button" class="nb-menu__item has-submenu${isDisabled ? ' is-disabled' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-submenu="${submenuIndex}"${dragAttrs}${isDisabled ? ' aria-disabled="true"' : ''}>
+            <button type="button" class="nb-menu__item has-submenu${containerClass}${isDisabled ? ' is-disabled' : ''}" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-submenu="${submenuIndex}"${dragAttrs}${containerStyle}${isDisabled ? ' aria-disabled="true"' : ''}>
+              ${containerStripe}
               ${iconHtml}
               <span class="nb-menu__label">${escapeHtml(label)}</span>
               <span class="nb-menu__chevron" aria-hidden="true"></span>
@@ -1332,7 +1400,8 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
           : '';
 
         html += `
-          <button type="button" class="nb-menu__item${isDisabled ? ' is-disabled' : ''}" role="menuitem"${dragAttrs}${isDisabled ? ' aria-disabled="true"' : ''} onclick="if(!this.classList.contains('is-disabled')) { triggerAction(${actionIndex}); }">
+          <button type="button" class="nb-menu__item${containerClass}${isDisabled ? ' is-disabled' : ''}" role="menuitem"${dragAttrs}${containerStyle}${isDisabled ? ' aria-disabled="true"' : ''} onclick="if(!this.classList.contains('is-disabled')) { triggerAction(${actionIndex}); }">
+            ${containerStripe}
             ${iconHtml}
             <span class="nb-menu__label">${escapeHtml(label)}</span>
             ${accelHtml}
@@ -1368,26 +1437,49 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
     let finalX = typeof x === 'number' ? Math.round(x) : 100;
     let finalY = typeof y === 'number' ? Math.round(y) : 100;
     let submenuSide = 'right';
+    const anchorLeft = anchorRect ? Number(anchorRect.left) : NaN;
+    const anchorTop = anchorRect ? Number(anchorRect.top) : NaN;
+    const anchorBottom = anchorRect ? Number(anchorRect.bottom) : NaN;
 
-    // Keep the parent menu under the pointer. If a nested panel would run off
-    // the right edge, reserve its width on the left instead.
-    finalX = Math.max(8, Math.min(finalX, winContentBounds.width - parentWidth - 8));
-    if (hasSubmenus && finalX + menuWidth > winContentBounds.width - 8) {
-      const leftViewX = finalX - menuDepthCount * menuStep;
-      if (leftViewX >= 8) {
+    if (anchorRect && placement === 'left' && Number.isFinite(anchorLeft)) {
+      // Put the parent menu just left of its anchor. Nested panels open further
+      // left when there is room, and fall back to the right only in a narrow
+      // window.
+      const parentLeft = Math.max(8, Math.min(
+        Math.round(anchorLeft - parentWidth - 4),
+        winContentBounds.width - parentWidth - 8
+      ));
+      const leftViewX = parentLeft - menuDepthCount * menuStep;
+      if (hasSubmenus && leftViewX >= 8) {
         submenuSide = 'left';
         finalX = leftViewX;
       } else {
-        finalX = Math.max(8, winContentBounds.width - menuWidth - 8);
+        finalX = parentLeft;
+        if (hasSubmenus && finalX + menuWidth > winContentBounds.width - 8) {
+          finalX = Math.max(8, Math.min(finalX, winContentBounds.width - menuWidth - 8));
+        }
+      }
+    } else {
+      // Keep the parent menu under the pointer. If a nested panel would run off
+      // the right edge, reserve its width on the left instead.
+      finalX = Math.max(8, Math.min(finalX, winContentBounds.width - parentWidth - 8));
+      if (hasSubmenus && finalX + menuWidth > winContentBounds.width - 8) {
+        const leftViewX = finalX - menuDepthCount * menuStep;
+        if (leftViewX >= 8) {
+          submenuSide = 'left';
+          finalX = leftViewX;
+        } else {
+          finalX = Math.max(8, winContentBounds.width - menuWidth - 8);
+        }
       }
     }
     if (anchorRect) {
-      const anchorTop = Number(anchorRect.top);
-      const anchorBottom = Number(anchorRect.bottom);
       if (placement === 'above' && Number.isFinite(anchorTop)) {
         finalY = Math.round(anchorTop - menuHeight - 8);
       } else if (placement === 'below' && Number.isFinite(anchorBottom)) {
         finalY = Math.round(anchorBottom + 8);
+      } else if (placement === 'left' && Number.isFinite(anchorTop)) {
+        finalY = Math.round(anchorTop);
       }
     }
     if (finalY + menuHeight > winContentBounds.height) {
@@ -1435,7 +1527,8 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
       // A menu reserved above a bottom bar is taller than its visible parent;
       // the popup hangs the parent at the bottom of that box so it stays near
       // the bar instead of floating at the top of the reserved space.
-      placement === 'above'
+      placement === 'above',
+      containerSide
     ];
 
     const updateScript = `(function() {

@@ -31,6 +31,7 @@ const zoomHandlers = [];
 const pasteAndGoHandlers = [];
 const readerModeHandlers = [];
 const toolbarFolderItemHandlers = [];
+const toolbarFolderItemContextHandlers = [];
 const bookmarkMenuDragHandlers = [];
 const closeAllPopupsHandlers = [];
 const windowMaterialHandlers = [];
@@ -104,6 +105,7 @@ function installApiMock(options = {}) {
   pasteAndGoHandlers.length = 0;
   readerModeHandlers.length = 0;
   toolbarFolderItemHandlers.length = 0;
+  toolbarFolderItemContextHandlers.length = 0;
   bookmarkMenuDragHandlers.length = 0;
   closeAllPopupsHandlers.length = 0;
   windowMaterialHandlers.length = 0;
@@ -132,6 +134,7 @@ function installApiMock(options = {}) {
     onPasteAndGo: (cb) => { pasteAndGoHandlers.push(cb); return () => {}; },
     onReaderModeState: (cb) => { readerModeHandlers.push(cb); return () => {}; },
     onToolbarFolderItemClicked: (cb) => { toolbarFolderItemHandlers.push(cb); return () => {}; },
+    onToolbarFolderItemContextMenu: (cb) => { toolbarFolderItemContextHandlers.push(cb); return () => {}; },
     onBookmarkMenuDrag: (cb) => { bookmarkMenuDragHandlers.push(cb); return () => {}; },
     onCloseAllPopups: (cb) => { closeAllPopupsHandlers.push(cb); return () => {}; },
     onOmnibarPopupAction: (cb) => { omnibarPopupActionHandlers.push(cb); return () => {}; },
@@ -266,6 +269,11 @@ function sendToolbarFolderItemClicked(child) {
   for (const handler of toolbarFolderItemHandlers) handler(child);
 }
 
+// Dispatches the bookmark row the folder menu overlay right-clicked.
+function sendToolbarFolderItemContextMenu(data) {
+  for (const handler of toolbarFolderItemContextHandlers) handler(data);
+}
+
 // Pushes the pointer report the folder menu overlay sends while a bookmark is
 // dragged in it.
 function sendBookmarkMenuDrag(data) {
@@ -325,6 +333,7 @@ module.exports = {
   sendPasteAndGo,
   sendReaderModeState,
   sendToolbarFolderItemClicked,
+  sendToolbarFolderItemContextMenu,
   sendBookmarkMenuDrag,
   sendCloseAllPopups,
   sendWindowMaterialChanged,

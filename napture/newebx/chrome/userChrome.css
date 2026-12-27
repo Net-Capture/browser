@@ -6909,12 +6909,20 @@ body.has-light-theme .panel-palette-brand-logo {
 }
 
 /* A bookmarked tab shows the same left dash as a regular tab, shortened so it
-   reads as an indicator on the bookmark row. */
+   reads as an indicator on the bookmark row. A vertical panel docked to the
+   right edge mirrors the dash to the right side of the row. Horizontal panels
+   and left-docked panels keep it on the left. */
 .bookmark-container-stripe {
   top: 50%;
   bottom: auto;
   height: 16px;
   transform: translateY(-50%);
+}
+
+.chrome-panel--vertical[data-edge="right"] .bookmark-container-stripe {
+  left: auto;
+  right: 0;
+  border-radius: 3px 0 0 3px;
 }
 
 /* Small dot in the left corner marks a pinned tab's container. */
