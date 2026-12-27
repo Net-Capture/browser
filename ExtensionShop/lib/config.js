@@ -7,6 +7,8 @@ const DEFAULTS = {
   host: '0.0.0.0',
   port: 8791,
   siteUrl: 'https://shop.napture.xyz',
+  privacyVersion: '1',
+  privacyVersionDate: '27 December 2026',
   turnstileVerifyUrl: 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
   sessionTtlMs: 12 * 60 * 60 * 1000,
   adminMaxFailures: 5,
@@ -15,6 +17,9 @@ const DEFAULTS = {
   loginRateWindowMs: 15 * 60 * 1000,
   publishRateMax: 5,
   publishRateWindowMs: 60 * 60 * 1000,
+  developerWarningDays: 76,
+  developerDeactivateDays: 90,
+  developerDeleteDays: 150,
   maxZipBytes: 25 * 1024 * 1024,
   maxZipFiles: 2000,
   maxZipUnpackedBytes: 50 * 1024 * 1024,
@@ -39,6 +44,8 @@ function loadConfig(env = process.env) {
   const turnstileSecretKey = typeof env.TURNSTILE_SECRET_KEY === 'string' ? env.TURNSTILE_SECRET_KEY.trim() : '';
   const turnstileEnabled = Boolean(turnstileSiteKey && turnstileSecretKey);
   const setupToken = typeof env.SETUP_TOKEN === 'string' ? env.SETUP_TOKEN.trim() : '';
+  const resendApiKey = typeof env.RESEND_API_KEY === 'string' ? env.RESEND_API_KEY.trim() : '';
+  const emailFrom = typeof env.EMAIL_FROM === 'string' ? env.EMAIL_FROM.trim() : '';
 
   return {
     host: typeof env.HOST === 'string' && env.HOST.trim() ? env.HOST.trim() : DEFAULTS.host,
@@ -47,7 +54,15 @@ function loadConfig(env = process.env) {
       ? path.resolve(env.DATA_DIR.trim())
       : path.join(__dirname, '..', 'data'),
     siteUrl: trimTrailingSlash(env.SITE_URL, DEFAULTS.siteUrl),
+    privacyVersion: typeof env.PRIVACY_VERSION === 'string' && env.PRIVACY_VERSION.trim()
+      ? env.PRIVACY_VERSION.trim().slice(0, 20)
+      : DEFAULTS.privacyVersion,
+    privacyVersionDate: typeof env.PRIVACY_VERSION_DATE === 'string' && env.PRIVACY_VERSION_DATE.trim()
+      ? env.PRIVACY_VERSION_DATE.trim().slice(0, 60)
+      : DEFAULTS.privacyVersionDate,
     setupToken: setupToken || null,
+    resendApiKey,
+    emailFrom,
     turnstileSiteKey: turnstileEnabled ? turnstileSiteKey : null,
     turnstileSecretKey: turnstileEnabled ? turnstileSecretKey : null,
     turnstileEnabled,
@@ -59,6 +74,9 @@ function loadConfig(env = process.env) {
     loginRateWindowMs: parsePositiveInt(env.LOGIN_RATE_WINDOW_MS, DEFAULTS.loginRateWindowMs, 24 * 60 * 60 * 1000),
     publishRateMax: parsePositiveInt(env.PUBLISH_RATE_MAX, DEFAULTS.publishRateMax, 10000),
     publishRateWindowMs: parsePositiveInt(env.PUBLISH_RATE_WINDOW_MS, DEFAULTS.publishRateWindowMs, 24 * 60 * 60 * 1000),
+    developerWarningDays: parsePositiveInt(env.DEVELOPER_WARNING_DAYS, DEFAULTS.developerWarningDays, 3650),
+    developerDeactivateDays: parsePositiveInt(env.DEVELOPER_DEACTIVATE_DAYS, DEFAULTS.developerDeactivateDays, 3650),
+    developerDeleteDays: parsePositiveInt(env.DEVELOPER_DELETE_DAYS, DEFAULTS.developerDeleteDays, 3650),
     maxZipBytes: parsePositiveInt(env.MAX_ZIP_BYTES, DEFAULTS.maxZipBytes, 1024 * 1024 * 1024),
     maxZipFiles: parsePositiveInt(env.MAX_ZIP_FILES, DEFAULTS.maxZipFiles, 20000),
     maxZipUnpackedBytes: parsePositiveInt(env.MAX_ZIP_UNPACKED_BYTES, DEFAULTS.maxZipUnpackedBytes, 1024 * 1024 * 1024),

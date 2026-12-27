@@ -4,6 +4,7 @@
 // fixtures, multipart form builder, HTTP client and admin setup/login helpers.
 
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -200,19 +201,38 @@ function close(server) {
 }
 
 function createClient(port) {
-  let cookie = '';
+  const jar = new Map();
+  function cookieHeader() {
+    return Array.from(jar.entries()).map(([name, value]) => `${name}=${value}`).join('; ');
+  }
   return {
-    get cookie() { return cookie; },
-    set cookie(value) { cookie = value; },
+    get cookie() { return cookieHeader(); },
+    set cookie(value) {
+      jar.clear();
+      if (value) {
+        const pair = String(value);
+        const index = pair.indexOf('=');
+        if (index > 0) jar.set(pair.slice(0, index), pair.slice(index + 1));
+      }
+    },
     async req(options = {}) {
       const headers = { ...(options.headers || {}) };
+      const cookie = cookieHeader();
       if (cookie && headers.Cookie === undefined && headers.cookie === undefined) headers.Cookie = cookie;
       const res = await request(port, { ...options, headers });
       const setCookie = res.headers['set-cookie'];
       if (setCookie) {
         const list = Array.isArray(setCookie) ? setCookie : [setCookie];
         for (const line of list) {
-          if (line.startsWith('es_session=')) cookie = line.split(';')[0];
+          const pair = line.split(';')[0];
+          const index = pair.indexOf('=');
+          if (index < 0) continue;
+          const name = pair.slice(0, index);
+          const value = pair.slice(index + 1);
+          if (name === 'es_session' || name === 'es_dev_session') {
+            if (!value || /Max-Age=0/i.test(line)) jar.delete(name);
+            else jar.set(name, value);
+          }
         }
       }
       return res;
@@ -264,6 +284,16 @@ function extractRecoveryCode(html) {
   return match ? match[1].trim() : '';
 }
 
+function extractAuthId(html) {
+  const match = /class="secret-code recovery-code auth-id-code">([^<]+)</.exec(html);
+  return match ? match[1].trim() : '';
+}
+
+function extractPasskeyChallenge(html) {
+  const match = /data-passkey-register[^>]*data-csrf="([a-f0-9]+)"/.exec(html);
+  return match ? match[1] : '';
+}
+
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'napture-extshop-'));
 }
@@ -302,6 +332,174 @@ const ADMIN = {
   email: 'asumi@example.com',
   password: 'correct-horse-battery'
 };
+
+const DEVELOPER = {
+  username: 'asuidev',
+  password: 'correct-horse-battery'
+};
+
+async function signupDeveloper(client, options = {}) {
+  const dev = { ...DEVELOPER, ...(options.developer || {}) };
+  const username = options.username !== undefined ? options.username : dev.username;
+  const password = options.password !== undefined ? options.password : dev.password;
+  const page = await client.req({ path: '/developer/signup' });
+  const csrf = extractCsrf(page.text);
+  const policyMatch = /data-policy-version="([^"]+)"/.exec(page.text);
+  const fields = {
+    _csrf: csrf,
+    username,
+    password,
+    confirmPassword: options.confirmPassword !== undefined ? options.confirmPassword : password,
+    policyVersion: options.policyVersion !== undefined ? options.policyVersion : (policyMatch ? policyMatch[1] : '1'),
+    policyAgreed: options.policyAgreed !== undefined ? options.policyAgreed : 'yes'
+  };
+  if (options.email) fields.email = options.email;
+  const res = await postForm(client, '/developer/signup', fields);
+  const authId = extractAuthId(res.text);
+  let newCsrf = '';
+  if (res.status === 200) {
+    try { newCsrf = extractCsrf(res.text); } catch (error) { newCsrf = ''; }
+  }
+  return {
+    developer: { username, password, email: options.email || '' },
+    csrf: newCsrf || csrf,
+    res,
+    authId
+  };
+}
+
+async function loginDeveloper(client, options = {}) {
+  const dev = { ...DEVELOPER, ...(options.developer || {}) };
+  const page = await client.req({ path: '/developer/login' });
+  const pageCsrf = extractCsrf(page.text);
+  const fields = {
+    _csrf: pageCsrf,
+    username: options.username !== undefined ? options.username : dev.username,
+    password: options.password !== undefined ? options.password : dev.password
+  };
+  if (options.authId !== undefined) fields.authId = options.authId;
+  if (options.code !== undefined) fields.code = options.code;
+  const res = await postForm(client, '/developer/login', fields);
+  let csrf = pageCsrf;
+  let dashboard = null;
+  if (res.status === 303) {
+    const page2 = await client.req({ path: '/developer' });
+    dashboard = page2;
+    csrf = extractCsrf(page2.text);
+  } else {
+    try { csrf = extractCsrf(res.text); } catch (error) { csrf = pageCsrf; }
+  }
+  return { res, csrf, dashboard };
+}
+
+// Adds the developer session CSRF token to a publish payload before posting.
+async function withPublishCsrf(client, payload) {
+  const page = await client.req({ path: '/publish' });
+  if (page.status === 200 && page.text.includes('name="_csrf"')) {
+    payload.fields._csrf = extractCsrf(page.text);
+  }
+  return payload;
+}
+
+// --- WebAuthn test fixtures ------------------------------------------------
+
+function cborHead(major, length) {
+  if (length < 24) return Buffer.from([(major << 5) | length]);
+  if (length < 256) return Buffer.from([(major << 5) | 24, length]);
+  if (length < 65536) {
+    const buffer = Buffer.alloc(3);
+    buffer[0] = (major << 5) | 25;
+    buffer.writeUInt16BE(length, 1);
+    return buffer;
+  }
+  const buffer = Buffer.alloc(5);
+  buffer[0] = (major << 5) | 26;
+  buffer.writeUInt32BE(length, 1);
+  return buffer;
+}
+
+function cborEncode(value) {
+  if (typeof value === 'number') {
+    if (value >= 0) return cborHead(0, value);
+    return cborHead(1, -1 - value);
+  }
+  if (typeof value === 'string') {
+    const data = Buffer.from(value, 'utf8');
+    return Buffer.concat([cborHead(3, data.length), data]);
+  }
+  if (Buffer.isBuffer(value)) return Buffer.concat([cborHead(2, value.length), value]);
+  if (Array.isArray(value)) return Buffer.concat([cborHead(4, value.length), ...value.map(cborEncode)]);
+  if (value instanceof Map) {
+    const parts = [cborHead(5, value.size)];
+    for (const [key, entry] of value) parts.push(cborEncode(key), cborEncode(entry));
+    return Buffer.concat(parts);
+  }
+  throw new Error('cborEncode: unsupported value');
+}
+
+function makePasskeyFixture(options = {}) {
+  const origin = options.origin || 'https://shop.napture.xyz';
+  const rpId = options.rpId || 'shop.napture.xyz';
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const credentialId = crypto.randomBytes(16);
+  const b64u = (buffer) => Buffer.from(buffer).toString('base64url');
+
+  return {
+    credentialId: b64u(credentialId),
+    registration(challenge, opts = {}) {
+      const useOrigin = opts.origin || origin;
+      const useRpId = opts.rpId || rpId;
+      const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge, origin: useOrigin }));
+      const count = Buffer.alloc(4);
+      count.writeUInt32BE(opts.signCount || 0);
+      const aaguid = Buffer.alloc(16);
+      const length = Buffer.alloc(2);
+      length.writeUInt16BE(credentialId.length);
+      const cose = cborEncode(new Map([
+        [1, 2],
+        [3, -7],
+        [-1, 1],
+        [-2, Buffer.from(jwk.x, 'base64url')],
+        [-3, Buffer.from(jwk.y, 'base64url')]
+      ]));
+      const rpBytes = crypto.createHash('sha256').update(useRpId).digest();
+      const authData = Buffer.concat([rpBytes, Buffer.from([0x45]), count, aaguid, length, credentialId, cose]);
+      const attestationObject = cborEncode(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]));
+      return {
+        id: b64u(credentialId),
+        rawId: b64u(credentialId),
+        type: 'public-key',
+        response: {
+          clientDataJSON: b64u(clientDataJSON),
+          attestationObject: b64u(attestationObject)
+        }
+      };
+    },
+    assertion(challenge, opts = {}) {
+      const useOrigin = opts.origin || origin;
+      const useRpId = opts.rpId || rpId;
+      const clientDataJSON = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge, origin: useOrigin }));
+      const count = Buffer.alloc(4);
+      count.writeUInt32BE(opts.signCount === undefined ? 1 : opts.signCount);
+      const rpBytes = crypto.createHash('sha256').update(useRpId).digest();
+      const authData = Buffer.concat([rpBytes, Buffer.from([0x05]), count]);
+      const clientHash = crypto.createHash('sha256').update(clientDataJSON).digest();
+      const signature = crypto.sign('sha256', Buffer.concat([authData, clientHash]), { key: privateKey, dsaEncoding: 'der' });
+      return {
+        id: b64u(credentialId),
+        rawId: b64u(credentialId),
+        type: 'public-key',
+        response: {
+          clientDataJSON: b64u(clientDataJSON),
+          authenticatorData: b64u(authData),
+          signature: b64u(signature),
+          userHandle: null
+        }
+      };
+    }
+  };
+}
 
 async function completeSetup(client, options = {}) {
   const admin = { ...ADMIN, ...(options.admin || {}) };
@@ -358,6 +556,8 @@ module.exports = {
   makeZip,
   manifest,
   makeExtensionZip,
+  cborEncode,
+  makePasskeyFixture,
   pngBuffer,
   jpegBuffer,
   webpBuffer,
@@ -371,9 +571,15 @@ module.exports = {
   extractSecret,
   extractBackupCodes,
   extractRecoveryCode,
+  extractAuthId,
+  extractPasskeyChallenge,
   startServer,
   completeSetup,
   loginAdmin,
+  signupDeveloper,
+  loginDeveloper,
+  withPublishCsrf,
   makeTempDir,
-  ADMIN
+  ADMIN,
+  DEVELOPER
 };

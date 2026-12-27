@@ -12,6 +12,11 @@ const {
   CHECK_ICON
 } = require('./html');
 const { CATEGORIES, LICENSES } = require('./config');
+const {
+  PRIVACY_POINTS,
+  policyVersionLabel,
+  policyDialogHtml
+} = require('./policy');
 
 function extCard(ext) {
   const cover = ext.screenshots && ext.screenshots.length
@@ -179,7 +184,7 @@ function renderBrowse({ store, config, query, category }) {
   });
 }
 
-function renderExtension({ ext, shotIndex, config }) {
+function renderExtension({ ext, shotIndex, config, policyAccepted = false }) {
   const shots = Array.isArray(ext.screenshots) ? ext.screenshots : [];
   let index = Number.isInteger(shotIndex) && shotIndex >= 0 && shotIndex < shots.length ? shotIndex : 0;
   const mainShot = shots[index];
@@ -209,7 +214,9 @@ function renderExtension({ ext, shotIndex, config }) {
     '      </div>',
     `      <p class="ext-bio">${escapeHtml(ext.bio)}</p>`,
     '      <div class="ext-install-box">',
-    `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}">Install in Napture</a>`,
+    policyAccepted
+      ? `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}">Install in Napture</a>`
+      : `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}" data-policy-install>Install in Napture</a>`,
     `        <a class="nb-btn nb-btn--secondary nb-btn--block" href="${escapeHtml(zipUrl)}">Download .zip manually</a>`,
     '        <p class="ext-install-note">The install button works in Napture.</p>',
     '      </div>',
@@ -228,14 +235,16 @@ function renderExtension({ ext, shotIndex, config }) {
     '    <h2 class="section-title" id="about-title">About this extension</h2>',
     `    <div class="ext-description">${escapeHtml(ext.description)}</div>`,
     '  </section>',
-    '</div>'
-  ].join('\n');
+    '</div>',
+    policyAccepted ? '' : policyDialogHtml({ config, mode: 'install' })
+  ].filter(Boolean).join('\n');
 
   return layout({
     title: `${ext.name} — Napture Extension Shop`,
     description: ext.bio,
     canonicalPath: `/extensions/${ext.slug}`,
     siteUrl: config.siteUrl,
+    scripts: policyAccepted ? [] : ['/policy.js'],
     content
   });
 }
@@ -262,6 +271,54 @@ function renderInstall({ ext, config }) {
     description: `Install ${ext.name} in Napture, or download the .zip manually.`,
     canonicalPath: `/extensions/${ext.slug}/install`,
     siteUrl: config.siteUrl,
+    content
+  });
+}
+
+function renderPrivacy({ config }) {
+  const points = PRIVACY_POINTS.map((point) => `      <li>${escapeHtml(point)}</li>`).join('\n');
+  const content = [
+    '<div class="shop-wrap shop-wrap--narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Legal</span>',
+    '    <h1 class="page-title">Privacy Policy</h1>',
+    `    <p class="nb-hint">${escapeHtml(policyVersionLabel(config))}</p>`,
+    '  </div>',
+    '  <div class="nb-card admin-card privacy-card">',
+    '    <h2 class="section-title">How the Napture Extension Shop handles data</h2>',
+    '    <ul class="privacy-list">',
+    points,
+    '    </ul>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+  return layout({
+    title: 'Privacy Policy — Napture Extension Shop',
+    description: 'Privacy Policy for the Napture Extension Shop.',
+    canonicalPath: '/privacy',
+    siteUrl: config.siteUrl,
+    content
+  });
+}
+
+function renderInstallConsent({ ext, config, errorMessage = '' }) {
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    '    <h1 class="page-title">Before you install</h1>',
+    `    <p class="shop-lede install-lede">Accept the Privacy Policy to install <strong>${escapeHtml(ext.name)}</strong>.</p>`,
+    policyDialogHtml({ config, mode: 'install', action: `/extensions/${ext.slug}/install`, open: true, errorMessage }),
+    `    <a class="back-link" href="/extensions/${escapeHtml(ext.slug)}">← Back to the extension page</a>`,
+    '  </div>',
+    '</div>'
+  ].join('\n');
+  return layout({
+    title: `Before you install ${ext.name} — Napture Extension Shop`,
+    description: `Accept the Privacy Policy to install ${ext.name}.`,
+    canonicalPath: `/extensions/${ext.slug}/install`,
+    noindex: true,
+    siteUrl: config.siteUrl,
+    scripts: ['/policy.js'],
     content
   });
 }
@@ -359,7 +416,33 @@ function uploadFields({ errors = {}, config, adminMode = false }) {
   ].join('\n');
 }
 
-function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) {
+function renderPublishGate({ config }) {
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developer account</span>',
+    '    <h1 class="page-title">Publish your extension</h1>',
+    '    <p class="shop-lede install-lede">Publishing needs a free developer account. Log in or create one to send your extension to the shop. Every new extension is checked by hand before it is published.</p>',
+    '    <div class="install-actions">',
+    '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/developer/login">Log in</a>',
+    '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/developer/signup">Create a developer account</a>',
+    '    </div>',
+    '    <a class="back-link" href="/extensions">← Browse extensions</a>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Publish your extension — Napture Extension Shop',
+    description: 'Create a developer account to publish an extension to the Napture Extension Shop.',
+    canonicalPath: '/publish',
+    siteUrl: config.siteUrl,
+    content
+  });
+}
+
+function renderPublish({ config, values = {}, errors = {}, errorMessage = '', csrf = '' }) {
+  const inDashboard = Boolean(csrf);
   const content = [
     '<div class="shop-wrap shop-wrap--narrow">',
     '  <div class="page-head">',
@@ -368,6 +451,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
     '  </div>',
     errorMessage ? `  <div class="form-status is-error" role="alert">${escapeHtml(errorMessage)}</div>` : '',
     '  <form class="nb-card shop-form" action="/publish" method="post" enctype="multipart/form-data" novalidate>',
+    csrf ? `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">` : '',
     publishFormFields({ values, errors }),
     uploadFields({ errors, config }),
     '    <div class="hp-field" aria-hidden="true">',
@@ -378,13 +462,14 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
     '      <input type="checkbox" id="rights" name="rights" value="yes" required>',
     '      <span>I have the right to distribute this extension and its screenshots.</span>',
     '    </label>',
+    '    <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> for how the shop handles data.</p>',
     fieldError(errors, 'rights'),
     config.turnstileEnabled
       ? `    <div class="turnstile-wrap"><div class="cf-turnstile" data-sitekey="${escapeHtml(config.turnstileSiteKey)}"></div><p class="nb-hint">Protected by Cloudflare Turnstile to keep spam out.</p></div>`
       : '',
     '    <div class="form-actions">',
     '      <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button>',
-    '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/extensions">Cancel</a>',
+    `      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="${inDashboard ? '/developer' : '/extensions'}">Cancel</a>`,
     '    </div>',
     '  </form>',
     '</div>'
@@ -400,7 +485,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
   });
 }
 
-function renderPublishSuccess({ email, config }) {
+function renderPublishSuccess({ email, config, developer = false }) {
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
@@ -408,7 +493,9 @@ function renderPublishSuccess({ email, config }) {
     '    <h1 class="page-title">Extension submitted</h1>',
     '    <p class="shop-lede install-lede">Thank you. Your extension is pending review. We will only contact you if we need more information' + (email ? ` at ${escapeHtml(email)}` : '') + '.',
     '    <div class="install-actions">',
-    '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/extensions">Browse extensions</a>',
+    developer
+      ? '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/developer">Go to your dashboard</a>'
+      : '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/extensions">Browse extensions</a>',
     '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/">Back to home</a>',
     '    </div>',
     '  </div>',
@@ -451,8 +538,11 @@ module.exports = {
   renderHome,
   renderBrowse,
   renderExtension,
+  renderPrivacy,
+  renderInstallConsent,
   renderInstall,
   renderPublish,
+  renderPublishGate,
   renderPublishSuccess,
   renderNotFound,
   publishFormFields,

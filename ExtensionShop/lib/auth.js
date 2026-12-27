@@ -192,6 +192,7 @@ module.exports = {
   verifyAdminTotp,
   setupTokenMatches,
   scryptHash,
+  timingSafeHexEqual,
   BACKUP_CODE_COUNT,
   RECOVERY_CODE_DIGITS
 };

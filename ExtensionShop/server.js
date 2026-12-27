@@ -17,9 +17,19 @@ const {
   serializeSessionCookie,
   clearSessionCookie,
   safeEqual,
-  COOKIE_NAME
+  COOKIE_NAME,
+  DEV_COOKIE_NAME,
+  DEV_COOKIE_PATH
 } = require('./lib/sessions');
-const { validateExtensionFields, validateAdminAccount, validateAdminPassword, isValidSlug, cleanText } = require('./lib/validation');
+const {
+  validateExtensionFields,
+  validateAdminAccount,
+  validateAdminPassword,
+  validateDeveloperAccount,
+  validateDeveloperEmail,
+  isValidSlug,
+  cleanText
+} = require('./lib/validation');
 const { validateScreenshot, validateExtensionZip, safeDownloadName, extForScreenshot } = require('./lib/uploads');
 const { parseMultipart, getBoundary, MultipartError } = require('./lib/multipart');
 const { createRateLimiter } = require('./lib/rate-limit');
@@ -29,11 +39,19 @@ const totp = require('./lib/totp');
 const qr = require('./lib/qr');
 const pages = require('./lib/pages');
 const adminPages = require('./lib/admin-pages');
+const developerPages = require('./lib/developer-pages');
+const developersLib = require('./lib/developers');
+const { createEmailService } = require('./lib/emails');
+const { hasAcceptedPolicy, policyCookie } = require('./lib/policy');
+const webauthn = require('./lib/webauthn');
 
 const MAX_FORM_BYTES = 64 * 1024;
+const LIFECYCLE_DAY_MS = 24 * 60 * 60 * 1000;
+const DEVELOPER_LIFECYCLE_INTERVAL_MS = LIFECYCLE_DAY_MS;
 const UPLOAD_NAME_PATTERN = /^[a-f0-9]{32}\.(zip|png|jpg|webp)$/;
 const MEDIA_NAME_PATTERN = /^[a-f0-9]{32}\.(png|jpg|webp)$/;
-const ROBOTS_TXT = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/\nDisallow: /api/\n';
+const ROBOTS_TXT = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/\nDisallow: /developer\nDisallow: /developer/\nDisallow: /api/\n';
+const DEV_COOKIE_OPTIONS = { name: DEV_COOKIE_NAME, path: DEV_COOKIE_PATH };
 
 const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -77,7 +95,7 @@ function setSecurityHeaders(res, config, pathname) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+  if (pathname === '/admin' || pathname.startsWith('/admin/') || pathname === '/developer' || pathname.startsWith('/developer/')) {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   }
 }
@@ -262,6 +280,20 @@ function formValues(fields) {
   };
 }
 
+function extensionFieldValues(record) {
+  return {
+    name: record.name || '',
+    author: record.author || '',
+    email: record.email || '',
+    bio: record.bio || '',
+    description: record.description || '',
+    category: record.category || '',
+    version: record.version || '',
+    githubUrl: record.githubUrl || '',
+    license: record.license || 'NONE'
+  };
+}
+
 async function parseRequest(req, limit) {
   const contentType = String(req.headers['content-type'] || '');
   const declared = Number.parseInt(String(req.headers['content-length'] || ''), 10);
@@ -313,9 +345,10 @@ function uploadsDirFor(dataDir) {
   return path.join(dataDir, 'uploads');
 }
 
-function extensionRecord(record, slug, nowIso) {
+function extensionRecord(record, slug, nowIso, ownerId = null) {
   return {
     slug,
+    ownerId: ownerId || null,
     name: record.name,
     author: record.author,
     email: record.email || '',
@@ -332,7 +365,9 @@ function extensionRecord(record, slug, nowIso) {
     manifestName: record.manifestName || '',
     manifestVersion: record.manifestVersion || '',
     status: 'published',
+    draftReason: '',
     downloads: { total: 0, daily: {} },
+    milestonesSent: [],
     createdAt: nowIso,
     updatedAt: nowIso,
     publishedAt: nowIso
@@ -348,6 +383,7 @@ function createExtensionShopServer(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const verifyTurnstileFn = options.verifyTurnstile || verifyTurnstile;
   const store = options.store || new Store({ file: path.join(dataDir, 'shop.json') });
+  const emailService = createEmailService({ config, store, fetchImpl, logger, now });
   const sessions = new SessionStore({ now, ttlMs: config.sessionTtlMs });
   const uploadsDir = uploadsDirFor(dataDir);
   const maxUploadBodyBytes = config.maxZipBytes + config.maxScreenshots * config.maxScreenshotBytes + 2 * 1024 * 1024;
@@ -365,6 +401,8 @@ function createExtensionShopServer(options = {}) {
   const setupLimiter = createRateLimiter({ max: 20, windowMs: 15 * 60 * 1000, now });
   const loginFailures = new Map();
   const pendingBackupCodes = new Map();
+  const devSessions = new SessionStore({ now, ttlMs: config.sessionTtlMs });
+  const signupLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000, now });
 
   function isoNow() {
     return new Date(now()).toISOString();
@@ -603,15 +641,191 @@ function createExtensionShopServer(options = {}) {
   }
 
   // ---------------------------------------------------------------------
-  // Public: publish
+  // Developer accounts: separate session store, cookie and helpers
+  // ---------------------------------------------------------------------
+  function devSessionCookie(id) {
+    return serializeSessionCookie(id, config.sessionTtlMs / 1000, DEV_COOKIE_OPTIONS);
+  }
+
+  function clearDevSessionCookie() {
+    return clearSessionCookie(DEV_COOKIE_OPTIONS);
+  }
+
+  function readDevSession(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    return { cookieId: cookies[DEV_COOKIE_NAME] || null, session: devSessions.get(cookies[DEV_COOKIE_NAME]) };
+  }
+
+  function ensureDevSession(req, res) {
+    const { session } = readDevSession(req);
+    if (session) return session;
+    const fresh = devSessions.create();
+    res.setHeader('Set-Cookie', devSessionCookie(fresh.id));
+    return fresh;
+  }
+
+  function getDevFlash(req) {
+    const { session } = readDevSession(req);
+    if (!session || !session.flash) return { notice: '', errorMessage: '' };
+    const flash = session.flash;
+    session.flash = null;
+    return { notice: flash.type === 'success' ? flash.message : '', errorMessage: flash.type === 'error' ? flash.message : '' };
+  }
+
+  function setDevFlash(req, type, message) {
+    const { session } = readDevSession(req);
+    if (session) session.flash = { type, message };
+  }
+
+  function verifyDevCsrf(req, fields) {
+    const { session } = readDevSession(req);
+    if (!session) return null;
+    if (!safeEqual(fieldValue(fields, '_csrf'), session.csrf)) return null;
+    return session;
+  }
+
+  function devLockKeys(ip, username) {
+    const account = crypto
+      .createHash('sha256')
+      .update(String(username || '').trim().toLowerCase())
+      .digest('hex')
+      .slice(0, 24);
+    return [`devip:${ip}`, `devacct:${account}`];
+  }
+
+  function touchDeveloper(developer) {
+    const last = Date.parse(developer.lastActiveAt || '');
+    const current = now();
+    if (Number.isFinite(last) && current - last < 1000) return;
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === developer.id);
+      if (!target) return;
+      target.lastActiveAt = isoNow();
+      target.updatedAt = isoNow();
+    });
+  }
+
+  function ownedExtensionCount(developerId) {
+    const owned = store.data.extensions.filter((ext) => ext.ownerId === developerId).length;
+    const waiting = store.data.submissions.filter((sub) => sub.developerId === developerId && (sub.kind || 'new') === 'new' && sub.status === 'pending').length;
+    return owned + waiting;
+  }
+
+  function findOwnedExtension(developerId, id) {
+    return store.data.extensions.find((ext) => ext.id === id && ext.ownerId === developerId) || null;
+  }
+
+  function findOwnedNewSubmission(developerId, id) {
+    return store.data.submissions.find((sub) => sub.id === id && sub.developerId === developerId && (sub.kind || 'new') === 'new') || null;
+  }
+
+  function findPendingVersionSubmission(extensionId) {
+    return store.data.submissions.find((sub) => sub.kind === 'version' && sub.extensionId === extensionId && sub.status === 'pending') || null;
+  }
+
+  function requireDeveloper(req, res) {
+    const { session } = readDevSession(req);
+    if (!session || !session.userId) {
+      redirect(res, '/developer/login');
+      return null;
+    }
+    const developer = store.findDeveloperById(session.userId);
+    if (!developer || developer.status !== 'active') {
+      devSessions.destroy(session.id);
+      redirect(res, '/developer/login');
+      return null;
+    }
+    touchDeveloper(developer);
+    return { developer, session };
+  }
+
+  function developerForbiddenPage(res, config) {
+    const html = developerPages.messagePage({
+      config,
+      title: 'Forbidden',
+      heading: 'Invalid request',
+      message: 'The form token was missing or expired. Go back, reload the page and try again.',
+      linkHref: '/developer',
+      linkLabel: 'Back to the developer dashboard'
+    });
+    sendHtml(res, 403, html);
+  }
+
+  function developerNotFoundPage(res, config, method) {
+    const html = developerPages.messagePage({
+      config,
+      title: 'Not found',
+      heading: 'Not found',
+      message: 'That page or extension does not exist, or it belongs to another developer.',
+      linkHref: '/developer',
+      linkLabel: 'Back to the developer dashboard'
+    });
+    sendHtml(res, 404, html, method);
+  }
+
+  function webauthnSettings() {
+    try {
+      const url = new URL(config.siteUrl);
+      return { origin: url.origin, rpId: url.hostname };
+    } catch (error) {
+      return { origin: 'https://shop.napture.xyz', rpId: 'shop.napture.xyz' };
+    }
+  }
+
+  async function parseJsonBody(req) {
+    let raw;
+    try {
+      raw = await readBody(req, MAX_FORM_BYTES);
+    } catch (error) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw.toString('utf8') || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      return parsed;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Public: publish (needs a developer account)
   // ---------------------------------------------------------------------
   async function handlePublish(req, res, method) {
+    const { session } = readDevSession(req);
+    const developer = session && session.userId ? store.findDeveloperById(session.userId) : null;
+    if (!developer || developer.status !== 'active') {
+      redirect(res, '/developer/login');
+      return;
+    }
+    return handleNewExtensionSubmission(req, res, { developer, session }, method, 'publish');
+  }
+
+  // Shared by the public publish form and the developer dashboard form. The
+  // same validation and zip checks as before; the submission is linked to the
+  // logged-in developer account.
+  async function handleNewExtensionSubmission(req, res, ctx, method, mode) {
+    const { developer, session } = ctx;
     const ip = clientIp(req);
+    const renderForm = (status, payload = {}, headers = {}) => {
+      const base = {
+        config,
+        csrf: session.csrf,
+        values: payload.values || {},
+        errors: payload.errors || {},
+        errorMessage: payload.errorMessage || ''
+      };
+      const html = mode === 'publish'
+        ? pages.renderPublish(base)
+        : developerPages.renderNewExtension({ ...base, developer });
+      sendHtml(res, status, html, method, headers);
+    };
+
     const rate = publishLimiter.check(ip);
     if (!rate.allowed) {
-      const message = `Too many submissions from this connection. Please try again in ${formatWait(rate.retryAfterSeconds)}.`;
-      const html = pages.renderPublish({ config, errorMessage: message });
-      sendHtml(res, 429, html, method, { 'Retry-After': String(rate.retryAfterSeconds) });
+      renderForm(429, {
+        errorMessage: `Too many submissions from this connection. Please try again in ${formatWait(rate.retryAfterSeconds)}.`
+      }, { 'Retry-After': String(rate.retryAfterSeconds) });
       return;
     }
 
@@ -620,22 +834,23 @@ function createExtensionShopServer(options = {}) {
       parsed = await parseRequest(req, maxUploadBodyBytes);
     } catch (error) {
       if (error && error.code === 'PAYLOAD_TOO_LARGE') {
-        const html = pages.renderPublish({ config, errorMessage: 'The upload is too large. The zip limit is 25 MB and each screenshot is 2 MB.' });
-        sendHtml(res, 413, html, method, { Connection: 'close' });
+        renderForm(413, { errorMessage: 'The upload is too large. The zip limit is 25 MB and each screenshot is 2 MB.' }, { Connection: 'close' });
         return;
       }
-      const html = pages.renderPublish({ config, errorMessage: 'The form could not be read. Please try again.' });
-      sendHtml(res, 400, html, method);
+      renderForm(400, { errorMessage: 'The form could not be read. Please try again.' });
       return;
     }
 
     const { fields, files } = parsed;
+    if (!safeEqual(fieldValue(fields, '_csrf'), session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
     const values = formValues(fields);
 
     // Honeypot: real people never see or fill this field.
     if (fieldValue(fields, 'website').trim() !== '') {
-      const html = pages.renderPublish({ config, values, errorMessage: 'Your submission was not accepted.' });
-      sendHtml(res, 400, html, method);
+      renderForm(400, { values, errorMessage: 'Your submission was not accepted.' });
       return;
     }
 
@@ -653,8 +868,7 @@ function createExtensionShopServer(options = {}) {
         check = { ok: false };
       }
       if (!check.ok) {
-        const html = pages.renderPublish({ config, values, errorMessage: 'The spam check did not pass. Please try again.' });
-        sendHtml(res, 400, html, method);
+        renderForm(400, { values, errorMessage: 'The spam check did not pass. Please try again.' });
         return;
       }
     }
@@ -662,10 +876,17 @@ function createExtensionShopServer(options = {}) {
     const validation = validateExtensionFields(values, { requireEmail: true });
     const errors = { ...validation.errors };
     const uploads = checkUploads({ files, values, errors, config, requireZip: true, requireRights: true, fields });
+    const limit = developersLib.MAX_EXTENSIONS_PER_ACCOUNT;
+    const atLimit = ownedExtensionCount(developer.id) >= limit;
 
-    if (Object.keys(errors).length > 0) {
-      const html = pages.renderPublish({ config, values, errors, errorMessage: 'Please fix the highlighted fields.' });
-      sendHtml(res, 400, html, method);
+    if (Object.keys(errors).length > 0 || atLimit) {
+      renderForm(400, {
+        values,
+        errors,
+        errorMessage: atLimit
+          ? `Each developer account can own up to ${limit} extensions total.`
+          : 'Please fix the highlighted fields.'
+      });
       return;
     }
 
@@ -681,14 +902,20 @@ function createExtensionShopServer(options = {}) {
       slug: store.nextSlug(validation.values.name)
     };
     try {
-      store.addSubmission({ data: record, submittedAt: isoNow() });
+      store.addSubmission({ data: record, submittedAt: isoNow(), developerId: developer.id, kind: 'new' });
     } catch (error) {
       removeUploadIfUnused(saved.zipFile);
       for (const shot of saved.screenshots) removeUploadIfUnused(shot.file);
       throw error;
     }
+    touchDeveloper(developer);
 
-    sendHtml(res, 200, pages.renderPublishSuccess({ email: validation.values.email, config }), method);
+    if (mode === 'publish') {
+      sendHtml(res, 200, pages.renderPublishSuccess({ email: validation.values.email, config, developer: true }), method);
+    } else {
+      setDevFlash(req, 'success', 'Extension submitted for review. You can edit the page fields while it waits.');
+      redirect(res, '/developer');
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -1264,6 +1491,7 @@ function createExtensionShopServer(options = {}) {
         admin: ctx.admin,
         pendingCount: pendingCount(),
         submissions: store.data.submissions,
+        developers: store.data.developers,
         notice: flash.notice,
         errorMessage: flash.errorMessage
       }),
@@ -1281,6 +1509,7 @@ function createExtensionShopServer(options = {}) {
         admin: ctx.admin,
         submission: sub,
         pendingCount: pendingCount(),
+        developers: store.data.developers,
         errorMessage: extra.errorMessage || '',
         notice: extra.notice || ''
       }),
@@ -1298,6 +1527,7 @@ function createExtensionShopServer(options = {}) {
     } catch (error) {
       const html = adminPages.renderSubmissionDetail({
         config, csrf: ctx.session.csrf, admin: ctx.admin, submission: sub, pendingCount: pendingCount(),
+        developers: store.data.developers,
         errorMessage: error && error.code === 'PAYLOAD_TOO_LARGE' ? 'The upload is too large.' : 'The form could not be read.'
       });
       sendHtml(res, 400, html, method);
@@ -1348,6 +1578,7 @@ function createExtensionShopServer(options = {}) {
     if (Object.keys(errors).length > 0) {
       const html = adminPages.renderSubmissionDetail({
         config, csrf: ctx.session.csrf, admin: ctx.admin, submission: sub, pendingCount: pendingCount(),
+        developers: store.data.developers,
         errorMessage: 'Please fix these fields: ' + Object.values(errors).join(' ')
       });
       sendHtml(res, 400, html, method);
@@ -1385,8 +1616,37 @@ function createExtensionShopServer(options = {}) {
     }
     const record = sub.data || {};
     const iso = isoNow();
+
+    // A version update goes live on the existing extension. The old zip is
+    // removed when nothing else points to it.
+    if (sub.kind === 'version') {
+      const ext = sub.extensionId ? store.findExtensionById(sub.extensionId) : null;
+      if (!ext) {
+        setFlash(req, 'error', 'The extension for this version update no longer exists.');
+        redirect(res, `/admin/submissions/${sub.id}`);
+        return;
+      }
+      const oldZip = ext.zipFile;
+      store.mutate(() => {
+        ext.version = record.version || ext.version;
+        ext.zipFile = record.zipFile;
+        ext.size = record.size;
+        ext.zipSha256 = record.zipSha256 || '';
+        ext.manifestName = record.manifestName || '';
+        ext.manifestVersion = record.manifestVersion || '';
+        ext.updatedAt = iso;
+        sub.status = 'approved';
+        sub.reviewedAt = iso;
+      });
+      if (oldZip && oldZip !== record.zipFile) removeUploadIfUnused(oldZip);
+      setFlash(req, 'success', `Version ${record.version || ''} is live on /extensions/${ext.slug}.`);
+      redirect(res, `/admin/submissions/${sub.id}`);
+      return;
+    }
+
     const slug = store.nextSlug(record.name || 'extension');
-    const extension = extensionRecord(record, slug, iso);
+    const ownerId = sub.developerId || null;
+    const extension = extensionRecord(record, slug, iso, ownerId);
     extension.id = crypto.randomBytes(8).toString('hex');
     store.mutate((data) => {
       data.extensions.push(extension);
@@ -1427,6 +1687,7 @@ function createExtensionShopServer(options = {}) {
         admin: ctx.admin,
         pendingCount: pendingCount(),
         extensions: store.data.extensions,
+        developers: store.data.developers,
         notice: flash.notice,
         errorMessage: flash.errorMessage
       }),
@@ -1506,6 +1767,7 @@ function createExtensionShopServer(options = {}) {
         admin: ctx.admin,
         pendingCount: pendingCount(),
         ext,
+        developers: store.data.developers,
         errors: extra.errors || {},
         errorMessage: extra.errorMessage || '',
         notice: extra.notice || ''
@@ -1576,6 +1838,25 @@ function createExtensionShopServer(options = {}) {
       else newZip = { buffer: zipFiles[0].data, manifest: check.manifest };
     }
 
+    // Owner can be linked or changed by the admin. Keep the current owner when
+    // the form does not send an ownerId field at all.
+    let nextOwnerId = ext.ownerId || null;
+    if (Object.prototype.hasOwnProperty.call(fields, 'ownerId')) {
+      const rawOwner = fieldValue(fields, 'ownerId');
+      if (!rawOwner) {
+        nextOwnerId = null;
+      } else {
+        const dev = store.findDeveloperById(rawOwner);
+        if (!dev) {
+          errors.ownerId = 'Choose a developer from the list.';
+        } else if (dev.id !== ext.ownerId && ownedExtensionCount(dev.id) >= developersLib.MAX_EXTENSIONS_PER_ACCOUNT) {
+          errors.ownerId = `This developer already owns ${developersLib.MAX_EXTENSIONS_PER_ACCOUNT} extensions.`;
+        } else {
+          nextOwnerId = dev.id;
+        }
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       handlePublishedEditGet(req, res, ctx, ext, method, {
         status: 400,
@@ -1590,6 +1871,7 @@ function createExtensionShopServer(options = {}) {
     store.mutate(() => {
       Object.assign(ext, validation.values, {
         screenshots: kept.concat(saved.screenshots),
+        ownerId: nextOwnerId,
         updatedAt: isoNow()
       });
       if (newZip) {
@@ -1613,6 +1895,8 @@ function createExtensionShopServer(options = {}) {
     }
     store.mutate(() => {
       ext.status = ext.status === 'published' ? 'unpublished' : 'published';
+      ext.draftReason = '';
+      ext.updatedAt = isoNow();
     });
     setFlash(req, 'success', ext.status === 'published' ? 'Extension published.' : 'Extension unpublished.');
     redirect(res, '/admin/published');
@@ -1632,6 +1916,1387 @@ function createExtensionShopServer(options = {}) {
     for (const file of oldShots) removeUploadIfUnused(file);
     setFlash(req, 'success', 'Extension deleted.');
     redirect(res, '/admin/published');
+  }
+
+  // ---------------------------------------------------------------------
+  // Admin: developers and page edits
+  // ---------------------------------------------------------------------
+  function handleAdminDevelopersList(req, res, ctx, method) {
+    const flash = getFlash(req);
+    const counts = {};
+    for (const dev of store.data.developers) counts[dev.id] = ownedExtensionCount(dev.id);
+    sendHtml(res, 200, adminPages.renderDevelopers({
+      config,
+      csrf: ctx.session.csrf,
+      admin: ctx.admin,
+      pendingCount: pendingCount(),
+      developers: store.data.developers,
+      counts,
+      extensions: store.data.extensions,
+      deletedDevelopers: store.data.deletedDevelopers || [],
+      notice: flash.notice,
+      errorMessage: flash.errorMessage
+    }), method);
+  }
+
+  async function handleAdminDeveloperReactivatePost(req, res, ctx, dev, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (dev.status === 'active') {
+      setFlash(req, 'success', `${dev.username} is already active.`);
+      redirect(res, '/admin/developers');
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === dev.id);
+      if (!target) return;
+      target.status = 'active';
+      target.lastActiveAt = isoNow();
+      target.warningSentAt = '';
+      target.deactivatedAt = '';
+      target.updatedAt = isoNow();
+    });
+    logger.log(`Developer account reactivated by admin: ${dev.username}`);
+    setFlash(req, 'success', `${dev.username} is active again. Their extensions are still drafts until the developer publishes them.`);
+    redirect(res, '/admin/developers');
+  }
+
+  // ---------------------------------------------------------------------
+  // Emails: download milestones, unsubscribe links and the admin emails page
+  // ---------------------------------------------------------------------
+  async function notifyDownloadMilestone(ext) {
+    try {
+      const total = ext && ext.downloads ? ext.downloads.total : 0;
+      if (!emailService.isDownloadMilestone(total)) return;
+      const alreadySent = Array.isArray(ext.milestonesSent) ? ext.milestonesSent : [];
+      if (alreadySent.includes(total)) return;
+      store.mutate((data) => {
+        const target = data.extensions.find((item) => item.id === ext.id);
+        if (!target) return;
+        if (!Array.isArray(target.milestonesSent)) target.milestonesSent = [];
+        if (!target.milestonesSent.includes(total)) target.milestonesSent.push(total);
+      });
+      if (!ext.ownerId) return;
+      const owner = store.findDeveloperById(ext.ownerId);
+      if (!owner) return;
+      await emailService.sendToDeveloper(owner, 'download_milestone', {
+        extension: { name: ext.name, slug: ext.slug },
+        milestone: total
+      });
+    } catch (error) {
+      logger.error(`Download milestone email failed: ${error && error.message ? error.message : 'unknown error'}`);
+    }
+  }
+
+  function handleAdminEmailsGet(req, res, ctx, method) {
+    const emailData = store.data.email || { queue: [], sent: [] };
+    const sent = Array.isArray(emailData.sent) ? emailData.sent.slice(-30).reverse() : [];
+    const queue = Array.isArray(emailData.queue) ? emailData.queue.slice(-30).reverse() : [];
+    const subscriberCount = store.data.developers.filter((dev) => dev.email && dev.emailSubscribed !== false).length;
+    sendHtml(res, 200, adminPages.renderEmails({
+      config,
+      csrf: ctx.session.csrf,
+      admin: ctx.admin,
+      pendingCount: pendingCount(),
+      sent,
+      queue,
+      subscriberCount,
+      sendingEnabled: Boolean(config.resendApiKey)
+    }), method);
+  }
+
+  function findUnsubscribeDeveloper(token) {
+    const developerId = emailService.verifyToken(token, 'unsubscribe');
+    if (!developerId) return null;
+    const developer = store.findDeveloperById(developerId);
+    return developer ? { developerId, developer } : null;
+  }
+
+  function handleDeveloperUnsubscribeGet(req, res, method, token) {
+    const found = findUnsubscribeDeveloper(token);
+    if (!found) {
+      sendHtml(res, 400, developerPages.renderUnsubscribe({ config, invalid: true }), method);
+      return;
+    }
+    sendHtml(res, 200, developerPages.renderUnsubscribe({ config, token, developer: found.developer, done: false }), method);
+  }
+
+  async function handleDeveloperUnsubscribePost(req, res, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      sendHtml(res, 400, developerPages.renderUnsubscribe({ config, invalid: true }), method);
+      return;
+    }
+    const token = fieldValue(parsed.fields, 'token');
+    const found = findUnsubscribeDeveloper(token);
+    if (!found) {
+      sendHtml(res, 400, developerPages.renderUnsubscribe({ config, invalid: true }), method);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === found.developer.id);
+      if (!target) return;
+      target.emailSubscribed = false;
+      target.updatedAt = isoNow();
+    });
+    const developer = store.findDeveloperById(found.developer.id);
+    sendHtml(res, 200, developerPages.renderUnsubscribe({ config, developer, done: true }), method);
+  }
+
+  // ---------------------------------------------------------------------
+  // Developer account lifecycle: idle check and reactivate by email link
+  // ---------------------------------------------------------------------
+  function findReactivateDeveloper(token) {
+    const developerId = emailService.verifyToken(token, 'reactivate');
+    if (!developerId) return null;
+    return store.findDeveloperById(developerId);
+  }
+
+  function reactivateErrorPage(res, config, method, status = 400) {
+    const html = developerPages.messagePage({
+      config,
+      title: 'Reactivate account',
+      heading: 'This reactivate link is not valid or has expired',
+      message: 'Open the newest email about your account and use its reactivate link, or log in to reactivate your account.',
+      linkHref: '/developer/login',
+      linkLabel: 'Log in'
+    });
+    sendHtml(res, status, html, method);
+  }
+
+  function alreadyActivePage(res, config, method) {
+    const html = developerPages.messagePage({
+      config,
+      title: 'Reactivate account',
+      heading: 'Your account is already active',
+      message: 'Log in to open your developer dashboard.',
+      linkHref: '/developer/login',
+      linkLabel: 'Log in'
+    });
+    sendHtml(res, 200, html, method);
+  }
+
+  function handleDeveloperReactivateGet(req, res, method, token) {
+    const developer = findReactivateDeveloper(token);
+    if (!developer) return reactivateErrorPage(res, config, method, 400);
+    if (developer.status === 'active') return alreadyActivePage(res, config, method);
+    sendHtml(res, 200, developerPages.renderReactivate({ config, developer, token }), method);
+  }
+
+  async function handleDeveloperReactivatePost(req, res, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      return reactivateErrorPage(res, config, method, 400);
+    }
+    const token = fieldValue(parsed.fields, 'token');
+    const developer = findReactivateDeveloper(token);
+    if (!developer) return reactivateErrorPage(res, config, method, 400);
+    if (developer.status === 'active') return alreadyActivePage(res, config, method);
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === developer.id);
+      if (!target) return;
+      target.status = 'active';
+      target.lastActiveAt = isoNow();
+      target.warningSentAt = '';
+      target.deactivatedAt = '';
+      target.updatedAt = isoNow();
+    });
+    logger.log(`Developer account reactivated by email link: ${developer.username}`);
+    const updated = store.findDeveloperById(developer.id) || developer;
+    const { session } = readDevSession(req);
+    const fresh = session ? devSessions.rotate(session.id, { userId: developer.id }) : devSessions.create({ userId: developer.id });
+    fresh.flash = { type: 'success', message: 'Your account is active again. Your extensions are still drafts; publish each one from its page when you are ready.' };
+    sendHtml(res, 200, developerPages.renderReactivated({ config, developer: updated }), method, { 'Set-Cookie': devSessionCookie(fresh.id) });
+  }
+
+  function idleDeveloperMs(developer) {
+    const last = Date.parse(developer.lastActiveAt || developer.createdAt || '');
+    return Number.isFinite(last) ? now() - last : null;
+  }
+
+  async function warnIdleDeveloper(dev) {
+    let marked = false;
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === dev.id);
+      if (!target || target.status !== 'active' || target.warningSentAt) return;
+      target.warningSentAt = isoNow();
+      target.updatedAt = isoNow();
+      marked = true;
+    });
+    if (!marked) return;
+    logger.log(`Developer closing warning saved: ${dev.username}`);
+    const updated = store.findDeveloperById(dev.id);
+    if (!updated) return;
+    const lastMs = Date.parse(updated.lastActiveAt || updated.createdAt || '');
+    const deactivationAt = Number.isFinite(lastMs)
+      ? new Date(lastMs + config.developerDeactivateDays * LIFECYCLE_DAY_MS).toISOString()
+      : '';
+    await emailService.sendToDeveloper(updated, 'closing_warning', {
+      lastActiveAt: updated.lastActiveAt || updated.createdAt || '',
+      deactivationAt
+    });
+  }
+
+  async function deactivateIdleDeveloper(dev) {
+    let changed = false;
+    const moved = [];
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === dev.id);
+      if (!target || target.status !== 'active') return;
+      target.status = 'deactivated';
+      target.deactivatedAt = isoNow();
+      target.updatedAt = isoNow();
+      changed = true;
+      for (const ext of data.extensions) {
+        if (ext.ownerId !== dev.id) continue;
+        if (ext.status === 'published') {
+          ext.status = 'unpublished';
+          ext.draftReason = 'deactivation';
+          ext.updatedAt = isoNow();
+          moved.push(ext.name);
+        }
+      }
+    });
+    if (!changed) return;
+    logger.log(`Developer account deactivated after ${config.developerDeactivateDays} days idle: ${dev.username}; ${moved.length} extension(s) moved to draft`);
+    const updated = store.findDeveloperById(dev.id);
+    if (updated) await emailService.sendToDeveloper(updated, 'deactivated', {});
+  }
+
+  async function deleteIdleDeveloper(dev) {
+    const snapshot = { ...dev };
+    // Send the deleted email first, while the account data is still here.
+    await emailService.sendToDeveloper(snapshot, 'deleted', {});
+    let removed = false;
+    store.mutate((data) => {
+      const index = data.developers.findIndex((item) => item.id === dev.id);
+      if (index < 0) return;
+      data.developers.splice(index, 1);
+      removed = true;
+      for (const ext of data.extensions) {
+        if (ext.ownerId !== dev.id) continue;
+        if (ext.status === 'published') {
+          ext.status = 'unpublished';
+          ext.draftReason = 'deactivation';
+          ext.updatedAt = isoNow();
+        }
+        ext.ownerId = null;
+      }
+      if (!Array.isArray(data.deletedDevelopers)) data.deletedDevelopers = [];
+      data.deletedDevelopers.push({
+        id: dev.id,
+        username: dev.username,
+        status: 'deleted',
+        lastActiveAt: dev.lastActiveAt || dev.createdAt || '',
+        deletedAt: isoNow()
+      });
+      while (data.deletedDevelopers.length > 500) data.deletedDevelopers.shift();
+    });
+    if (!removed) return;
+    for (const [sessionId, session] of devSessions.sessions) {
+      if (session.userId === dev.id) devSessions.destroy(sessionId);
+    }
+    logger.log(`Developer account deleted after ${config.developerDeleteDays} days idle: ${dev.username}; extensions kept in draft with owner cleared`);
+  }
+
+  async function runDeveloperLifecycleOnce() {
+    const warningMs = config.developerWarningDays * LIFECYCLE_DAY_MS;
+    const deactivateMs = config.developerDeactivateDays * LIFECYCLE_DAY_MS;
+    const deleteMs = config.developerDeleteDays * LIFECYCLE_DAY_MS;
+    const developers = store.data.developers.slice();
+    for (const dev of developers) {
+      const idleMs = idleDeveloperMs(dev);
+      if (idleMs === null || idleMs < warningMs) continue;
+      // Deepest rule first: past the delete window the account is deleted,
+      // past the deactivate window it is deactivated, otherwise it gets one warning.
+      if (idleMs >= deleteMs) {
+        await deleteIdleDeveloper(dev);
+        continue;
+      }
+      if (dev.status === 'deactivated') continue;
+      if (dev.status !== 'active') continue;
+      if (idleMs >= deactivateMs) {
+        await deactivateIdleDeveloper(dev);
+        continue;
+      }
+      if (!dev.warningSentAt) await warnIdleDeveloper(dev);
+    }
+  }
+
+  let lifecycleInFlight = null;
+  function runDeveloperLifecycle() {
+    if (lifecycleInFlight) return lifecycleInFlight;
+    lifecycleInFlight = runDeveloperLifecycleOnce()
+      .catch((error) => {
+        logger.error(`Developer lifecycle check failed: ${error && error.message ? error.message : 'unknown error'}`);
+      })
+      .finally(() => { lifecycleInFlight = null; });
+    return lifecycleInFlight;
+  }
+
+  async function handleAdminDeveloperVerifyPost(req, res, ctx, dev, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      forbiddenPage(res, config);
+      return;
+    }
+    store.mutate(() => {
+      dev.verified = !dev.verified;
+      dev.updatedAt = isoNow();
+    });
+    setFlash(req, 'success', dev.verified
+      ? `${dev.username} is now a verified developer. New versions go live without approval.`
+      : `${dev.username} is no longer verified. New versions need approval.`);
+    if (dev.verified) await emailService.sendToDeveloper(dev, 'verified', {});
+    redirect(res, '/admin/developers');
+  }
+
+  function handleAdminPageEditsList(req, res, ctx, method) {
+    const flash = getFlash(req);
+    sendHtml(res, 200, adminPages.renderPageEdits({
+      config,
+      csrf: ctx.session.csrf,
+      admin: ctx.admin,
+      pendingCount: pendingCount(),
+      edits: store.data.pageEdits,
+      extensions: store.data.extensions,
+      developers: store.data.developers,
+      notice: flash.notice,
+      errorMessage: flash.errorMessage
+    }), method);
+  }
+
+  async function handleAdminPageEditRevertPost(req, res, ctx, edit, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (edit.revertedAt) {
+      setFlash(req, 'error', 'This page edit was already reverted.');
+      redirect(res, '/admin/page-edits');
+      return;
+    }
+    const ext = store.findExtensionById(edit.extensionId);
+    if (!ext) {
+      setFlash(req, 'error', 'The extension for this page edit no longer exists.');
+      redirect(res, '/admin/page-edits');
+      return;
+    }
+    const oldShots = Array.isArray(ext.screenshots) ? ext.screenshots.map((shot) => shot.file) : [];
+    const changes = edit.changes || {};
+    store.mutate(() => {
+      for (const [field, change] of Object.entries(changes)) {
+        if (field === 'screenshots') ext.screenshots = Array.isArray(change.from) ? change.from.slice() : [];
+        else ext[field] = change.from;
+      }
+      ext.updatedAt = isoNow();
+      edit.revertedAt = isoNow();
+      edit.revertedBy = 'admin';
+    });
+    const keptShots = new Set((Array.isArray(ext.screenshots) ? ext.screenshots : []).map((shot) => shot.file));
+    for (const file of oldShots) if (!keptShots.has(file)) removeUploadIfUnused(file);
+    setFlash(req, 'success', 'Page edit reverted.');
+    redirect(res, '/admin/page-edits');
+  }
+
+  // ---------------------------------------------------------------------
+  // Developer: signup, login, logout and passkeys
+  // ---------------------------------------------------------------------
+  function handleDeveloperSignupGet(req, res, method) {
+    const { session } = readDevSession(req);
+    if (session && session.userId && store.findDeveloperById(session.userId)) {
+      redirect(res, '/developer');
+      return;
+    }
+    const fresh = ensureDevSession(req, res);
+    sendHtml(res, 200, developerPages.renderSignup({ config, csrf: fresh.csrf }), method);
+  }
+
+  async function handleDeveloperSignupPost(req, res, method) {
+    const { session } = readDevSession(req);
+    if (session && session.userId && store.findDeveloperById(session.userId)) {
+      redirect(res, '/developer');
+      return;
+    }
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      sendHtml(res, 400, developerPages.renderSignup({ config, csrf: '', errorMessage: 'The form could not be read.' }), method);
+      return;
+    }
+    const csrfSession = verifyDevCsrf(req, parsed.fields);
+    if (!csrfSession) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ip = clientIp(req);
+    if (!signupLimiter.check(`signup:ip:${ip}`).allowed) {
+      sendHtml(res, 429, developerPages.renderSignup({
+        config, csrf: csrfSession.csrf, errorMessage: 'Too many signup attempts. Wait a few minutes, then try again.'
+      }), method, { 'Retry-After': '900' });
+      return;
+    }
+    const fields = parsed.fields;
+    const validation = validateDeveloperAccount({
+      username: fieldValue(fields, 'username'),
+      password: fieldValue(fields, 'password'),
+      confirmPassword: fieldValue(fields, 'confirmPassword'),
+      email: fieldValue(fields, 'email')
+    });
+    const errors = { ...validation.errors };
+    if (!errors.username && store.findDeveloperByUsername(validation.values.username)) {
+      errors.username = 'That username is already taken.';
+    }
+    const policyAgreed = fieldValue(fields, 'policyAgreed') === 'yes';
+    const policyVersionGiven = fieldValue(fields, 'policyVersion');
+    if (!policyAgreed || policyVersionGiven !== config.privacyVersion) {
+      errors.policy = 'You must agree to the current Privacy Policy to create an account.';
+    }
+    if (Object.keys(errors).length > 0) {
+      sendHtml(res, 400, developerPages.renderSignup({
+        config,
+        csrf: csrfSession.csrf,
+        values: { username: fieldValue(fields, 'username'), email: fieldValue(fields, 'email') },
+        errors
+      }), method);
+      return;
+    }
+    const { account, authIdPlain } = developersLib.createDeveloperAccount({
+      username: validation.values.username,
+      password: validation.values.password,
+      email: validation.values.email,
+      nowIso: isoNow()
+    });
+    account.emailSubscribed = validation.emailSubscribed;
+    account.policyVersion = config.privacyVersion;
+    account.policyAcceptedAt = isoNow();
+    store.mutate((data) => { data.developers.push(account); });
+    const fresh = devSessions.rotate(csrfSession.id, { userId: account.id });
+    sendHtml(
+      res,
+      200,
+      developerPages.renderAuthId({ config, csrf: fresh.csrf, developer: account, authId: authIdPlain }),
+      method,
+      { 'Set-Cookie': devSessionCookie(fresh.id) }
+    );
+  }
+
+  function handleDeveloperLoginGet(req, res, method, username = '') {
+    const { session } = readDevSession(req);
+    if (session && session.userId && store.findDeveloperById(session.userId)) {
+      redirect(res, '/developer');
+      return;
+    }
+    const fresh = ensureDevSession(req, res);
+    sendHtml(res, 200, developerPages.renderLogin({ config, csrf: fresh.csrf, values: { username } }), method);
+  }
+
+  async function handleDeveloperLoginPost(req, res, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      sendHtml(res, 400, developerPages.renderLogin({ config, csrf: '', errorMessage: 'The form could not be read.' }), method);
+      return;
+    }
+    const { fields } = parsed;
+    const session = verifyDevCsrf(req, fields);
+    if (!session) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ip = clientIp(req);
+    const rate = loginLimiter.check(`devlogin:ip:${ip}`);
+    if (!rate.allowed) {
+      const message = `Too many login attempts. Try again in ${formatWait(rate.retryAfterSeconds)}.`;
+      sendHtml(res, 429, developerPages.renderLogin({ config, csrf: session.csrf, errorMessage: message }), method, {
+        'Retry-After': String(rate.retryAfterSeconds)
+      });
+      return;
+    }
+    const username = fieldValue(fields, 'username').trim();
+    const password = fieldValue(fields, 'password');
+    const authId = fieldValue(fields, 'authId');
+    const code = fieldValue(fields, 'code').trim();
+    const keys = devLockKeys(ip, username);
+    let locked = 0;
+    for (const key of keys) locked = Math.max(locked, lockedSeconds(key));
+    if (locked > 0) {
+      sendHtml(res, 429, developerPages.renderLogin({
+        config, csrf: session.csrf, values: { username }, errorMessage: `Too many failed attempts. Try again in ${formatWait(locked)}.`
+      }), method, { 'Retry-After': String(locked) });
+      return;
+    }
+    if (!username || !password) {
+      sendHtml(res, 400, developerPages.renderLogin({
+        config, csrf: session.csrf, values: { username }, errorMessage: 'Enter your username and password.'
+      }), method);
+      return;
+    }
+    const developer = store.findDeveloperByUsername(username);
+    const canLogIn = developer && (developer.status === 'active' || developer.status === 'deactivated');
+    const ok = canLogIn && developersLib.verifyDeveloperLogin(developer, {
+      password,
+      authId,
+      code,
+      nowMs: now()
+    });
+    if (!ok) {
+      for (const key of keys) recordLoginFailure(key);
+      sendHtml(res, 401, developerPages.renderLogin({
+        config,
+        csrf: session.csrf,
+        values: { username },
+        errorMessage: 'The username, password, auth ID or code is not correct.'
+      }), method);
+      return;
+    }
+    for (const key of keys) loginFailures.delete(key);
+    const wasDeactivated = developer.status === 'deactivated';
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === developer.id);
+      if (!target) return;
+      target.lastActiveAt = isoNow();
+      if (target.status === 'deactivated') {
+        target.status = 'active';
+        target.warningSentAt = '';
+        target.deactivatedAt = '';
+      }
+      target.updatedAt = isoNow();
+    });
+    if (wasDeactivated) logger.log(`Developer account reactivated by login: ${developer.username}`);
+    const fresh = devSessions.rotate(session.id, { userId: developer.id });
+    if (wasDeactivated) {
+      fresh.flash = { type: 'success', message: 'Your account is active again. Your extensions are still drafts; publish each one from its page when you are ready.' };
+    }
+    redirect(res, '/developer', { 'Set-Cookie': devSessionCookie(fresh.id) });
+  }
+
+  async function handleDeveloperLogoutPost(req, res, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const session = verifyDevCsrf(req, parsed.fields);
+    if (!session) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    devSessions.destroy(session.id);
+    redirect(res, '/developer/login', { 'Set-Cookie': clearDevSessionCookie() });
+  }
+
+  async function handlePasskeyRegisterOptionsPost(req, res, method) {
+    const ctx = requireDeveloper(req, res);
+    if (!ctx) return;
+    const body = await parseJsonBody(req);
+    if (!body) return sendJson(res, 400, { ok: false, message: 'The request could not be read.' });
+    if (!safeEqual(String(body._csrf || ''), ctx.session.csrf)) {
+      return sendJson(res, 403, { ok: false, message: 'The form token was missing or expired. Reload the page and try again.' });
+    }
+    const { rpId } = webauthnSettings();
+    const challenge = webauthn.randomChallenge();
+    ctx.session.webauthn = { type: 'register', challenge, developerId: ctx.developer.id, expiresAt: now() + 5 * 60 * 1000 };
+    sendJson(res, 200, {
+      challenge,
+      rp: { name: 'Napture Extension Shop', id: rpId },
+      user: { id: webauthn.base64url(Buffer.from(ctx.developer.id, 'utf8')), name: ctx.developer.username, displayName: ctx.developer.username },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }],
+      timeout: 60000,
+      attestation: 'none',
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      excludeCredentials: (ctx.developer.passkeys || []).map((passkey) => ({ type: 'public-key', id: passkey.id }))
+    });
+  }
+
+  async function handlePasskeyRegisterPost(req, res, method) {
+    const ctx = requireDeveloper(req, res);
+    if (!ctx) return;
+    const body = await parseJsonBody(req);
+    if (!body) return sendJson(res, 400, { ok: false, message: 'The request could not be read.' });
+    if (!safeEqual(String(body._csrf || ''), ctx.session.csrf)) {
+      return sendJson(res, 403, { ok: false, message: 'The form token was missing or expired. Reload the page and try again.' });
+    }
+    const pending = ctx.session.webauthn;
+    ctx.session.webauthn = null;
+    if (!pending || pending.type !== 'register' || pending.developerId !== ctx.developer.id || !(pending.expiresAt > now())) {
+      return sendJson(res, 400, { ok: false, message: 'The passkey request expired. Try again.' });
+    }
+    const { origin, rpId } = webauthnSettings();
+    let verified;
+    try {
+      const credential = body.response;
+      verified = webauthn.verifyRegistration({
+        response: credential && credential.response,
+        expectedChallenge: pending.challenge,
+        expectedOrigin: origin,
+        expectedRpId: rpId
+      });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, message: 'The passkey could not be set up. Try again.' });
+    }
+    if (store.data.developers.some((dev) => (dev.passkeys || []).some((passkey) => passkey.id === verified.credentialId))) {
+      return sendJson(res, 409, { ok: false, message: 'This passkey is already saved.' });
+    }
+    const transports = Array.isArray(body.transports)
+      ? body.transports.filter((item) => typeof item === 'string').slice(0, 4)
+      : [];
+    const name = cleanText(body.name).slice(0, 60) || 'Passkey';
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === ctx.developer.id);
+      if (!target) return;
+      target.passkeys = target.passkeys || [];
+      target.passkeys.push({
+        id: verified.credentialId,
+        publicKeyJwk: verified.publicKeyJwk,
+        alg: verified.alg,
+        algId: verified.algId,
+        counter: verified.signCount || 0,
+        transports,
+        name,
+        createdAt: isoNow()
+      });
+      target.updatedAt = isoNow();
+    });
+    sendJson(res, 200, { ok: true });
+  }
+
+  async function handlePasskeyLoginOptionsPost(req, res, method) {
+    const { session } = readDevSession(req);
+    if (!session) return sendJson(res, 403, { ok: false, message: 'The form token was missing or expired. Reload the page and try again.' });
+    const body = await parseJsonBody(req);
+    if (!body) return sendJson(res, 400, { ok: false, message: 'The request could not be read.' });
+    if (!safeEqual(String(body._csrf || ''), session.csrf)) {
+      return sendJson(res, 403, { ok: false, message: 'The form token was missing or expired. Reload the page and try again.' });
+    }
+    const ip = clientIp(req);
+    const rate = loginLimiter.check(`devlogin:ip:${ip}`);
+    if (!rate.allowed) return sendJson(res, 429, { ok: false, message: 'Too many login attempts. Try again later.' });
+    const username = cleanText(body.username);
+    if (!username) return sendJson(res, 400, { ok: false, message: 'Enter your username first.' });
+    const developer = store.findDeveloperByUsername(username);
+    const { rpId } = webauthnSettings();
+    const challenge = webauthn.randomChallenge();
+    session.webauthn = {
+      type: 'login',
+      challenge,
+      developerId: developer && (developer.status === 'active' || developer.status === 'deactivated') ? developer.id : null,
+      expiresAt: now() + 5 * 60 * 1000
+    };
+    const passkeys = developer ? (developer.passkeys || []) : [];
+    sendJson(res, 200, {
+      challenge,
+      rpId,
+      timeout: 60000,
+      userVerification: 'preferred',
+      allowCredentials: passkeys.map((passkey) => ({ type: 'public-key', id: passkey.id, transports: passkey.transports || [] }))
+    });
+  }
+
+  async function handlePasskeyLoginPost(req, res, method) {
+    const { session } = readDevSession(req);
+    if (!session) return sendJson(res, 403, { ok: false, message: 'The form token was missing or expired. Reload the page and try again.' });
+    const body = await parseJsonBody(req);
+    if (!body) return sendJson(res, 400, { ok: false, message: 'The request could not be read.' });
+    if (!safeEqual(String(body._csrf || ''), session.csrf)) {
+      return sendJson(res, 403, { ok: false, message: 'The form token was missing or expired. Reload the page and try again.' });
+    }
+    const ip = clientIp(req);
+    const rate = loginLimiter.check(`devlogin:ip:${ip}`);
+    if (!rate.allowed) return sendJson(res, 429, { ok: false, message: 'Too many login attempts. Try again later.' });
+    const pending = session.webauthn;
+    session.webauthn = null;
+    const username = cleanText(body.username);
+    const keys = devLockKeys(ip, username);
+    let locked = 0;
+    for (const key of keys) locked = Math.max(locked, lockedSeconds(key));
+    if (locked > 0) return sendJson(res, 429, { ok: false, message: 'Too many failed attempts. Try again later.' });
+    if (!pending || pending.type !== 'login' || !pending.developerId || !(pending.expiresAt > now())) {
+      return sendJson(res, 400, { ok: false, message: 'The passkey request expired. Try again.' });
+    }
+    const developer = store.findDeveloperById(pending.developerId);
+    const credential = body.response || {};
+    const rawId = typeof credential.id === 'string' ? credential.id : '';
+    const passkey = developer && (developer.status === 'active' || developer.status === 'deactivated')
+      ? (developer.passkeys || []).find((item) => item.id === rawId)
+      : null;
+    const { origin, rpId } = webauthnSettings();
+    let verified = null;
+    if (developer && passkey) {
+      try {
+        verified = webauthn.verifyAssertion({
+          response: credential.response,
+          credential: passkey,
+          expectedChallenge: pending.challenge,
+          expectedOrigin: origin,
+          expectedRpId: rpId
+        });
+      } catch (error) {
+        verified = null;
+      }
+    }
+    if (!developer || !passkey || !verified) {
+      for (const key of keys) recordLoginFailure(key);
+      return sendJson(res, 401, { ok: false, message: 'That passkey could not log you in. Try again or use your password.' });
+    }
+    for (const key of keys) loginFailures.delete(key);
+    const wasDeactivated = developer.status === 'deactivated';
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === developer.id);
+      if (!target) return;
+      const stored = (target.passkeys || []).find((item) => item.id === passkey.id);
+      if (stored) stored.counter = verified.signCount;
+      target.lastActiveAt = isoNow();
+      if (target.status === 'deactivated') {
+        target.status = 'active';
+        target.warningSentAt = '';
+        target.deactivatedAt = '';
+      }
+      target.updatedAt = isoNow();
+    });
+    if (wasDeactivated) logger.log(`Developer account reactivated by login: ${developer.username}`);
+    const fresh = devSessions.rotate(session.id, { userId: developer.id });
+    if (wasDeactivated) {
+      fresh.flash = { type: 'success', message: 'Your account is active again. Your extensions are still drafts; publish each one from its page when you are ready.' };
+    }
+    sendJson(res, 200, { ok: true, redirect: '/developer' }, { 'Set-Cookie': devSessionCookie(fresh.id) });
+  }
+
+  // ---------------------------------------------------------------------
+  // Developer: dashboard, extensions and updates
+  // ---------------------------------------------------------------------
+  function developerItems(developer) {
+    const limit = developersLib.MAX_EXTENSIONS_PER_ACCOUNT;
+    const items = [];
+    for (const sub of store.data.submissions) {
+      if (sub.developerId !== developer.id) continue;
+      if ((sub.kind || 'new') !== 'new' || sub.status === 'approved') continue;
+      const record = sub.data || {};
+      items.push({
+        kind: 'submission',
+        id: sub.id,
+        name: record.name || 'Untitled',
+        statusLabel: sub.status === 'rejected' ? 'rejected' : 'pending',
+        version: record.version || '',
+        downloads: null,
+        updatedAt: sub.reviewedAt || sub.submittedAt,
+        note: sub.status === 'rejected' && sub.note ? `Admin note: ${sub.note}` : ''
+      });
+    }
+    for (const ext of store.data.extensions) {
+      if (ext.ownerId !== developer.id) continue;
+      const pendingVersion = findPendingVersionSubmission(ext.id);
+      items.push({
+        kind: 'extension',
+        id: ext.id,
+        slug: ext.slug,
+        name: ext.name,
+        statusLabel: ext.status === 'published' ? 'live' : 'draft',
+        version: ext.version,
+        downloads: ext.downloads.total,
+        updatedAt: ext.updatedAt,
+        note: ext.status !== 'published' && ext.draftReason === 'deactivation' ? 'Draft after account deactivation. Open it to publish again.' : '',
+        versionNote: pendingVersion ? 'New version waiting for review' : ''
+      });
+    }
+    items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return { items, limit, used: ownedExtensionCount(developer.id) };
+  }
+
+  function handleDeveloperDashboardGet(req, res, method) {
+    const ctx = requireDeveloper(req, res);
+    if (!ctx) return;
+    touchDeveloper(ctx.developer);
+    const flash = getDevFlash(req);
+    const { items, limit, used } = developerItems(ctx.developer);
+    sendHtml(res, 200, developerPages.renderDashboard({
+      config,
+      csrf: ctx.session.csrf,
+      developer: ctx.developer,
+      items,
+      used,
+      limit,
+      notice: flash.notice,
+      errorMessage: flash.errorMessage
+    }), method);
+  }
+
+  function handleDeveloperNewGet(req, res, method) {
+    const ctx = requireDeveloper(req, res);
+    if (!ctx) return;
+    touchDeveloper(ctx.developer);
+    sendHtml(res, 200, developerPages.renderNewExtension({
+      config,
+      csrf: ctx.session.csrf,
+      developer: ctx.developer,
+      values: { email: ctx.developer.email || '' }
+    }), method);
+  }
+
+  function handleDeveloperExtensionGet(req, res, ctx, id, method, extra = {}) {
+    const ext = findOwnedExtension(ctx.developer.id, id);
+    if (ext) {
+      const flash = getDevFlash(req);
+      const versionRequests = store.data.submissions.filter((sub) => sub.kind === 'version' && sub.extensionId === ext.id && sub.developerId === ctx.developer.id);
+      const pageEdits = store.data.pageEdits.filter((edit) => edit.extensionId === ext.id);
+      sendHtml(res, extra.status || 200, developerPages.renderExtensionDetail({
+        config,
+        csrf: ctx.session.csrf,
+        developer: ctx.developer,
+        ext,
+        errors: extra.errors || {},
+        errorMessage: extra.errorMessage || flash.errorMessage,
+        notice: extra.notice || flash.notice,
+        versionErrors: extra.versionErrors || {},
+        versionErrorMessage: extra.versionErrorMessage || '',
+        versionNotice: extra.versionNotice || '',
+        pageEdits,
+        versionRequests
+      }), method);
+      return true;
+    }
+    const sub = findOwnedNewSubmission(ctx.developer.id, id);
+    if (sub) {
+      const flash = getDevFlash(req);
+      sendHtml(res, extra.status || 200, developerPages.renderSubmissionDetail({
+        config,
+        csrf: ctx.session.csrf,
+        developer: ctx.developer,
+        submission: sub,
+        errors: extra.errors || {},
+        errorMessage: extra.errorMessage || flash.errorMessage,
+        notice: extra.notice || flash.notice
+      }), method);
+      return true;
+    }
+    developerNotFoundPage(res, config, method);
+    return false;
+  }
+
+  function parseScreenshotList({ fields, files, existing }) {
+    const removeList = fieldList(fields, 'remove_screenshot');
+    const list = Array.isArray(existing) ? existing : [];
+    const kept = list.filter((shot) => !removeList.includes(shot.file));
+    const removed = list.filter((shot) => removeList.includes(shot.file));
+    const shotFiles = nonEmptyFiles(files, 'screenshots');
+    const newShots = [];
+    let error = '';
+    if (kept.length + shotFiles.length > config.maxScreenshots) {
+      error = `Add up to ${config.maxScreenshots} screenshots in total.`;
+    } else {
+      for (const file of shotFiles) {
+        const check = validateScreenshot(file.data, { maxBytes: config.maxScreenshotBytes });
+        if (!check.ok) {
+          error = check.message;
+          break;
+        }
+        newShots.push({ data: file.data, ext: check.ext });
+      }
+    }
+    return { kept, removed, newShots, error };
+  }
+
+  function sameShots(a, b) {
+    const listA = (Array.isArray(a) ? a : []).map((shot) => shot.file);
+    const listB = (Array.isArray(b) ? b : []).map((shot) => shot.file);
+    return JSON.stringify(listA) === JSON.stringify(listB);
+  }
+
+  async function handleDeveloperPageEditPost(req, res, ctx, id, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, maxUploadBodyBytes);
+    } catch (error) {
+      handleDeveloperExtensionGet(req, res, ctx, id, method, {
+        status: 400,
+        errorMessage: error && error.code === 'PAYLOAD_TOO_LARGE' ? 'The upload is too large.' : 'The form could not be read.'
+      });
+      return;
+    }
+    const { fields, files } = parsed;
+    if (!safeEqual(fieldValue(fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ext = findOwnedExtension(ctx.developer.id, id);
+    if (ext) {
+      const before = {
+        name: ext.name || '',
+        author: ext.author || '',
+        bio: ext.bio || '',
+        description: ext.description || '',
+        category: ext.category || '',
+        githubUrl: ext.githubUrl || '',
+        license: ext.license || 'NONE',
+        screenshots: Array.isArray(ext.screenshots) ? ext.screenshots.slice() : []
+      };
+      const validation = validateExtensionFields({
+        name: fieldValue(fields, 'name'),
+        author: fieldValue(fields, 'author'),
+        email: ext.email || '',
+        bio: fieldValue(fields, 'bio'),
+        description: fieldValue(fields, 'description'),
+        category: fieldValue(fields, 'category'),
+        version: ext.version || '1.0.0',
+        githubUrl: fieldValue(fields, 'githubUrl'),
+        license: fieldValue(fields, 'license')
+      }, { requireEmail: false });
+      const errors = { ...validation.errors };
+      const shots = parseScreenshotList({ fields, files, existing: before.screenshots });
+      if (shots.error) errors.screenshots = shots.error;
+      if (Object.keys(errors).length > 0) {
+        handleDeveloperExtensionGet(req, res, ctx, id, method, {
+          status: 400, errors, errorMessage: 'Please fix the highlighted fields.'
+        });
+        return;
+      }
+      let saved;
+      try {
+        saved = saveUploads(null, shots.newShots);
+      } catch (error) {
+        throw error;
+      }
+      const after = {
+        name: validation.values.name,
+        author: validation.values.author,
+        bio: validation.values.bio,
+        description: validation.values.description,
+        category: validation.values.category,
+        githubUrl: validation.values.githubUrl,
+        license: validation.values.license,
+        screenshots: shots.kept.concat(saved.screenshots)
+      };
+      const changes = {};
+      for (const field of ['name', 'author', 'bio', 'description', 'category', 'githubUrl', 'license']) {
+        if (before[field] !== after[field]) changes[field] = { from: before[field], to: after[field] };
+      }
+      if (!sameShots(before.screenshots, after.screenshots)) {
+        changes.screenshots = { from: before.screenshots, to: after.screenshots };
+      }
+      if (Object.keys(changes).length === 0) {
+        for (const shot of saved.screenshots) removeUploadIfUnused(shot.file);
+        setDevFlash(req, 'success', 'No page changes to save.');
+        redirect(res, `/developer/extensions/${ext.id}`);
+        return;
+      }
+      const iso = isoNow();
+      store.mutate((data) => {
+        ext.name = after.name;
+        ext.author = after.author;
+        ext.bio = after.bio;
+        ext.description = after.description;
+        ext.category = after.category;
+        ext.githubUrl = after.githubUrl;
+        ext.license = after.license;
+        ext.screenshots = after.screenshots;
+        ext.updatedAt = iso;
+        data.pageEdits.push({
+          id: developersLib.randomId(),
+          extensionId: ext.id,
+          extensionName: ext.name,
+          developerId: ctx.developer.id,
+          developerUsername: ctx.developer.username,
+          createdAt: iso,
+          changes,
+          revertedAt: null,
+          revertedBy: null
+        });
+      });
+      for (const shot of shots.removed) removeUploadIfUnused(shot.file);
+      touchDeveloper(ctx.developer);
+      setDevFlash(req, 'success', 'Page changes saved and live.');
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+    const sub = findOwnedNewSubmission(ctx.developer.id, id);
+    if (!sub) {
+      developerNotFoundPage(res, config, method);
+      return;
+    }
+    const record = sub.data || {};
+    const validation = validateExtensionFields({
+      name: fieldValue(fields, 'name'),
+      author: fieldValue(fields, 'author'),
+      email: record.email || '',
+      bio: fieldValue(fields, 'bio'),
+      description: fieldValue(fields, 'description'),
+      category: fieldValue(fields, 'category'),
+      version: fieldValue(fields, 'version'),
+      githubUrl: fieldValue(fields, 'githubUrl'),
+      license: fieldValue(fields, 'license')
+    }, { requireEmail: false });
+    const errors = { ...validation.errors };
+    const shots = parseScreenshotList({ fields, files, existing: record.screenshots || [] });
+    if (shots.error) errors.screenshots = shots.error;
+    if (Object.keys(errors).length > 0) {
+      handleDeveloperExtensionGet(req, res, ctx, id, method, {
+        status: 400, errors, errorMessage: 'Please fix the highlighted fields.'
+      });
+      return;
+    }
+    const saved = saveUploads(null, shots.newShots);
+    store.mutate(() => {
+      sub.data = {
+        ...record,
+        ...validation.values,
+        email: record.email || '',
+        screenshots: shots.kept.concat(saved.screenshots)
+      };
+      if (sub.status === 'rejected') {
+        sub.status = 'pending';
+        sub.reviewedAt = null;
+        sub.note = '';
+      }
+    });
+    for (const shot of shots.removed) removeUploadIfUnused(shot.file);
+    touchDeveloper(ctx.developer);
+    setDevFlash(req, 'success', sub.status === 'pending' ? 'Saved. This extension is waiting for admin review.' : 'Saved.');
+    redirect(res, `/developer/extensions/${sub.id}`);
+  }
+
+  async function handleDeveloperVersionPost(req, res, ctx, id, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, maxUploadBodyBytes);
+    } catch (error) {
+      handleDeveloperExtensionGet(req, res, ctx, id, method, {
+        status: 400,
+        versionErrorMessage: error && error.code === 'PAYLOAD_TOO_LARGE' ? 'The upload is too large.' : 'The form could not be read.'
+      });
+      return;
+    }
+    const { fields, files } = parsed;
+    if (!safeEqual(fieldValue(fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ext = findOwnedExtension(ctx.developer.id, id);
+    if (!ext) {
+      developerNotFoundPage(res, config, method);
+      return;
+    }
+    const ip = clientIp(req);
+    const rate = publishLimiter.check(`version:ip:${ip}`);
+    if (!rate.allowed) {
+      handleDeveloperExtensionGet(req, res, ctx, id, method, {
+        status: 429,
+        versionErrorMessage: `Too many uploads from this connection. Please try again in ${formatWait(rate.retryAfterSeconds)}.`
+      });
+      return;
+    }
+    const newVersion = cleanText(fieldValue(fields, 'version'));
+    const validation = validateExtensionFields({
+      ...extensionFieldValues(ext),
+      version: newVersion
+    }, { requireEmail: false });
+    const versionErrors = {};
+    if (validation.errors.version) versionErrors.version = validation.errors.version;
+    if (fieldValue(fields, 'rights') !== 'yes') {
+      versionErrors.rights = 'Confirm that you have the right to distribute this extension and its screenshots.';
+    }
+    const uploads = checkUploads({ files, values: {}, errors: versionErrors, config, requireZip: true, requireRights: false, fields });
+    if (!versionErrors.zip && findPendingVersionSubmission(ext.id) && !ctx.developer.verified) {
+      versionErrors.zip = 'A version update for this extension is already waiting for admin approval.';
+    }
+    if (Object.keys(versionErrors).length > 0) {
+      handleDeveloperExtensionGet(req, res, ctx, id, method, {
+        status: 400, versionErrors, versionErrorMessage: 'Please fix the highlighted fields.'
+      });
+      return;
+    }
+    const saved = saveUploads(uploads.zip, []);
+    const iso = isoNow();
+    const manifest = uploads.zip.manifest;
+    const zipBuffer = uploads.zip.buffer;
+
+    if (ctx.developer.verified) {
+      const oldZip = ext.zipFile;
+      store.mutate(() => {
+        ext.version = newVersion;
+        ext.zipFile = saved.zipFile;
+        ext.size = zipBuffer.length;
+        ext.zipSha256 = saved.zipSha256;
+        ext.manifestName = manifest.name;
+        ext.manifestVersion = manifest.version;
+        ext.updatedAt = iso;
+      });
+      if (oldZip && oldZip !== saved.zipFile) removeUploadIfUnused(oldZip);
+      touchDeveloper(ctx.developer);
+      setDevFlash(req, 'success', `Version ${newVersion} is live.`);
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+
+    try {
+      store.addSubmission({
+        kind: 'version',
+        developerId: ctx.developer.id,
+        extensionId: ext.id,
+        submittedAt: iso,
+        data: {
+          extensionId: ext.id,
+          ...extensionFieldValues(ext),
+          version: newVersion,
+          size: zipBuffer.length,
+          zipFile: saved.zipFile,
+          zipSha256: saved.zipSha256,
+          screenshots: [],
+          manifestName: manifest.name,
+          manifestVersion: manifest.version,
+          previousVersion: ext.version
+        }
+      });
+    } catch (error) {
+      removeUploadIfUnused(saved.zipFile);
+      throw error;
+    }
+    touchDeveloper(ctx.developer);
+    setDevFlash(req, 'success', `Version ${newVersion} was sent to the admin review queue.`);
+    redirect(res, `/developer/extensions/${ext.id}`);
+  }
+
+  async function handleDeveloperPublishPost(req, res, ctx, id, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ext = findOwnedExtension(ctx.developer.id, id);
+    if (!ext) {
+      developerNotFoundPage(res, config, method);
+      return;
+    }
+    if (ext.status === 'published') {
+      setDevFlash(req, 'success', 'This extension is already live.');
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+    if (ext.draftReason !== 'deactivation') {
+      setDevFlash(req, 'error', 'This extension is hidden by the admin and cannot be published from here.');
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.extensions.find((item) => item.id === ext.id && item.ownerId === ctx.developer.id);
+      if (!target) return;
+      target.status = 'published';
+      target.draftReason = '';
+      target.updatedAt = isoNow();
+    });
+    touchDeveloper(ctx.developer);
+    setDevFlash(req, 'success', 'Extension published again.');
+    redirect(res, `/developer/extensions/${ext.id}`);
+  }
+
+  // ---------------------------------------------------------------------
+  // Developer: account settings
+  // ---------------------------------------------------------------------
+  function handleDeveloperSettingsGet(req, res, ctx, method, extra = {}) {
+    const flash = getDevFlash(req);
+    const secret = ctx.session.devTotpSecret || '';
+    const totpSetup = secret
+      ? {
+        secret,
+        qr: qr.qrSvg(totp.otpauthUrl(secret, ctx.developer.username), { label: 'Authenticator QR code' })
+      }
+      : null;
+    sendHtml(res, extra.status || 200, developerPages.renderSettings({
+      config,
+      csrf: ctx.session.csrf,
+      developer: ctx.developer,
+      totpSetup,
+      notice: extra.notice || flash.notice,
+      errorMessage: extra.errorMessage || flash.errorMessage
+    }), method);
+  }
+
+  async function handleDeveloperEmailPost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const check = validateDeveloperEmail(fieldValue(parsed.fields, 'email'));
+    if (!check.ok) {
+      handleDeveloperSettingsGet(req, res, ctx, method, { status: 400, errorMessage: check.error });
+      return;
+    }
+    const subscribed = fieldValue(parsed.fields, 'emailSubscribed') === 'yes' && Boolean(check.value);
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === ctx.developer.id);
+      if (!target) return;
+      target.email = check.value;
+      target.emailSubscribed = subscribed;
+      target.updatedAt = isoNow();
+    });
+    setDevFlash(req, 'success', 'Email settings saved.');
+    redirect(res, '/developer/settings');
+  }
+
+  async function handleDeveloperAuthIdDisablePost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === ctx.developer.id);
+      if (!target) return;
+      target.authIdEnabled = false;
+      target.authId = null;
+      target.updatedAt = isoNow();
+    });
+    setDevFlash(req, 'success', 'The auth ID is off. You now log in with your username and password only.');
+    redirect(res, '/developer/settings');
+  }
+
+  async function handleDeveloperTotpBeginPost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    ctx.session.devTotpSecret = totp.generateSecret();
+    redirect(res, '/developer/settings');
+  }
+
+  async function handleDeveloperTotpConfirmPost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const secret = ctx.session.devTotpSecret || '';
+    if (!secret) {
+      setDevFlash(req, 'error', 'Start the 2FA setup again.');
+      redirect(res, '/developer/settings');
+      return;
+    }
+    const code = fieldValue(parsed.fields, 'totpCode');
+    if (!totp.verifyTotp(secret, code, { now: now() })) {
+      handleDeveloperSettingsGet(req, res, ctx, method, {
+        status: 400,
+        errorMessage: 'That code is not valid. Check the time on your device and try the current code.'
+      });
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === ctx.developer.id);
+      if (!target) return;
+      target.totp = { secret, confirmed: true };
+      target.updatedAt = isoNow();
+    });
+    ctx.session.devTotpSecret = null;
+    setDevFlash(req, 'success', '2FA is on. Login now needs a 6 digit code from your authenticator app.');
+    redirect(res, '/developer/settings');
+  }
+
+  async function handleDeveloperTotpDisablePost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === ctx.developer.id);
+      if (!target) return;
+      target.totp = { secret: '', confirmed: false };
+      target.updatedAt = isoNow();
+    });
+    setDevFlash(req, 'success', '2FA is off.');
+    redirect(res, '/developer/settings');
+  }
+
+  async function handleDeveloperPasskeyDeletePost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const id = fieldValue(parsed.fields, 'id');
+    let removed = false;
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === ctx.developer.id);
+      if (!target) return;
+      const before = (target.passkeys || []).length;
+      target.passkeys = (target.passkeys || []).filter((passkey) => passkey.id !== id);
+      removed = target.passkeys.length !== before;
+      target.updatedAt = isoNow();
+    });
+    setDevFlash(req, removed ? 'success' : 'error', removed ? 'Passkey removed.' : 'That passkey was not found.');
+    redirect(res, '/developer/settings');
   }
 
   // ---------------------------------------------------------------------
@@ -1696,7 +3361,10 @@ function createExtensionShopServer(options = {}) {
         return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Extension file is missing.' });
       }
       const downloadName = safeDownloadName(ext.slug, ext.version, 'zip');
-      if (method === 'GET') store.recordDownload(ext.id, now());
+      if (method === 'GET') {
+        const updated = store.recordDownload(ext.id, now());
+        if (updated) await notifyDownloadMilestone(updated);
+      }
       const served = await serveAttachment(res, filePath, downloadName, 'application/zip', method);
       if (!served) return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Extension file is missing.' });
       return;
@@ -1722,9 +3390,19 @@ function createExtensionShopServer(options = {}) {
       }), method);
     }
 
+    if (pathname === '/privacy') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      return sendHtml(res, 200, pages.renderPrivacy({ config }), method);
+    }
+
     if (pathname === '/publish') {
       if (method === 'GET' || method === 'HEAD') {
-        return sendHtml(res, 200, pages.renderPublish({ config }), method);
+        const { session } = readDevSession(req);
+        const developer = session && session.userId ? store.findDeveloperById(session.userId) : null;
+        if (developer && developer.status === 'active') {
+          return sendHtml(res, 200, pages.renderPublish({ config, csrf: session.csrf, values: { email: developer.email || '' } }), method);
+        }
+        return sendHtml(res, 200, pages.renderPublishGate({ config }), method);
       }
       if (method === 'POST') return handlePublish(req, res, method);
       return sendMethodNotAllowed(res, 'GET, HEAD, POST');
@@ -1732,11 +3410,29 @@ function createExtensionShopServer(options = {}) {
 
     const installMatch = /^\/extensions\/([^/]+)\/install$/.exec(pathname);
     if (installMatch) {
-      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') return sendMethodNotAllowed(res, 'GET, HEAD, POST');
       let slug;
       try { slug = decodeURIComponent(installMatch[1]); } catch (error) { slug = ''; }
       const ext = isValidSlug(slug) ? store.findPublishedBySlug(slug) : null;
       if (!ext) return sendHtml(res, 404, pages.renderNotFound({ config, message: 'That extension is not in the shop.' }), method);
+      if (method === 'POST') {
+        let parsed;
+        try {
+          parsed = await parseRequest(req, MAX_FORM_BYTES);
+        } catch (error) {
+          return sendHtml(res, 400, pages.renderInstallConsent({ ext, config, errorMessage: 'The form could not be read.' }), method);
+        }
+        const agreed = fieldValue(parsed.fields, 'policyAgreed') === 'yes';
+        const versionOk = fieldValue(parsed.fields, 'policyVersion') === config.privacyVersion;
+        if (!agreed || !versionOk) {
+          return sendHtml(res, 400, pages.renderInstallConsent({ ext, config, errorMessage: 'You must agree to the current Privacy Policy to install.' }), method);
+        }
+        redirect(res, `/extensions/${encodeURIComponent(ext.slug)}/install`, { 'Set-Cookie': policyCookie(config) });
+        return;
+      }
+      if (!hasAcceptedPolicy(req.headers.cookie, config)) {
+        return sendHtml(res, 200, pages.renderInstallConsent({ ext, config }), method);
+      }
       return sendHtml(res, 200, pages.renderInstall({ ext, config }), method);
     }
 
@@ -1749,7 +3445,12 @@ function createExtensionShopServer(options = {}) {
       if (!ext) return sendHtml(res, 404, pages.renderNotFound({ config, message: 'That extension is not in the shop.' }), method);
       const shotRaw = url.searchParams.get('shot');
       const shotIndex = shotRaw !== null ? Number.parseInt(shotRaw, 10) : 0;
-      return sendHtml(res, 200, pages.renderExtension({ ext, shotIndex, config }), method);
+      return sendHtml(res, 200, pages.renderExtension({
+        ext,
+        shotIndex,
+        config,
+        policyAccepted: hasAcceptedPolicy(req.headers.cookie, config)
+      }), method);
     }
 
     // Admin.
@@ -1939,15 +3640,217 @@ function createExtensionShopServer(options = {}) {
       return handlePublishedDeletePost(req, res, ctx, ext, parsed.fields);
     }
 
+    if (pathname === '/admin/developers') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      return handleAdminDevelopersList(req, res, ctx, method);
+    }
+
+    const adminDeveloperVerifyMatch = /^\/admin\/developers\/([a-f0-9]+)\/verify$/.exec(pathname);
+    if (adminDeveloperVerifyMatch) {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      const dev = store.findDeveloperById(adminDeveloperVerifyMatch[1]);
+      if (!dev) {
+        sendHtml(res, 404, adminPages.adminMessagePage({ config, title: 'Not found', heading: 'Developer not found', message: 'That developer account does not exist.', linkHref: '/admin/developers', linkLabel: 'Back to developers' }), method);
+        return;
+      }
+      return handleAdminDeveloperVerifyPost(req, res, ctx, dev, method);
+    }
+
+    const adminDeveloperReactivateMatch = /^\/admin\/developers\/([a-f0-9]+)\/reactivate$/.exec(pathname);
+    if (adminDeveloperReactivateMatch) {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      const dev = store.findDeveloperById(adminDeveloperReactivateMatch[1]);
+      if (!dev) {
+        sendHtml(res, 404, adminPages.adminMessagePage({ config, title: 'Not found', heading: 'Developer not found', message: 'That developer account does not exist.', linkHref: '/admin/developers', linkLabel: 'Back to developers' }), method);
+        return;
+      }
+      return handleAdminDeveloperReactivatePost(req, res, ctx, dev, method);
+    }
+
+    if (pathname === '/admin/page-edits') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      return handleAdminPageEditsList(req, res, ctx, method);
+    }
+
+    const pageEditRevertMatch = /^\/admin\/page-edits\/([a-f0-9]+)\/revert$/.exec(pathname);
+    if (pageEditRevertMatch) {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      const edit = store.data.pageEdits.find((item) => item.id === pageEditRevertMatch[1]);
+      if (!edit) {
+        sendHtml(res, 404, adminPages.adminMessagePage({ config, title: 'Not found', heading: 'Page edit not found', message: 'That page edit does not exist.', linkHref: '/admin/page-edits', linkLabel: 'Back to page edits' }), method);
+        return;
+      }
+      return handleAdminPageEditRevertPost(req, res, ctx, edit, method);
+    }
+
+    if (pathname === '/admin/emails') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      return handleAdminEmailsGet(req, res, ctx, method);
+    }
+
     if (pathname.startsWith('/admin/')) {
       const html = adminPages.adminMessagePage({
         config, title: 'Not found', heading: 'Not found', message: 'That admin page does not exist.', linkHref: '/admin', linkLabel: 'Back to admin'
       });
       return sendHtml(res, 404, html, method);
     }
+    // Reactivate and unsubscribe links work without a login: the signed token is the proof.
+    if (pathname === '/developer/reactivate') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperReactivateGet(req, res, method, url.searchParams.get('token') || '');
+      if (method === 'POST') return handleDeveloperReactivatePost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    if (pathname === '/developer/unsubscribe') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperUnsubscribeGet(req, res, method, url.searchParams.get('token') || '');
+      if (method === 'POST') return handleDeveloperUnsubscribePost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    // Developer pages. Separate cookie, session store and routes from admin.
+    if (pathname === '/developer') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      return handleDeveloperDashboardGet(req, res, method);
+    }
+
+    if (pathname === '/developer/signup') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperSignupGet(req, res, method);
+      if (method === 'POST') return handleDeveloperSignupPost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    if (pathname === '/developer/login') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperLoginGet(req, res, method, url.searchParams.get('username') || '');
+      if (method === 'POST') return handleDeveloperLoginPost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    if (pathname === '/developer/logout') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      return handleDeveloperLogoutPost(req, res, method);
+    }
+
+    if (pathname === '/developer/new') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperNewGet(req, res, method);
+      if (method === 'POST') {
+        const ctx = requireDeveloper(req, res);
+        if (!ctx) return;
+        return handleNewExtensionSubmission(req, res, ctx, method, 'developer');
+      }
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    if (pathname === '/developer/settings') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      touchDeveloper(ctx.developer);
+      return handleDeveloperSettingsGet(req, res, ctx, method);
+    }
+
+    if (pathname === '/developer/settings/email') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      return handleDeveloperEmailPost(req, res, ctx, method);
+    }
+
+    if (pathname === '/developer/settings/auth-id/disable') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      return handleDeveloperAuthIdDisablePost(req, res, ctx, method);
+    }
+
+    if (pathname === '/developer/settings/totp/begin') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      return handleDeveloperTotpBeginPost(req, res, ctx, method);
+    }
+
+    if (pathname === '/developer/settings/totp/confirm') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      return handleDeveloperTotpConfirmPost(req, res, ctx, method);
+    }
+
+    if (pathname === '/developer/settings/totp/disable') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      return handleDeveloperTotpDisablePost(req, res, ctx, method);
+    }
+
+    if (pathname === '/developer/passkeys/register/options') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      return handlePasskeyRegisterOptionsPost(req, res, method);
+    }
+
+    if (pathname === '/developer/passkeys/register') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      return handlePasskeyRegisterPost(req, res, method);
+    }
+
+    if (pathname === '/developer/passkeys/login/options') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      return handlePasskeyLoginOptionsPost(req, res, method);
+    }
+
+    if (pathname === '/developer/passkeys/login') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      return handlePasskeyLoginPost(req, res, method);
+    }
+
+    if (pathname === '/developer/passkeys/delete') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      return handleDeveloperPasskeyDeletePost(req, res, ctx, method);
+    }
+
+    const devExtMatch = /^\/developer\/extensions\/([a-f0-9]+)(?:\/(page|version|publish))?$/.exec(pathname);
+    if (devExtMatch) {
+      const id = devExtMatch[1];
+      const action = devExtMatch[2] || '';
+      if (!action) {
+        if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+        const ctx = requireDeveloper(req, res);
+        if (!ctx) return;
+        touchDeveloper(ctx.developer);
+        handleDeveloperExtensionGet(req, res, ctx, id, method);
+        return;
+      }
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireDeveloper(req, res);
+      if (!ctx) return;
+      if (action === 'page') return handleDeveloperPageEditPost(req, res, ctx, id, method);
+      if (action === 'publish') return handleDeveloperPublishPost(req, res, ctx, id, method);
+      return handleDeveloperVersionPost(req, res, ctx, id, method);
+    }
+
+    if (pathname.startsWith('/developer/')) {
+      const html = developerPages.messagePage({
+        config, title: 'Not found', heading: 'Not found', message: 'That developer page does not exist.', linkHref: '/developer', linkLabel: 'Back to the developer dashboard'
+      });
+      return sendHtml(res, 404, html, method);
+    }
 
     if (method === 'GET' || method === 'HEAD') {
-      if (pathname !== '/' && !pathname.startsWith('/admin')) {
+      if (pathname !== '/' && !pathname.startsWith('/admin') && !pathname.startsWith('/developer')) {
         const served = await serveStaticFile(req, res, publicDir, pathname);
         if (served) return;
         return sendHtml(res, 404, pages.renderNotFound({ config }), method);
@@ -1988,9 +3891,23 @@ function createExtensionShopServer(options = {}) {
 
   // Start clean: drop upload files that no record points to (for example after
   // a crash between writing a file and saving the store).
+  // Developer account lifecycle: one check when the server starts and then
+  // about once a day. The timer is cleared when the server closes.
+  const developerLifecycleTimer = setInterval(() => {
+    runDeveloperLifecycle();
+  }, DEVELOPER_LIFECYCLE_INTERVAL_MS);
+  if (typeof developerLifecycleTimer.unref === 'function') developerLifecycleTimer.unref();
+  server.on('close', () => clearInterval(developerLifecycleTimer));
+  server.runDeveloperLifecycle = runDeveloperLifecycle;
+  server.lifecycleReady = Promise.resolve();
+  server.once('listening', () => {
+    server.lifecycleReady = runDeveloperLifecycle();
+  });
+
   cleanupOrphanUploads();
 
   server.store = store;
+  server.emailService = emailService;
   server.sessions = sessions;
   server.dataDir = dataDir;
   server.uploadsDir = uploadsDir;
