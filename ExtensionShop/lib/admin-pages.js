@@ -4,7 +4,7 @@
 // works without the session CSRF token, and every response is marked noindex.
 
 const { escapeHtml, formatBytes, formatDate, formatNumber, layout, CHECK_ICON } = require('./html');
-const { CATEGORIES } = require('./config');
+const { CATEGORIES, LICENSES } = require('./config');
 const { publishFormFields, uploadFields, fieldError } = require('./pages');
 
 function adminHeader({ admin, active, pendingCount, csrf }) {
@@ -572,6 +572,11 @@ function categoryOptions(selected) {
   return CATEGORIES.map((item) => `<option value="${escapeHtml(item)}"${item === selected ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('');
 }
 
+function licenseOptions(selected) {
+  const current = selected || 'NONE';
+  return LICENSES.map((item) => `<option value="${escapeHtml(item)}"${item === current ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('');
+}
+
 function submissionDetailContent({ config, csrf, submission }) {
   const record = submission.data || {};
   const shots = Array.isArray(record.screenshots) ? record.screenshots : [];
@@ -596,6 +601,8 @@ function submissionDetailContent({ config, csrf, submission }) {
     `      <div><dt>Size</dt><dd>${formatBytes(record.size || 0)}</dd></div>`,
     `      <div><dt>Slug used on publish</dt><dd>${escapeHtml(record.slug || '')}</dd></div>`,
     `      <div><dt>Category</dt><dd>${escapeHtml(record.category || '')}</dd></div>`,
+    `      <div><dt>License</dt><dd>${escapeHtml(record.license || 'NONE')}</dd></div>`,
+    `      <div><dt>GitHub repository</dt><dd>${record.githubUrl ? `<a href="${escapeHtml(record.githubUrl)}" target="_blank" rel="noopener">${escapeHtml(record.githubUrl)}</a>` : 'None'}</dd></div>`,
     '    </dl>',
     `    <p class="detail-bio">${escapeHtml(record.bio || '')}</p>`,
     `    <div class="ext-description">${escapeHtml(record.description || '')}</div>`,
@@ -622,6 +629,12 @@ function submissionDetailContent({ config, csrf, submission }) {
         `          <select class="nb-select" id="category" name="category" required>${categoryOptions(record.category)}</select></div>`,
         '        <div class="nb-field"><label class="nb-label" for="version">Version</label>',
         `          <input class="nb-input" id="version" name="version" type="text" maxlength="40" required value="${escapeHtml(record.version || '')}"></div>`,
+        '      </div>',
+        '      <div class="form-grid">',
+        '        <div class="nb-field"><label class="nb-label" for="githubUrl">GitHub repository <span class="field-optional">(optional)</span></label>',
+        `          <input class="nb-input" id="githubUrl" name="githubUrl" type="url" maxlength="300" value="${escapeHtml(record.githubUrl || '')}" placeholder="https://github.com/owner/repo"></div>`,
+        '        <div class="nb-field"><label class="nb-label" for="license">License</label>',
+        `          <select class="nb-select" id="license" name="license">${licenseOptions(record.license)}</select></div>`,
         '      </div>',
         '      <div class="nb-field"><label class="nb-label" for="bio">Short bio</label>',
         `        <input class="nb-input" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(record.bio || '')}"></div>`,
@@ -770,6 +783,12 @@ function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = 
     `        <select class="nb-select${errors.category ? ' is-invalid' : ''}" id="category" name="category" required>${categoryOptions(ext.category)}</select>${fieldError(errors, 'category')}</div>`,
     '      <div class="nb-field"><label class="nb-label" for="version">Version</label>',
     `        <input class="nb-input${errors.version ? ' is-invalid' : ''}" id="version" name="version" type="text" maxlength="40" required value="${escapeHtml(ext.version || '')}">${fieldError(errors, 'version')}</div>`,
+    '    </div>',
+    '    <div class="form-grid">',
+    '      <div class="nb-field"><label class="nb-label" for="githubUrl">GitHub repository <span class="field-optional">(optional)</span></label>',
+    `        <input class="nb-input${errors.githubUrl ? ' is-invalid' : ''}" id="githubUrl" name="githubUrl" type="url" maxlength="300" value="${escapeHtml(ext.githubUrl || '')}" placeholder="https://github.com/owner/repo">${fieldError(errors, 'githubUrl')}</div>`,
+    '      <div class="nb-field"><label class="nb-label" for="license">License</label>',
+    `        <select class="nb-select${errors.license ? ' is-invalid' : ''}" id="license" name="license">${licenseOptions(ext.license)}</select>${fieldError(errors, 'license')}</div>`,
     '    </div>',
     '    <div class="nb-field"><label class="nb-label" for="bio">Short bio</label>',
     `      <input class="nb-input${errors.bio ? ' is-invalid' : ''}" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(ext.bio || '')}">${fieldError(errors, 'bio')}</div>`,

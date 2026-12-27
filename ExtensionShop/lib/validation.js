@@ -1,10 +1,11 @@
 'use strict';
 
-const { CATEGORIES } = require('./config');
+const { CATEGORIES, LICENSES } = require('./config');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$/;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/?$/;
 
 function cleanText(value) {
   return typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : '';
@@ -50,6 +51,22 @@ function validateExtensionFields(input, options = {}) {
   const version = cleanText(input.version);
   if (!VERSION_PATTERN.test(version)) errors.version = 'Use a version like 1.0.0 (letters, numbers, dots, dashes).';
   values.version = version;
+
+  let githubUrl = cleanText(input.githubUrl);
+  if (githubUrl) {
+    if (githubUrl.length > 300 || !GITHUB_URL_PATTERN.test(githubUrl)) {
+      errors.githubUrl = 'Enter a GitHub repository URL like https://github.com/owner/repo, or leave it empty.';
+    } else {
+      githubUrl = githubUrl.replace(/\/$/, '');
+    }
+  }
+  values.githubUrl = githubUrl;
+
+  const license = cleanText(input.license) || 'NONE';
+  if (!LICENSES.includes(license)) {
+    errors.license = 'Choose a license from the list, or NONE if the extension is not open source.';
+  }
+  values.license = license;
 
   return { ok: Object.keys(errors).length === 0, errors, values };
 }
