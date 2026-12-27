@@ -110,11 +110,28 @@ const CATEGORIES = [
   'Shopping',
   'Other'
 ];
+const LICENSES = [
+  'NONE',
+  'MIT',
+  'Apache-2.0',
+  'GPL-2.0',
+  'GPL-3.0',
+  'LGPL-2.1',
+  'LGPL-3.0',
+  'AGPL-3.0',
+  'MPL-2.0',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  'ISC',
+  'Unlicense',
+  'Other'
+];
 
 module.exports = {
   DEFAULTS,
   PUBLIC_DIR,
   CATEGORIES,
+  LICENSES,
   loadConfig,
   parseEnvFile,
   loadEnvFile,
