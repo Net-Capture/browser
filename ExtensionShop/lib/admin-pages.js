@@ -44,6 +44,8 @@ function adminHeader({ admin, active, pendingCount, csrf }) {
     `      <a class="nav-link${active === 'submissions' ? ' is-active' : ''}" href="/admin/submissions">Submissions${count}</a>`,
     `      ${link('/admin/published', 'Published', 'published')}`,
     `      ${link('/admin/published/new', 'New extension', 'new')}`,
+    `      ${link('/admin/developers', 'Developers', 'developers')}`,
+    `      ${link('/admin/page-edits', 'Page edits', 'page-edits')}`,
     '      <a class="nav-link" href="/" target="_blank" rel="noopener">View shop</a>',
     `      <form class="logout-form" method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Log out</button></form>`,
     '    </nav>',
@@ -523,7 +525,13 @@ function renderGeneratedRecoveryCode({ config, csrf, admin, pendingCount, code }
   });
 }
 
-function renderSubmissions({ config, csrf, submissions }) {
+function developerName(developers, id) {
+  if (!id) return '';
+  const dev = (developers || []).find((item) => item.id === id);
+  return dev ? dev.username : '';
+}
+
+function renderSubmissions({ config, csrf, submissions, developers = [] }) {
   const ordered = submissions.slice().sort((a, b) => {
     const rank = { pending: 0, rejected: 1, approved: 2 };
     return (rank[a.status] ?? 3) - (rank[b.status] ?? 3) || String(b.submittedAt).localeCompare(String(a.submittedAt));
@@ -531,11 +539,14 @@ function renderSubmissions({ config, csrf, submissions }) {
   const rows = ordered.length
     ? ordered.map((sub) => {
       const record = sub.data || {};
+      const devName = developerName(developers, sub.developerId);
+      const kindLabel = sub.kind === 'version' ? ' version' : '';
       return [
         '<tr>',
-        `<td><a href="/admin/submissions/${escapeHtml(sub.id)}">${escapeHtml(record.name || '')}</a></td>`,
+        `<td><a href="/admin/submissions/${escapeHtml(sub.id)}">${escapeHtml(record.name || '')}</a>${kindLabel ? '<span class="nb-badge">version</span>' : ''}</td>`,
         `<td>${escapeHtml(record.author || '')}</td>`,
         `<td>${escapeHtml(record.email || '')}</td>`,
+        `<td>${escapeHtml(devName || '—')}</td>`,
         `<td>${formatDate(sub.submittedAt)}</td>`,
         `<td>${escapeHtml(record.version || '')}</td>`,
         `<td class="cell-num">${formatBytes(record.size || 0)}</td>`,
@@ -544,7 +555,7 @@ function renderSubmissions({ config, csrf, submissions }) {
         '</tr>'
       ].join('');
     }).join('\n')
-    : '<tr><td colspan="8" class="table-empty">No submissions yet.</td></tr>';
+    : '<tr><td colspan="9" class="table-empty">No submissions yet.</td></tr>';
 
   const pendingCount = submissions.filter((sub) => sub.status === 'pending').length;
   const content = [
@@ -557,7 +568,7 @@ function renderSubmissions({ config, csrf, submissions }) {
     '  <div class="nb-card admin-card">',
     '    <div class="table-wrap">',
     '      <table class="admin-table">',
-    '        <thead><tr><th>Name</th><th>Author</th><th>Email</th><th>Date</th><th>Version</th><th class="cell-num">Size</th><th>Status</th><th></th></tr></thead>',
+    '        <thead><tr><th>Name</th><th>Author</th><th>Email</th><th>Developer</th><th>Date</th><th>Version</th><th class="cell-num">Size</th><th>Status</th><th></th></tr></thead>',
     `        <tbody>${rows}</tbody>`,
     '      </table>',
     '    </div>',
@@ -577,10 +588,12 @@ function licenseOptions(selected) {
   return LICENSES.map((item) => `<option value="${escapeHtml(item)}"${item === current ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('');
 }
 
-function submissionDetailContent({ config, csrf, submission }) {
+function submissionDetailContent({ config, csrf, submission, developers = [] }) {
   const record = submission.data || {};
   const shots = Array.isArray(record.screenshots) ? record.screenshots : [];
   const editable = submission.status !== 'approved';
+  const devName = developerName(developers, submission.developerId);
+  const isVersion = submission.kind === 'version';
   const shotHtml = shots.length
     ? `<div class="shot-grid">${shots.map((shot) => `<a class="shot-item" href="/media/${escapeHtml(shot.file)}" target="_blank" rel="noopener"><img src="/media/${escapeHtml(shot.file)}" alt="Screenshot" loading="lazy"></a>`).join('')}</div>`
     : '<p class="nb-hint">No screenshots.</p>';
@@ -589,14 +602,16 @@ function submissionDetailContent({ config, csrf, submission }) {
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/admin/submissions">← All submissions</a>',
     '  <div class="page-head admin-head">',
-    `    <div class="badge-row">${statusBadge(submission.status)}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
+    `    <div class="badge-row">${statusBadge(submission.status)}${isVersion ? '<span class="nb-badge nb-badge--accent">Version update</span>' : ''}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
     `    <h1 class="page-title">${escapeHtml(record.name || '')}</h1>`,
-    `    <p class="shop-lede">By ${escapeHtml(record.author || '')} · ${escapeHtml(record.email || 'no email')} · submitted ${formatDate(submission.submittedAt)}</p>`,
+    `    <p class="shop-lede">${isVersion ? 'New version' : 'By'} ${escapeHtml(record.author || '')} · ${escapeHtml(record.email || 'no email')} · submitted ${formatDate(submission.submittedAt)}${devName ? ` · developer ${escapeHtml(devName)}` : ''}</p>`,
     '  </div>',
     noticeHtml('', ''),
     '  <div class="nb-card admin-card">',
     '    <div class="admin-card-head"><h2 class="section-title">Submitted details</h2><a class="nb-btn nb-btn--secondary nb-btn--sm" href="/admin/submissions/' + escapeHtml(submission.id) + '/zip">Download submitted .zip</a></div>',
     '    <dl class="detail-list">',
+    `      <div><dt>Type</dt><dd>${isVersion ? 'Version update' : 'New extension'}</dd></div>`,
+    `      <div><dt>Developer</dt><dd>${devName ? escapeHtml(devName) : 'None'}</dd></div>`,
     `      <div><dt>Version</dt><dd>${escapeHtml(record.version || '')}</dd></div>`,
     `      <div><dt>Size</dt><dd>${formatBytes(record.size || 0)}</dd></div>`,
     `      <div><dt>Slug used on publish</dt><dd>${escapeHtml(record.slug || '')}</dd></div>`,
@@ -677,24 +692,26 @@ function submissionDetailContent({ config, csrf, submission }) {
   return { content, pendingCount: null };
 }
 
-function renderSubmissionDetail({ config, csrf, admin, submission, pendingCount, errorMessage, notice }) {
-  const { content } = submissionDetailContent({ config, csrf, submission });
+function renderSubmissionDetail({ config, csrf, admin, submission, pendingCount, errorMessage, notice, developers = [] }) {
+  const { content } = submissionDetailContent({ config, csrf, submission, developers });
   const finalContent = errorMessage || notice
     ? content.replace('<div class="badge-row">', `${noticeHtml(notice, errorMessage)}\n    <div class="badge-row">`)
     : content;
   return adminLayout({ title: `Submission: ${submission.data && submission.data.name}`, admin, active: 'submissions', pendingCount, csrf, config, content: finalContent });
 }
 
-function renderPublishedList({ config, csrf, admin, extensions, pendingCount, notice, errorMessage }) {
+function renderPublishedList({ config, csrf, admin, extensions, pendingCount, notice, errorMessage, developers = [] }) {
   const ordered = extensions.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   const rows = ordered.length
     ? ordered.map((ext) => {
       const toggleLabel = ext.status === 'published' ? 'Unpublish' : 'Publish';
+      const owner = developerName(developers, ext.ownerId);
       return [
         '<tr>',
         `<td><a href="/admin/published/${escapeHtml(ext.id)}/edit">${escapeHtml(ext.name)}</a></td>`,
         `<td>${escapeHtml(ext.author)}</td>`,
         `<td>${escapeHtml(ext.category)}</td>`,
+        `<td>${owner ? escapeHtml(owner) : '—'}</td>`,
         `<td>${escapeHtml(ext.version)}</td>`,
         `<td>${statusBadge(ext.status)}</td>`,
         `<td class="cell-num">${formatNumber(ext.downloads.total)}</td>`,
@@ -707,7 +724,7 @@ function renderPublishedList({ config, csrf, admin, extensions, pendingCount, no
         '</tr>'
       ].join('');
     }).join('\n')
-    : '<tr><td colspan="8" class="table-empty">No extensions yet.</td></tr>';
+    : '<tr><td colspan="9" class="table-empty">No extensions yet.</td></tr>';
 
   const content = [
     '<div class="admin-wrap">',
@@ -721,7 +738,7 @@ function renderPublishedList({ config, csrf, admin, extensions, pendingCount, no
     '  <div class="nb-card admin-card">',
     '    <div class="table-wrap">',
     '      <table class="admin-table">',
-    '        <thead><tr><th>Name</th><th>Author</th><th>Category</th><th>Version</th><th>Status</th><th class="cell-num">Downloads</th><th>Updated</th><th></th></tr></thead>',
+    '        <thead><tr><th>Name</th><th>Author</th><th>Category</th><th>Owner</th><th>Version</th><th>Status</th><th class="cell-num">Downloads</th><th>Updated</th><th></th></tr></thead>',
     `        <tbody>${rows}</tbody>`,
     '      </table>',
     '    </div>',
@@ -759,8 +776,12 @@ function renderPublishedNew({ config, csrf, admin, pendingCount, values = {}, er
   return adminLayout({ title: 'Publish an extension', admin, active: 'new', pendingCount, csrf, config, content });
 }
 
-function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = {}, errorMessage = '', notice = '' }) {
+function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = {}, errorMessage = '', notice = '', developers = [] }) {
   const shots = Array.isArray(ext.screenshots) ? ext.screenshots : [];
+  const ownerOptions = [
+    '<option value="">No developer</option>',
+    ...developers.map((dev) => `<option value="${escapeHtml(dev.id)}"${dev.id === ext.ownerId ? ' selected' : ''}>${escapeHtml(dev.username)}${dev.verified ? ' (verified)' : ''}</option>`)
+  ].join('');
   const content = [
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/admin/published">← Published extensions</a>',
@@ -777,6 +798,11 @@ function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = 
     `        <input class="nb-input${errors.name ? ' is-invalid' : ''}" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(ext.name || '')}">${fieldError(errors, 'name')}</div>`,
     '      <div class="nb-field"><label class="nb-label" for="author">Author</label>',
     `        <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(ext.author || '')}">${fieldError(errors, 'author')}</div>`,
+    '    </div>',
+    '    <div class="nb-field"><label class="nb-label" for="ownerId">Developer owner</label>',
+    `      <select class="nb-select${errors.ownerId ? ' is-invalid' : ''}" id="ownerId" name="ownerId">${ownerOptions}</select>`,
+    '      <p class="nb-hint">The owning developer can edit this page and upload new versions. Each developer can own up to 5 extensions.</p>',
+    fieldError(errors, 'ownerId'),
     '    </div>',
     '    <div class="form-grid">',
     '      <div class="nb-field"><label class="nb-label" for="category">Category</label>',
@@ -826,6 +852,135 @@ function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = 
   return adminLayout({ title: `Edit: ${ext.name}`, admin, active: 'published', pendingCount, csrf, config, content });
 }
 
+const EDIT_FIELD_LABELS = {
+  name: 'Title',
+  author: 'Author',
+  bio: 'Short description',
+  description: 'Long description',
+  category: 'Category',
+  githubUrl: 'GitHub repository',
+  license: 'License',
+  screenshots: 'Images'
+};
+
+function shortText(value) {
+  const text = String(value === undefined || value === null ? '' : value).replace(/\s+/g, ' ').trim();
+  return text.length > 50 ? `${text.slice(0, 47)}...` : text;
+}
+
+function editTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm} UTC`;
+}
+
+function describeChanges(changes) {
+  return Object.entries(changes || {}).map(([field, change]) => {
+    const label = EDIT_FIELD_LABELS[field] || field;
+    const from = field === 'screenshots'
+      ? String(Array.isArray(change.from) ? change.from.length : 0)
+      : shortText(change.from);
+    const to = field === 'screenshots'
+      ? String(Array.isArray(change.to) ? change.to.length : 0)
+      : shortText(change.to);
+    return `<li><strong>${escapeHtml(label)}:</strong> ${escapeHtml(from)} → ${escapeHtml(to)}</li>`;
+  }).join('');
+}
+
+function renderPageEdits({ config, csrf, admin, pendingCount, edits, extensions = [], developers = [], notice, errorMessage }) {
+  const ordered = edits.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const rows = ordered.length
+    ? ordered.map((edit) => {
+      const ext = extensions.find((item) => item.id === edit.extensionId);
+      const devName = edit.developerUsername || developerName(developers, edit.developerId);
+      const name = ext ? `<a href="/admin/published/${escapeHtml(ext.id)}/edit">${escapeHtml(ext.name)}</a>` : escapeHtml(edit.extensionName || 'Deleted extension');
+      const revert = edit.revertedAt
+        ? `<span class="nb-badge">reverted ${escapeHtml(formatDate(edit.revertedAt))}</span>`
+        : ext
+          ? `<form method="post" action="/admin/page-edits/${escapeHtml(edit.id)}/revert"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Revert</button></form>`
+          : '<span class="nb-badge">no extension</span>';
+      return [
+        '<tr>',
+        `<td>${formatDate(edit.createdAt)} ${escapeHtml(editTime(edit.createdAt))}</td>`,
+        `<td>${name}</td>`,
+        `<td>${escapeHtml(devName || 'Unknown developer')}</td>`,
+        `<td><ul class="edit-changes">${describeChanges(edit.changes)}</ul></td>`,
+        `<td>${revert}</td>`,
+        '</tr>'
+      ].join('');
+    }).join('\n')
+    : '<tr><td colspan="5" class="table-empty">No page edits yet.</td></tr>';
+
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
+    '    <h1 class="page-title">Page edits</h1>',
+    '    <p class="shop-lede">Page edits from developers go live right away. Each edit is recorded here and can be reverted.</p>',
+    '  </div>',
+    noticeHtml(notice, errorMessage),
+    '  <div class="nb-card admin-card">',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>When</th><th>Extension</th><th>Developer</th><th>What changed</th><th></th></tr></thead>',
+    `        <tbody>${rows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({ title: 'Page edits', admin, active: 'page-edits', pendingCount, csrf, config, content });
+}
+
+function renderDevelopers({ config, csrf, admin, pendingCount, developers = [], counts = {}, notice, errorMessage }) {
+  const ordered = developers.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const rows = ordered.length
+    ? ordered.map((dev) => {
+      const count = counts[dev.id] || 0;
+      const security = [
+        `auth ID ${dev.authIdEnabled ? 'on' : 'off'}`,
+        `2FA ${dev.totp && dev.totp.confirmed ? 'on' : 'off'}`,
+        `${Array.isArray(dev.passkeys) ? dev.passkeys.length : 0} passkey${(dev.passkeys || []).length === 1 ? '' : 's'}`
+      ].join(' · ');
+      return [
+        '<tr>',
+        `<td><strong>${escapeHtml(dev.username)}</strong><p class="nb-hint">${escapeHtml(security)}</p></td>`,
+        `<td>${dev.email ? `${escapeHtml(dev.email)}<p class="nb-hint">${dev.emailSubscribed ? 'subscribed' : 'not subscribed'}</p>` : '—'}</td>`,
+        `<td>${escapeHtml(dev.status || 'active')}</td>`,
+        `<td>${dev.verified ? '<span class="nb-badge nb-badge--success">verified</span>' : '<span class="nb-badge">standard</span>'}</td>`,
+        `<td class="cell-num">${count} / 5</td>`,
+        `<td>${formatDate(dev.lastActiveAt || dev.createdAt)}</td>`,
+        `<td><form method="post" action="/admin/developers/${escapeHtml(dev.id)}/verify"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn ${dev.verified ? 'nb-btn--secondary' : 'nb-btn--success'} nb-btn--sm">${dev.verified ? 'Unverify' : 'Verify developer'}</button></form></td>`,
+        '</tr>'
+      ].join('');
+    }).join('\n')
+    : '<tr><td colspan="7" class="table-empty">No developer accounts yet.</td></tr>';
+
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
+    '    <h1 class="page-title">Developer accounts</h1>',
+    '    <p class="shop-lede">Verified developers can publish new versions without approval. New extensions always need approval.</p>',
+    '  </div>',
+    noticeHtml(notice, errorMessage),
+    '  <div class="nb-card admin-card">',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>Username</th><th>Email</th><th>Status</th><th>Verified</th><th class="cell-num">Extensions</th><th>Last active</th><th></th></tr></thead>',
+    `        <tbody>${rows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({ title: 'Developers', admin, active: 'developers', pendingCount, csrf, config, content });
+}
+
 module.exports = {
   adminHeader,
   adminLayout,
@@ -844,5 +999,8 @@ module.exports = {
   renderPublishedList,
   renderPublishedNew,
   renderPublishedEdit,
+  renderDevelopers,
+  renderPageEdits,
+  describeChanges,
   statusBadge
 };

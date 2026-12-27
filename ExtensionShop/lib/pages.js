@@ -359,7 +359,33 @@ function uploadFields({ errors = {}, config, adminMode = false }) {
   ].join('\n');
 }
 
-function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) {
+function renderPublishGate({ config }) {
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developer account</span>',
+    '    <h1 class="page-title">Publish your extension</h1>',
+    '    <p class="shop-lede install-lede">Publishing needs a free developer account. Log in or create one to send your extension to the shop. Every new extension is checked by hand before it is published.</p>',
+    '    <div class="install-actions">',
+    '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/developer/login">Log in</a>',
+    '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/developer/signup">Create a developer account</a>',
+    '    </div>',
+    '    <a class="back-link" href="/extensions">← Browse extensions</a>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Publish your extension — Napture Extension Shop',
+    description: 'Create a developer account to publish an extension to the Napture Extension Shop.',
+    canonicalPath: '/publish',
+    siteUrl: config.siteUrl,
+    content
+  });
+}
+
+function renderPublish({ config, values = {}, errors = {}, errorMessage = '', csrf = '' }) {
+  const inDashboard = Boolean(csrf);
   const content = [
     '<div class="shop-wrap shop-wrap--narrow">',
     '  <div class="page-head">',
@@ -368,6 +394,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
     '  </div>',
     errorMessage ? `  <div class="form-status is-error" role="alert">${escapeHtml(errorMessage)}</div>` : '',
     '  <form class="nb-card shop-form" action="/publish" method="post" enctype="multipart/form-data" novalidate>',
+    csrf ? `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">` : '',
     publishFormFields({ values, errors }),
     uploadFields({ errors, config }),
     '    <div class="hp-field" aria-hidden="true">',
@@ -384,7 +411,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
       : '',
     '    <div class="form-actions">',
     '      <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button>',
-    '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/extensions">Cancel</a>',
+    `      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="${inDashboard ? '/developer' : '/extensions'}">Cancel</a>`,
     '    </div>',
     '  </form>',
     '</div>'
@@ -400,7 +427,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
   });
 }
 
-function renderPublishSuccess({ email, config }) {
+function renderPublishSuccess({ email, config, developer = false }) {
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
@@ -408,7 +435,9 @@ function renderPublishSuccess({ email, config }) {
     '    <h1 class="page-title">Extension submitted</h1>',
     '    <p class="shop-lede install-lede">Thank you. Your extension is pending review. We will only contact you if we need more information' + (email ? ` at ${escapeHtml(email)}` : '') + '.',
     '    <div class="install-actions">',
-    '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/extensions">Browse extensions</a>',
+    developer
+      ? '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/developer">Go to your dashboard</a>'
+      : '      <a class="nb-btn nb-btn--primary nb-btn--lg" href="/extensions">Browse extensions</a>',
     '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/">Back to home</a>',
     '    </div>',
     '  </div>',
@@ -453,6 +482,7 @@ module.exports = {
   renderExtension,
   renderInstall,
   renderPublish,
+  renderPublishGate,
   renderPublishSuccess,
   renderNotFound,
   publishFormFields,

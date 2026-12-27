@@ -19,8 +19,10 @@ function emptyData() {
   return {
     version: 1,
     admin: null,
+    developers: [],
     extensions: [],
     submissions: [],
+    pageEdits: [],
     downloads: { total: 0, daily: {} }
   };
 }
@@ -33,8 +35,21 @@ function normalizeData(raw) {
   const data = emptyData();
   if (!raw || typeof raw !== 'object') return data;
   if (raw.admin && typeof raw.admin === 'object') data.admin = raw.admin;
+  if (Array.isArray(raw.developers)) data.developers = raw.developers.filter((d) => d && typeof d === 'object');
   if (Array.isArray(raw.extensions)) data.extensions = raw.extensions.filter((e) => e && typeof e === 'object');
   if (Array.isArray(raw.submissions)) data.submissions = raw.submissions.filter((s) => s && typeof s === 'object');
+  if (Array.isArray(raw.pageEdits)) data.pageEdits = raw.pageEdits.filter((e) => e && typeof e === 'object');
+  for (const dev of data.developers) {
+    if (!Array.isArray(dev.passkeys)) dev.passkeys = [];
+    if (typeof dev.email !== 'string') dev.email = '';
+    if (typeof dev.emailSubscribed !== 'boolean') dev.emailSubscribed = false;
+    if (typeof dev.verified !== 'boolean') dev.verified = false;
+    if (typeof dev.authIdEnabled !== 'boolean') dev.authIdEnabled = Boolean(dev.authId);
+    if (!dev.totp || typeof dev.totp !== 'object') dev.totp = { secret: '', confirmed: false };
+    if (typeof dev.status !== 'string' || !dev.status) dev.status = 'active';
+    if (typeof dev.lastActiveAt !== 'string') dev.lastActiveAt = dev.createdAt || '';
+    if (typeof dev.usernameLower !== 'string') dev.usernameLower = String(dev.username || '').toLowerCase();
+  }
   if (raw.downloads && typeof raw.downloads === 'object') {
     data.downloads.total = Number.isFinite(raw.downloads.total) ? raw.downloads.total : 0;
     data.downloads.daily = raw.downloads.daily && typeof raw.downloads.daily === 'object' ? raw.downloads.daily : {};
@@ -46,8 +61,11 @@ function normalizeData(raw) {
     if (!Array.isArray(ext.screenshots)) ext.screenshots = [];
     if (typeof ext.githubUrl !== 'string') ext.githubUrl = '';
     if (typeof ext.license !== 'string' || !ext.license) ext.license = 'NONE';
+    if (typeof ext.ownerId !== 'string' || !ext.ownerId) ext.ownerId = null;
   }
   for (const sub of data.submissions) {
+    if (!sub.kind) sub.kind = 'new';
+    if (typeof sub.developerId !== 'string' || !sub.developerId) sub.developerId = null;
     if (!sub.data || typeof sub.data !== 'object') continue;
     if (typeof sub.data.githubUrl !== 'string') sub.data.githubUrl = '';
     if (typeof sub.data.license !== 'string' || !sub.data.license) sub.data.license = 'NONE';
@@ -127,19 +145,33 @@ class Store {
     return this.data.submissions.find((sub) => sub.id === id) || null;
   }
 
+  findDeveloperById(id) {
+    if (typeof id !== 'string' || !id) return null;
+    return this.data.developers.find((dev) => dev.id === id) || null;
+  }
+
+  findDeveloperByUsername(username) {
+    if (typeof username !== 'string' || !username.trim()) return null;
+    const lower = username.trim().toLowerCase();
+    return this.data.developers.find((dev) => dev.usernameLower === lower) || null;
+  }
+
   nextSlug(name, excludeId = null) {
     const taken = this.data.extensions.filter((ext) => ext.id !== excludeId).map((ext) => ext.slug);
     return uniqueSlug(name, taken);
   }
 
-  addSubmission({ data: record, submittedAt }) {
+  addSubmission({ data: record, submittedAt, developerId = null, kind = 'new', extensionId = null }) {
     return this.mutate((data) => {
       const submission = {
         id: randomId(),
+        kind,
         status: 'pending',
         note: '',
         submittedAt,
         reviewedAt: null,
+        developerId: developerId || null,
+        extensionId: extensionId || null,
         data: record
       };
       data.submissions.push(submission);
@@ -243,6 +275,10 @@ class Store {
       for (const shot of ext.screenshots || []) shots.add(shot.file);
     }
     for (const sub of this.data.submissions) {
+      // Approved submissions copied their files to the extension (or applied
+      // them to it). The submission record is history only, so it does not
+      // keep the old zip and old screenshots alive after later edits.
+      if (sub.status === 'approved') continue;
       const record = sub.data || {};
       if (record.zipFile) zips.add(record.zipFile);
       for (const shot of record.screenshots || []) shots.add(shot.file);

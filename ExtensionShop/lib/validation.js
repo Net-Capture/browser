@@ -6,6 +6,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,39}$/;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/?$/;
+const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$/;
 
 function cleanText(value) {
   return typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : '';
@@ -99,8 +100,49 @@ function validateAdminAccount(input) {
   return { ok: Object.keys(errors).length === 0, errors, values };
 }
 
+// Developer accounts use a username, a password, an optional email and a
+// random auth ID. Email is never used to sign up or log in.
+function validateDeveloperAccount(input) {
+  const errors = {};
+  const username = cleanText(input.username);
+  if (!USERNAME_PATTERN.test(username)) {
+    errors.username = 'Use 3 to 32 characters: letters, numbers, dots, dashes or underscores.';
+  }
+  const email = cleanText(input.email).toLowerCase();
+  if (email && (email.length > 160 || !EMAIL_PATTERN.test(email))) {
+    errors.email = 'Enter a valid email address, or leave it empty.';
+  }
+  Object.assign(errors, validateAdminPassword(input.password, input.confirmPassword).errors);
+  return {
+    ok: Object.keys(errors).length === 0,
+    errors,
+    values: {
+      username,
+      password: typeof input.password === 'string' ? input.password : '',
+      email
+    },
+    emailSubscribed: Boolean(email)
+  };
+}
+
+function validateDeveloperEmail(input) {
+  const email = cleanText(input).toLowerCase();
+  if (email && (email.length > 160 || !EMAIL_PATTERN.test(email))) {
+    return { ok: false, value: email, error: 'Enter a valid email address, or leave it empty.' };
+  }
+  return { ok: true, value: email, error: '' };
+}
+
 function isValidSlug(value) {
   return typeof value === 'string' && SLUG_PATTERN.test(value);
 }
 
-module.exports = { validateExtensionFields, validateAdminAccount, validateAdminPassword, isValidSlug, cleanText };
+module.exports = {
+  validateExtensionFields,
+  validateAdminAccount,
+  validateAdminPassword,
+  validateDeveloperAccount,
+  validateDeveloperEmail,
+  isValidSlug,
+  cleanText
+};

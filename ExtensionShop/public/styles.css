@@ -1425,3 +1425,35 @@ a.nb-chip:hover {
     align-items: stretch;
   }
 }
+
+/* Developer pages */
+.developer-page .edit-changes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+}
+
+.passkey-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--nb-border, rgba(255, 255, 255, 0.08));
+}
+
+.passkey-row:last-of-type {
+  border-bottom: none;
+}
+
+.passkey-add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.auth-id-code {
+  letter-spacing: 0.08em;
+}

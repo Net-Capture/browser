@@ -24,6 +24,8 @@ const {
   startServer,
   completeSetup,
   loginAdmin,
+  signupDeveloper,
+  withPublishCsrf,
   ADMIN
 } = require('./helpers');
 const { totpCode } = require('../lib/totp');
@@ -123,13 +125,16 @@ test('public pages, static assets, robots.txt and admin noindex headers', async 
     const publish = await client.req({ path: '/publish' });
     assert.equal(publish.status, 200);
     assert.ok(publish.text.includes('Publish your extension'));
-    assert.ok(publish.text.includes('name="website"'));
-    assert.ok(publish.text.includes('enctype="multipart/form-data"'));
+    assert.ok(publish.text.includes('developer account'));
+    assert.ok(publish.text.includes('href="/developer/login"'));
+    assert.ok(publish.text.includes('href="/developer/signup"'));
 
     const robots = await client.req({ path: '/robots.txt' });
     assert.equal(robots.status, 200);
     assert.ok(robots.text.includes('Disallow: /admin'));
     assert.ok(robots.text.includes('Disallow: /admin/'));
+    assert.ok(robots.text.includes('Disallow: /developer'));
+    assert.ok(robots.text.includes('Disallow: /developer/'));
 
     const admin = await client.req({ path: '/admin' });
     assert.equal(admin.status, 303);
@@ -578,9 +583,10 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
   const ctx = await startServer({ now: () => clock.t });
   const { client, setup, csrf } = await bootAdmin(ctx, { now: () => clock.t });
   try {
-    const payload = validPublish({
+    const signup = await signupDeveloper(client);
+    const payload = await withPublishCsrf(client, validPublish({
       fields: { githubUrl: 'https://github.com/asumi/tab-notes/', license: 'MIT' }
-    });
+    }));
     const submit = await postMultipart(client, '/publish', payload);
     assert.equal(submit.status, 200);
     assert.ok(submit.text.includes('Extension submitted'));
@@ -595,6 +601,9 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.equal(sub.data.screenshots.length, 2);
     assert.ok(fs.existsSync(path.join(ctx.dataDir, 'uploads', sub.data.zipFile)));
     assert.equal(ctx.store.data.extensions.length, 0);
+    assert.equal(sub.developerId, ctx.store.data.developers[0].id);
+    assert.equal(signup.res.status, 200);
+    assert.ok(signup.authId);
 
     // Nothing published yet: the home page uses "Today's extensions".
     const homeBefore = await client.req({ path: '/' });
@@ -615,6 +624,7 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     const ext = ctx.store.data.extensions[0];
     assert.equal(ext.slug, 'tab-notes');
     assert.equal(ext.status, 'published');
+    assert.equal(ext.ownerId, ctx.store.data.developers[0].id);
     assert.equal(ext.category, 'Productivity');
     assert.equal(ext.version, '1.2.0');
     assert.equal(ext.githubUrl, 'https://github.com/asumi/tab-notes');
@@ -722,7 +732,7 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.equal((await client.req({ path: '/media/../shop.json' })).status, 404);
 
     // Reject a second submission with a note; it stays listed.
-    const payload2 = validPublish({ fields: { name: 'Spammy Tool', version: '0.1.0' } });
+    const payload2 = await withPublishCsrf(client, validPublish({ fields: { name: 'Spammy Tool', version: '0.1.0' } }));
     const submit2 = await postMultipart(client, '/publish', payload2);
     assert.equal(submit2.status, 200);
     const sub2 = ctx.store.data.submissions[1];
@@ -749,7 +759,7 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.deepEqual(adminZip.buffer, payload2.zip);
 
     // Pending count on the dashboard reflects a new pending submission.
-    const payload3 = validPublish({ fields: { name: 'Pending One', version: '0.2.0' } });
+    const payload3 = await withPublishCsrf(client, validPublish({ fields: { name: 'Pending One', version: '0.2.0' } }));
     await postMultipart(client, '/publish', payload3);
     const dash2 = await client.req({ path: '/admin' });
     assert.ok(dash2.text.includes('Pending submissions'));
@@ -763,14 +773,16 @@ test('publish rejects spam, bad uploads, missing rights and too many screenshots
   const ctx = await startServer();
   const client = createClient(ctx.port);
   try {
+    await signupDeveloper(client);
+    const publishPost = (payload) => withPublishCsrf(client, payload).then((p) => postMultipart(client, '/publish', p));
     // Honeypot filled.
-    const honey = await postMultipart(client, '/publish', validPublish({ fields: { website: 'http://spam.example' } }));
+    const honey = await publishPost(validPublish({ fields: { website: 'http://spam.example' } }));
     assert.equal(honey.status, 400);
     assert.equal(ctx.store.data.submissions.length, 0);
 
     // Manifest V2 zip.
     const v2Payload = validPublish({ zip: makeExtensionZip({ manifest: manifest({ manifest_version: 2 }) }) });
-    const v2 = await postMultipart(client, '/publish', v2Payload);
+    const v2 = await publishPost(v2Payload);
     assert.equal(v2.status, 400);
     assert.ok(v2.text.includes('Manifest V3'));
     assert.equal(ctx.store.data.submissions.length, 0);
@@ -779,7 +791,7 @@ test('publish rejects spam, bad uploads, missing rights and too many screenshots
     const noManifest = validPublish({
       zip: makeZip([{ name: 'a/b/manifest.json', data: manifest() }])
     });
-    const missing = await postMultipart(client, '/publish', noManifest);
+    const missing = await publishPost(noManifest);
     assert.equal(missing.status, 400);
     assert.ok(missing.text.includes('manifest.json was not found'));
     assert.equal(ctx.store.data.submissions.length, 0);
@@ -791,7 +803,7 @@ test('publish rejects spam, bad uploads, missing rights and too many screenshots
         { field: 'screenshots', filename: 'sneaky.png', data: gifBuffer(), contentType: 'image/png' }
       ]
     });
-    const gif = await postMultipart(client, '/publish', gifPayload);
+    const gif = await publishPost(gifPayload);
     assert.equal(gif.status, 400);
     assert.ok(gif.text.includes('PNG, JPG or WebP'));
     assert.equal(ctx.store.data.submissions.length, 0);
@@ -803,36 +815,36 @@ test('publish rejects spam, bad uploads, missing rights and too many screenshots
       data: pngBuffer(),
       contentType: 'image/png'
     }));
-    const tooMany = await postMultipart(client, '/publish', validPublish({
+    const tooMany = await publishPost(validPublish({
       files: [{ field: 'zip', filename: 'ext.zip', data: makeExtensionZip(), contentType: 'application/zip' }, ...manyShots]
     }));
     assert.equal(tooMany.status, 400);
     assert.ok(tooMany.text.includes('up to 5 screenshots'));
 
     // Rights checkbox missing.
-    const noRights = await postMultipart(client, '/publish', validPublish({ fields: { rights: '' } }));
+    const noRights = await publishPost(validPublish({ fields: { rights: '' } }));
     assert.equal(noRights.status, 400);
     assert.ok(noRights.text.includes('right to distribute'));
 
     // Unknown category and bad email.
-    const badCategory = await postMultipart(client, '/publish', validPublish({ fields: { category: 'Not A Category' } }));
+    const badCategory = await publishPost(validPublish({ fields: { category: 'Not A Category' } }));
     assert.equal(badCategory.status, 400);
     assert.ok(badCategory.text.includes('Choose a category'));
-    const badEmail = await postMultipart(client, '/publish', validPublish({ fields: { email: 'not-an-email' } }));
+    const badEmail = await publishPost(validPublish({ fields: { email: 'not-an-email' } }));
     assert.equal(badEmail.status, 400);
     assert.ok(badEmail.text.includes('valid email'));
 
     // Bad GitHub URL and unknown license.
-    const badGithub = await postMultipart(client, '/publish', validPublish({ fields: { githubUrl: 'https://example.com/repo' } }));
+    const badGithub = await publishPost(validPublish({ fields: { githubUrl: 'https://example.com/repo' } }));
     assert.equal(badGithub.status, 400);
     assert.ok(badGithub.text.includes('GitHub repository URL'));
-    const badLicense = await postMultipart(client, '/publish', validPublish({ fields: { license: 'Not-A-License' } }));
+    const badLicense = await publishPost(validPublish({ fields: { license: 'Not-A-License' } }));
     assert.equal(badLicense.status, 400);
     assert.ok(badLicense.text.includes('Choose a license'));
 
     // Zip over 25 MB.
     const hugeZip = Buffer.alloc(25 * 1024 * 1024 + 1, 0x50);
-    const huge = await postMultipart(client, '/publish', validPublish({
+    const huge = await publishPost(validPublish({
       files: [
         { field: 'zip', filename: 'huge.zip', data: hugeZip, contentType: 'application/zip' },
         { field: 'screenshots', filename: 'one.png', data: pngBuffer(), contentType: 'image/png' }
@@ -856,9 +868,10 @@ test('publish is rate limited per IP', async () => {
   const ctx = await startServer({ env: { PUBLISH_RATE_MAX: '1', PUBLISH_RATE_WINDOW_MS: '60000' } });
   const client = createClient(ctx.port);
   try {
-    const first = await postMultipart(client, '/publish', validPublish({ zip: makeExtensionZip({ manifest: manifest({ manifest_version: 2 }) }) }));
+    await signupDeveloper(client);
+    const first = await postMultipart(client, '/publish', await withPublishCsrf(client, validPublish({ zip: makeExtensionZip({ manifest: manifest({ manifest_version: 2 }) }) })));
     assert.equal(first.status, 400);
-    const second = await postMultipart(client, '/publish', validPublish());
+    const second = await postMultipart(client, '/publish', await withPublishCsrf(client, validPublish()));
     assert.equal(second.status, 429);
     assert.ok(second.headers['retry-after']);
     assert.equal(ctx.store.data.submissions.length, 0);
@@ -884,19 +897,20 @@ test('turnstile is optional and checked when both keys are set', async () => {
     assert.equal(config.json.turnstileSiteKey, 'site-key-123');
     assert.ok(!JSON.stringify(config.json).includes('secret-key-456'));
 
+    await signupDeveloper(client);
     const page = await client.req({ path: '/publish' });
     assert.ok(page.text.includes('https://challenges.cloudflare.com/turnstile/v0/api.js'));
     assert.ok(page.text.includes('data-sitekey="site-key-123"'));
     assert.match(page.headers['content-security-policy'], /https:\/\/challenges\.cloudflare\.com/);
 
-    const failed = await postMultipart(client, '/publish', validPublish({ fields: { 'cf-turnstile-response': 'bad-token' } }));
+    const failed = await postMultipart(client, '/publish', await withPublishCsrf(client, validPublish({ fields: { 'cf-turnstile-response': 'bad-token' } })));
     assert.equal(failed.status, 400);
     assert.ok(failed.text.includes('spam check did not pass'));
     assert.equal(ctx.store.data.submissions.length, 0);
     assert.equal(calls[0].secret, 'secret-key-456');
     assert.equal(calls[0].token, 'bad-token');
 
-    const ok = await postMultipart(client, '/publish', validPublish({ fields: { 'cf-turnstile-response': 'good-token' } }));
+    const ok = await postMultipart(client, '/publish', await withPublishCsrf(client, validPublish({ fields: { 'cf-turnstile-response': 'good-token' } })));
     assert.equal(ok.status, 200);
     assert.equal(ctx.store.data.submissions.length, 1);
   } finally {
@@ -1030,7 +1044,8 @@ test('admin can edit a pending submission before approving it', async () => {
   const ctx = await startServer();
   const { client, csrf } = await bootAdmin(ctx, {});
   try {
-    const submit = await postMultipart(client, '/publish', validPublish());
+    await signupDeveloper(client);
+    const submit = await postMultipart(client, '/publish', await withPublishCsrf(client, validPublish()));
     assert.equal(submit.status, 200);
     const sub = ctx.store.data.submissions[0];
     const oldShot = sub.data.screenshots[0].file;
@@ -1084,7 +1099,8 @@ test('admin edit form for a submission cannot change the zip (only published edi
   const ctx = await startServer();
   const { client, csrf } = await bootAdmin(ctx, {});
   try {
-    const payload = validPublish();
+    await signupDeveloper(client);
+    const payload = await withPublishCsrf(client, validPublish());
     await postMultipart(client, '/publish', payload);
     const sub = ctx.store.data.submissions[0];
     const originalZipFile = sub.data.zipFile;

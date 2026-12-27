@@ -7,6 +7,8 @@ const crypto = require('node:crypto');
 
 const COOKIE_NAME = 'es_session';
 const COOKIE_PATH = '/admin';
+const DEV_COOKIE_NAME = 'es_dev_session';
+const DEV_COOKIE_PATH = '/developer';
 
 class SessionStore {
   constructor(options = {}) {
@@ -83,10 +85,12 @@ function parseCookies(header) {
   return result;
 }
 
-function serializeSessionCookie(id, maxAgeSeconds) {
+function serializeSessionCookie(id, maxAgeSeconds, options = {}) {
+  const name = options.name || COOKIE_NAME;
+  const cookiePath = options.path || COOKIE_PATH;
   const parts = [
-    `${COOKIE_NAME}=${id}`,
-    `Path=${COOKIE_PATH}`,
+    `${name}=${id}`,
+    `Path=${cookiePath}`,
     'HttpOnly',
     'Secure',
     'SameSite=Strict',
@@ -95,8 +99,10 @@ function serializeSessionCookie(id, maxAgeSeconds) {
   return parts.join('; ');
 }
 
-function clearSessionCookie() {
-  return `${COOKIE_NAME}=; Path=${COOKIE_PATH}; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+function clearSessionCookie(options = {}) {
+  const name = options.name || COOKIE_NAME;
+  const cookiePath = options.path || COOKIE_PATH;
+  return `${name}=; Path=${cookiePath}; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
 }
 
 function safeEqual(a, b) {
@@ -114,5 +120,7 @@ module.exports = {
   clearSessionCookie,
   safeEqual,
   COOKIE_NAME,
-  COOKIE_PATH
+  COOKIE_PATH,
+  DEV_COOKIE_NAME,
+  DEV_COOKIE_PATH
 };
