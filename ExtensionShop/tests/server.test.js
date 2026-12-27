@@ -147,6 +147,45 @@ test('public pages, static assets, robots.txt and admin noindex headers', async 
     const design = await client.req({ path: '/design-system.css' });
     assert.equal(design.status, 200);
 
+    // Favicon: every page links the icon set from the shared layout, and the
+    // files are served with the right image types.
+    for (const page of [home, browse, publish, setup]) {
+      assert.ok(page.text.includes('<link rel="icon" href="/favicon.ico" sizes="any">'));
+      for (const size of [48, 96, 192, 512]) {
+        assert.ok(page.text.includes(`<link rel="icon" type="image/png" sizes="${size}x${size}" href="/assets/favicon-${size}x${size}.png">`));
+      }
+      assert.ok(page.text.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png">'));
+      assert.ok(page.text.includes('<link rel="manifest" href="/site.webmanifest">'));
+    }
+    const ico = await client.req({ path: '/favicon.ico' });
+    assert.equal(ico.status, 200);
+    assert.match(ico.headers['content-type'], /^image\/x-icon\b/);
+    assert.ok(ico.buffer.length > 0);
+    assert.deepEqual([...ico.buffer.subarray(0, 4)], [0, 0, 1, 0]);
+    const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    for (const iconPath of [
+      '/assets/favicon-48x48.png',
+      '/assets/favicon-96x96.png',
+      '/assets/favicon-192x192.png',
+      '/assets/favicon-512x512.png',
+      '/apple-touch-icon.png'
+    ]) {
+      const icon = await client.req({ path: iconPath });
+      assert.equal(icon.status, 200, `${iconPath} must be served`);
+      assert.match(icon.headers['content-type'], /^image\/png\b/);
+      assert.ok(icon.buffer.subarray(0, 8).equals(pngSignature), `${iconPath} must be a PNG`);
+    }
+    const manifestRes = await client.req({ path: '/site.webmanifest' });
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers['content-type'], /^application\/manifest\+json\b/);
+    assert.ok(Array.isArray(manifestRes.json.icons) && manifestRes.json.icons.length >= 2);
+    for (const icon of manifestRes.json.icons) {
+      const iconPath = `/${String(icon.src).replace(/^\/+/, '')}`;
+      const iconRes = await client.req({ path: iconPath });
+      assert.equal(iconRes.status, 200, `${iconPath} from the manifest must be served`);
+      assert.match(iconRes.headers['content-type'], /^image\/png\b/);
+    }
+
     const health = await client.req({ path: '/healthz' });
     assert.deepEqual(health.json, { ok: true });
 
