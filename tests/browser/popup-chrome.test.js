@@ -223,4 +223,12 @@ describe('popup mini toolbar files', () => {
     expect(optionsSource).toContain('frame: false');
     expect(optionsSource).toContain('backgroundColor: POPUP_FALLBACK_BACKGROUND');
   });
+
+  test('shows system pages in popup windows and retries failed targets', () => {
+    expect(main).toContain('attachLoadFailureHandler(pageContents, {');
+    expect(main).toContain('getDisplayUrl(page.getURL())');
+    expect(main).toContain('record.url = getDisplayUrl(url)');
+    expect(main).toContain('const retryTarget = getErrorPageRetryTarget(page.getURL());');
+    expect(main).toContain('ensureContainerSessionConfigured(containerId)');
+  });
 });

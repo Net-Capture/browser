@@ -1299,3 +1299,43 @@ describe('glance opener location isolation', () => {
     expect(tabPreload).toContain('applyOpenerHref(openerHref)');
   });
 });
+
+describe('glance system pages', () => {
+  it('shows the error page inside a glance while keeping the target address', async () => {
+    const harness = makeHarness();
+    const record = harness.controller.open({ url: 'https://down.example/page', openerContents: harness.opener });
+    const page = pageOf(harness.createdViews);
+    const overlay = overlayOf(harness.createdViews);
+
+    page.webContents.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://down.example/page', true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const errorCall = page.webContents.loadURL.mock.calls.find((call) => String(call[0]).startsWith('napture://error/network?'));
+    expect(errorCall).toBeTruthy();
+    expect(errorCall[0]).toContain('url=https%3A%2F%2Fdown.example%2Fpage');
+
+    page.webContents.getURL = () => errorCall[0];
+    harness.controller.updateChrome(record);
+    const state = messagesOf(overlay).filter((entry) => entry.type === 'state').pop();
+    expect(state.state.url).toBe('https://down.example/page');
+    expect(state.state.address.siteName).toBe('down.example');
+  });
+
+  it('shows the NetWatch warning page inside a glance', async () => {
+    const consumeBlockedLoad = jest.fn(() => ({
+      first: true,
+      decision: { reason: 'blocklist', domain: 'bad.example' }
+    }));
+    const harness = makeHarness({ consumeBlockedLoad });
+    harness.controller.open({ url: 'https://bad.example/', openerContents: harness.opener });
+    const page = pageOf(harness.createdViews);
+
+    page.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', 'https://bad.example/', true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(consumeBlockedLoad).toHaveBeenCalledWith(page.webContents, 'https://bad.example/');
+    const warningCall = page.webContents.loadURL.mock.calls.find((call) => String(call[0]).startsWith('napture://netwatch?'));
+    expect(warningCall).toBeTruthy();
+    expect(warningCall[0]).toContain('domain=bad.example');
+  });
+});

@@ -112,6 +112,7 @@ const tabPopups = createTabPopupRegistry();
 // Glance windows: the small window that shows a link or a login popup over the
 // tab that opened it.
 const { createGlanceController, glanceTarget } = require('./main/glance');
+const { attachLoadFailureHandler, recordCertificateFailure } = require('./main/load-failure');
 const { createMediaWatermark } = require('./main/media-watermark');
 const { MENU_GEOMETRY, menuOuterHeight, menuOuterWidth, menuDepth, menuChainWidth } = require('./styles/design-tokens');
 const { lockNavigation } = require('./main/navigation-lock');
@@ -1599,7 +1600,7 @@ function popupChromeState(record) {
   let canGoBack = false;
   let canGoForward = false;
   if (page && !page.isDestroyed()) {
-    try { url = page.getURL() || url; } catch (e) {}
+    try { url = getDisplayUrl(page.getURL()) || url; } catch (e) {}
     try { title = page.getTitle() || ''; } catch (e) {}
     try {
       const history = page.navigationHistory;
@@ -1760,6 +1761,10 @@ function createChromePopupWindow(options, details, containerId, tabId) {
     title: 'Napture'
   });
 
+  // Container sessions need the napture:// handler so error and warning pages
+  // can load inside a container popup.
+  try { ensureContainerSessionConfigured(containerId); } catch (e) {}
+
   let pageView;
   try {
     pageView = source.webContents
@@ -1804,7 +1809,7 @@ function createChromePopupWindow(options, details, containerId, tabId) {
     toolbarContents,
     containerId,
     tabId,
-    url: details && details.url ? details.url : '',
+    url: details && details.url ? getDisplayUrl(details.url) : '',
     loading: false,
     popoverOpen: false,
     themeColor: null,
@@ -1828,6 +1833,14 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   try { pageContents.setUserAgent(cleanUserAgent); } catch (e) {}
   watchExternalProtocols(pageContents, () => win);
   pageContents.setWindowOpenHandler((details) => routePopupChromeWindowOpen(record, details));
+  attachLoadFailureHandler(pageContents, {
+    consumeBlockedLoad: (url) => {
+      if (typeof pageContents.id !== 'number') return null;
+      return netWatch.consumeBlockedLoad(pageContents.id, url);
+    },
+    recordCertificateFailure: (url) => recordCertificateFailure(certificateExceptions, pageContents, url),
+    isClosed: () => record.closed || record.closing
+  });
 
   const sendState = () => sendPopupChromeState(record);
   pageContents.on('did-start-loading', () => {
@@ -1844,17 +1857,17 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   });
   pageContents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
     if (isMainFrame === false || isInPlace) return;
-    if (typeof url === 'string' && url) record.url = url;
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url);
     record.lastThemeUrl = '';
     sendState();
   });
   pageContents.on('did-navigate', (event, url) => {
-    if (typeof url === 'string' && url) record.url = url;
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url);
     sendState();
   });
   pageContents.on('did-navigate-in-page', (event, url, isMainFrame) => {
     if (isMainFrame === false) return;
-    if (typeof url === 'string' && url) record.url = url;
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url);
     sendState();
   });
   pageContents.on('page-title-updated', (event, title) => {
@@ -1939,7 +1952,15 @@ ipcMain.on('popup-chrome:action', (event, payload) => {
       page.goForward();
     }
   } else if (action === 'reload') {
-    if (typeof page.reload === 'function') page.reload();
+    const retryTarget = getErrorPageRetryTarget(page.getURL());
+    if (retryTarget) {
+      try {
+        const pending = page.loadURL(retryTarget);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch (e) {}
+    } else if (typeof page.reload === 'function') {
+      page.reload();
+    }
   } else if (action === 'minimize') {
     try { record.win.minimize(); } catch (e) {}
   } else if (action === 'close') {
@@ -2063,6 +2084,12 @@ const glance = createGlanceController({
   },
   // Resolved when a glance opens: the user agent is built further down.
   getUserAgent: () => cleanUserAgent,
+  consumeBlockedLoad: (contents, url) => {
+    const id = contents && typeof contents.id === 'number' ? contents.id : null;
+    if (id === null) return null;
+    return netWatch.consumeBlockedLoad(id, url);
+  },
+  recordCertificateFailure: (contents, url) => recordCertificateFailure(certificateExceptions, contents, url),
   // The page in a glance is untrusted web content. It gets the same preload and
   // sandbox flags a tab page gets; these handlers take back the rights a glance
   // must not have. It cannot open a window, load a non-web document, attach a
@@ -2229,7 +2256,8 @@ const { buildSettingsPage, DEFAULT_TOOLBAR_LAYOUT } = require('./settings-ui');
 const extensionHost = require('./extensions');
 // Installs an extension from a Napture Extension Shop link. The download, the
 // confirm dialog and the existing installFromZip path live in main/shop-install.
-const shopInstaller = require('./main/shop-install')({
+const { createShopInstaller } = require('./main/shop-install');
+const shopInstaller = createShopInstaller({
   dialog,
   extensionHost,
   t,
