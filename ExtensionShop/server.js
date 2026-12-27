@@ -41,6 +41,7 @@ const pages = require('./lib/pages');
 const adminPages = require('./lib/admin-pages');
 const developerPages = require('./lib/developer-pages');
 const developersLib = require('./lib/developers');
+const { createEmailService } = require('./lib/emails');
 const webauthn = require('./lib/webauthn');
 
 const MAX_FORM_BYTES = 64 * 1024;
@@ -362,6 +363,7 @@ function extensionRecord(record, slug, nowIso, ownerId = null) {
     manifestVersion: record.manifestVersion || '',
     status: 'published',
     downloads: { total: 0, daily: {} },
+    milestonesSent: [],
     createdAt: nowIso,
     updatedAt: nowIso,
     publishedAt: nowIso
@@ -377,6 +379,7 @@ function createExtensionShopServer(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const verifyTurnstileFn = options.verifyTurnstile || verifyTurnstile;
   const store = options.store || new Store({ file: path.join(dataDir, 'shop.json') });
+  const emailService = createEmailService({ config, store, fetchImpl, logger, now });
   const sessions = new SessionStore({ now, ttlMs: config.sessionTtlMs });
   const uploadsDir = uploadsDirFor(dataDir);
   const maxUploadBodyBytes = config.maxZipBytes + config.maxScreenshots * config.maxScreenshotBytes + 2 * 1024 * 1024;
@@ -1925,6 +1928,90 @@ function createExtensionShopServer(options = {}) {
     }), method);
   }
 
+  // ---------------------------------------------------------------------
+  // Emails: download milestones, unsubscribe links and the admin emails page
+  // ---------------------------------------------------------------------
+  async function notifyDownloadMilestone(ext) {
+    try {
+      const total = ext && ext.downloads ? ext.downloads.total : 0;
+      if (!emailService.isDownloadMilestone(total)) return;
+      const alreadySent = Array.isArray(ext.milestonesSent) ? ext.milestonesSent : [];
+      if (alreadySent.includes(total)) return;
+      store.mutate((data) => {
+        const target = data.extensions.find((item) => item.id === ext.id);
+        if (!target) return;
+        if (!Array.isArray(target.milestonesSent)) target.milestonesSent = [];
+        if (!target.milestonesSent.includes(total)) target.milestonesSent.push(total);
+      });
+      if (!ext.ownerId) return;
+      const owner = store.findDeveloperById(ext.ownerId);
+      if (!owner) return;
+      await emailService.sendToDeveloper(owner, 'download_milestone', {
+        extension: { name: ext.name, slug: ext.slug },
+        milestone: total
+      });
+    } catch (error) {
+      logger.error(`Download milestone email failed: ${error && error.message ? error.message : 'unknown error'}`);
+    }
+  }
+
+  function handleAdminEmailsGet(req, res, ctx, method) {
+    const emailData = store.data.email || { queue: [], sent: [] };
+    const sent = Array.isArray(emailData.sent) ? emailData.sent.slice(-30).reverse() : [];
+    const queue = Array.isArray(emailData.queue) ? emailData.queue.slice(-30).reverse() : [];
+    const subscriberCount = store.data.developers.filter((dev) => dev.email && dev.emailSubscribed !== false).length;
+    sendHtml(res, 200, adminPages.renderEmails({
+      config,
+      csrf: ctx.session.csrf,
+      admin: ctx.admin,
+      pendingCount: pendingCount(),
+      sent,
+      queue,
+      subscriberCount,
+      sendingEnabled: Boolean(config.resendApiKey)
+    }), method);
+  }
+
+  function findUnsubscribeDeveloper(token) {
+    const developerId = emailService.verifyToken(token, 'unsubscribe');
+    if (!developerId) return null;
+    const developer = store.findDeveloperById(developerId);
+    return developer ? { developerId, developer } : null;
+  }
+
+  function handleDeveloperUnsubscribeGet(req, res, method, token) {
+    const found = findUnsubscribeDeveloper(token);
+    if (!found) {
+      sendHtml(res, 400, developerPages.renderUnsubscribe({ config, invalid: true }), method);
+      return;
+    }
+    sendHtml(res, 200, developerPages.renderUnsubscribe({ config, token, developer: found.developer, done: false }), method);
+  }
+
+  async function handleDeveloperUnsubscribePost(req, res, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      sendHtml(res, 400, developerPages.renderUnsubscribe({ config, invalid: true }), method);
+      return;
+    }
+    const token = fieldValue(parsed.fields, 'token');
+    const found = findUnsubscribeDeveloper(token);
+    if (!found) {
+      sendHtml(res, 400, developerPages.renderUnsubscribe({ config, invalid: true }), method);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === found.developer.id);
+      if (!target) return;
+      target.emailSubscribed = false;
+      target.updatedAt = isoNow();
+    });
+    const developer = store.findDeveloperById(found.developer.id);
+    sendHtml(res, 200, developerPages.renderUnsubscribe({ config, developer, done: true }), method);
+  }
+
   async function handleAdminDeveloperVerifyPost(req, res, ctx, dev, method) {
     let parsed;
     try {
@@ -1944,6 +2031,7 @@ function createExtensionShopServer(options = {}) {
     setFlash(req, 'success', dev.verified
       ? `${dev.username} is now a verified developer. New versions go live without approval.`
       : `${dev.username} is no longer verified. New versions need approval.`);
+    if (dev.verified) await emailService.sendToDeveloper(dev, 'verified', {});
     redirect(res, '/admin/developers');
   }
 
@@ -2967,7 +3055,10 @@ function createExtensionShopServer(options = {}) {
         return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Extension file is missing.' });
       }
       const downloadName = safeDownloadName(ext.slug, ext.version, 'zip');
-      if (method === 'GET') store.recordDownload(ext.id, now());
+      if (method === 'GET') {
+        const updated = store.recordDownload(ext.id, now());
+        if (updated) await notifyDownloadMilestone(updated);
+      }
       const served = await serveAttachment(res, filePath, downloadName, 'application/zip', method);
       if (!served) return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Extension file is missing.' });
       return;
@@ -3255,11 +3346,24 @@ function createExtensionShopServer(options = {}) {
       return handleAdminPageEditRevertPost(req, res, ctx, edit, method);
     }
 
+    if (pathname === '/admin/emails') {
+      if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      return handleAdminEmailsGet(req, res, ctx, method);
+    }
+
     if (pathname.startsWith('/admin/')) {
       const html = adminPages.adminMessagePage({
         config, title: 'Not found', heading: 'Not found', message: 'That admin page does not exist.', linkHref: '/admin', linkLabel: 'Back to admin'
       });
       return sendHtml(res, 404, html, method);
+    }
+    // Unsubscribe links work without a login: the signed token is the proof.
+    if (pathname === '/developer/unsubscribe') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperUnsubscribeGet(req, res, method, url.searchParams.get('token') || '');
+      if (method === 'POST') return handleDeveloperUnsubscribePost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
     }
 
     // Developer pages. Separate cookie, session store and routes from admin.
@@ -3436,6 +3540,7 @@ function createExtensionShopServer(options = {}) {
   cleanupOrphanUploads();
 
   server.store = store;
+  server.emailService = emailService;
   server.sessions = sessions;
   server.dataDir = dataDir;
   server.uploadsDir = uploadsDir;

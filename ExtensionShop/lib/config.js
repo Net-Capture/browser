@@ -39,6 +39,8 @@ function loadConfig(env = process.env) {
   const turnstileSecretKey = typeof env.TURNSTILE_SECRET_KEY === 'string' ? env.TURNSTILE_SECRET_KEY.trim() : '';
   const turnstileEnabled = Boolean(turnstileSiteKey && turnstileSecretKey);
   const setupToken = typeof env.SETUP_TOKEN === 'string' ? env.SETUP_TOKEN.trim() : '';
+  const resendApiKey = typeof env.RESEND_API_KEY === 'string' ? env.RESEND_API_KEY.trim() : '';
+  const emailFrom = typeof env.EMAIL_FROM === 'string' ? env.EMAIL_FROM.trim() : '';
 
   return {
     host: typeof env.HOST === 'string' && env.HOST.trim() ? env.HOST.trim() : DEFAULTS.host,
@@ -48,6 +50,8 @@ function loadConfig(env = process.env) {
       : path.join(__dirname, '..', 'data'),
     siteUrl: trimTrailingSlash(env.SITE_URL, DEFAULTS.siteUrl),
     setupToken: setupToken || null,
+    resendApiKey,
+    emailFrom,
     turnstileSiteKey: turnstileEnabled ? turnstileSiteKey : null,
     turnstileSecretKey: turnstileEnabled ? turnstileSecretKey : null,
     turnstileEnabled,

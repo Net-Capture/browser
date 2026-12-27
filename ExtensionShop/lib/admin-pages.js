@@ -46,6 +46,7 @@ function adminHeader({ admin, active, pendingCount, csrf }) {
     `      ${link('/admin/published/new', 'New extension', 'new')}`,
     `      ${link('/admin/developers', 'Developers', 'developers')}`,
     `      ${link('/admin/page-edits', 'Page edits', 'page-edits')}`,
+    `      ${link('/admin/emails', 'Emails', 'emails')}`,
     '      <a class="nav-link" href="/" target="_blank" rel="noopener">View shop</a>',
     `      <form class="logout-form" method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Log out</button></form>`,
     '    </nav>',
@@ -981,6 +982,91 @@ function renderDevelopers({ config, csrf, admin, pendingCount, developers = [], 
   return adminLayout({ title: 'Developers', admin, active: 'developers', pendingCount, csrf, config, content });
 }
 
+const EMAIL_TYPE_LABELS = {
+  download_milestone: 'Download milestone',
+  verified: 'Verified',
+  closing_warning: 'Closing warning',
+  deactivated: 'Deactivated',
+  deleted: 'Deleted'
+};
+
+function emailTypeLabel(type) {
+  return EMAIL_TYPE_LABELS[type] || type || 'Email';
+}
+
+function emailTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')} UTC`;
+}
+
+function renderEmails({ config, csrf, admin, pendingCount, sent = [], queue = [], subscriberCount = 0, sendingEnabled = false }) {
+  const sentRows = sent.length
+    ? sent.map((item) => {
+      const badge = item.status === 'sent'
+        ? '<span class="nb-badge nb-badge--success">sent</span>'
+        : item.status === 'failed'
+          ? '<span class="nb-badge nb-badge--danger">failed</span>'
+          : `<span class="nb-badge">${escapeHtml(item.status || 'unknown')}</span>`;
+      const error = item.error ? `<div class="nb-hint">${escapeHtml(item.error)}</div>` : '';
+      return [
+        '<tr>',
+        `<td>${escapeHtml(formatDate(item.createdAt || item.sentAt))} ${escapeHtml(emailTime(item.createdAt || item.sentAt))}</td>`,
+        `<td>${escapeHtml(item.to || '')}</td>`,
+        `<td>${escapeHtml(emailTypeLabel(item.type))}</td>`,
+        `<td>${escapeHtml(item.subject || '')}</td>`,
+        `<td>${badge}${error}</td>`,
+        '</tr>'
+      ].join('');
+    }).join('\n')
+    : '<tr><td colspan="5" class="table-empty">No emails sent yet.</td></tr>';
+
+  const queueRows = queue.length
+    ? queue.map((item) => [
+      '<tr>',
+      `<td>${escapeHtml(formatDate(item.createdAt))} ${escapeHtml(emailTime(item.createdAt))}</td>`,
+      `<td>${escapeHtml(item.to || '')}</td>`,
+      `<td>${escapeHtml(emailTypeLabel(item.type))}</td>`,
+      `<td>${escapeHtml(item.subject || '')}</td>`,
+      '</tr>'
+    ].join('')).join('\n')
+    : '<tr><td colspan="4" class="table-empty">No queued emails.</td></tr>';
+
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
+    '    <h1 class="page-title">Emails</h1>',
+    '    <p class="shop-lede">Notification emails for developer accounts. Only subscribed developers get these emails.</p>',
+    '  </div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="admin-card-head"><h2 class="section-title">Overview</h2></div>',
+    `    <p><strong>${escapeHtml(String(subscriberCount))}</strong> subscribed ${subscriberCount === 1 ? 'developer' : 'developers'}. ${sendingEnabled ? 'Sending is on through Resend.' : 'Sending is off: RESEND_API_KEY is not set, so new emails are queued in shop.json and logged.'}</p>`,
+    '  </div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="admin-card-head"><h2 class="section-title">Queued</h2><span class="nb-hint">Waiting for RESEND_API_KEY</span></div>',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>When</th><th>To</th><th>Type</th><th>Subject</th></tr></thead>',
+    `        <tbody>${queueRows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="admin-card-head"><h2 class="section-title">Recent sent emails</h2><span class="nb-hint">Newest first</span></div>',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>When</th><th>To</th><th>Type</th><th>Subject</th><th>Status</th></tr></thead>',
+    `        <tbody>${sentRows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({ title: 'Emails', admin, active: 'emails', pendingCount, csrf, config, content });
+}
+
 module.exports = {
   adminHeader,
   adminLayout,
@@ -1000,6 +1086,7 @@ module.exports = {
   renderPublishedNew,
   renderPublishedEdit,
   renderDevelopers,
+  renderEmails,
   renderPageEdits,
   describeChanges,
   statusBadge

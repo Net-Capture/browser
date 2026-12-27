@@ -23,6 +23,7 @@ function emptyData() {
     extensions: [],
     submissions: [],
     pageEdits: [],
+    email: { secret: '', queue: [], sent: [] },
     downloads: { total: 0, daily: {} }
   };
 }
@@ -39,6 +40,11 @@ function normalizeData(raw) {
   if (Array.isArray(raw.extensions)) data.extensions = raw.extensions.filter((e) => e && typeof e === 'object');
   if (Array.isArray(raw.submissions)) data.submissions = raw.submissions.filter((s) => s && typeof s === 'object');
   if (Array.isArray(raw.pageEdits)) data.pageEdits = raw.pageEdits.filter((e) => e && typeof e === 'object');
+  if (raw.email && typeof raw.email === 'object') {
+    data.email.secret = typeof raw.email.secret === 'string' ? raw.email.secret : '';
+    data.email.queue = Array.isArray(raw.email.queue) ? raw.email.queue.filter((e) => e && typeof e === 'object') : [];
+    data.email.sent = Array.isArray(raw.email.sent) ? raw.email.sent.filter((e) => e && typeof e === 'object') : [];
+  }
   for (const dev of data.developers) {
     if (!Array.isArray(dev.passkeys)) dev.passkeys = [];
     if (typeof dev.email !== 'string') dev.email = '';
@@ -62,6 +68,8 @@ function normalizeData(raw) {
     if (typeof ext.githubUrl !== 'string') ext.githubUrl = '';
     if (typeof ext.license !== 'string' || !ext.license) ext.license = 'NONE';
     if (typeof ext.ownerId !== 'string' || !ext.ownerId) ext.ownerId = null;
+    if (!Array.isArray(ext.milestonesSent)) ext.milestonesSent = [];
+    else ext.milestonesSent = ext.milestonesSent.filter((value) => Number.isFinite(value));
   }
   for (const sub of data.submissions) {
     if (!sub.kind) sub.kind = 'new';

@@ -579,7 +579,7 @@ function renderSettings({ config, csrf, developer, totpSetup = null, notice = ''
     '      </div>',
     '      <label class="nb-checkbox check-row" for="emailSubscribed">',
     `        <input type="checkbox" id="emailSubscribed" name="emailSubscribed" value="yes"${developer.emailSubscribed ? ' checked' : ''}>`,
-    '        <span>Email me about my extensions and shop news. Uncheck to unsubscribe.</span>',
+    '        <span>Email me about my extensions and shop news. Uncheck to unsubscribe, or use the unsubscribe link in any email.</span>',
     '      </label>',
     '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary">Save email settings</button></div>',
     '    </form>',
@@ -588,6 +588,45 @@ function renderSettings({ config, csrf, developer, totpSetup = null, notice = ''
   ].filter(Boolean).join('\n');
 
   return developerLayout({ title: 'Account settings', developer, active: 'settings', csrf, content, config });
+}
+
+function renderUnsubscribe({ config, token = '', developer = null, done = false, invalid = false }) {
+  if (invalid) {
+    return messagePage({
+      config,
+      title: 'Unsubscribe',
+      heading: 'This link is not valid',
+      message: 'The unsubscribe link is invalid or out of date. Log in and open account settings to change your email.',
+      linkHref: '/developer/login',
+      linkLabel: 'Log in'
+    });
+  }
+  if (done) {
+    const email = developer && developer.email ? developer.email : 'your email';
+    return messagePage({
+      config,
+      title: 'Unsubscribed',
+      heading: 'You are unsubscribed',
+      message: `We will not send notification emails to ${email} unless you subscribe again. You can turn emails back on in account settings.`,
+      linkHref: '/developer/settings',
+      linkLabel: 'Account settings'
+    });
+  }
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Email settings</span>',
+    '    <h1 class="page-title">Unsubscribe from shop emails</h1>',
+    `    <p class="shop-lede install-lede">Stop notification emails for the developer account <strong>${escapeHtml(developer && developer.username ? developer.username : '')}</strong> to <strong>${escapeHtml(developer && developer.email ? developer.email : '')}</strong>?</p>`,
+    '    <form method="post" action="/developer/unsubscribe" class="shop-form">',
+    `      <input type="hidden" name="token" value="${escapeHtml(token)}">`,
+    '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Unsubscribe</button></div>',
+    '    </form>',
+    '    <p class="nb-hint">No login is needed for this link. You can subscribe again later in account settings.</p>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+  return developerLayout({ title: 'Unsubscribe', developer: null, active: '', csrf: '', content, config });
 }
 
 module.exports = {
@@ -602,5 +641,6 @@ module.exports = {
   renderSubmissionDetail,
   renderExtensionDetail,
   renderSettings,
+  renderUnsubscribe,
   statusBadge
 };
