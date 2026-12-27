@@ -28,7 +28,14 @@ const STATIC_PAGES = {
   '/privacy': { file: 'privacy.html', type: 'text/html; charset=utf-8' },
   '/privacy.html': { file: 'privacy.html', type: 'text/html; charset=utf-8' },
   '/styles.css': { file: 'styles.css', type: 'text/css; charset=utf-8' },
-  '/assets/logo.png': { file: 'assets/logo.png', type: 'image/png' }
+  '/assets/logo.png': { file: 'assets/logo.png', type: 'image/png' },
+  '/favicon.ico': { file: 'favicon.ico', type: 'image/x-icon' },
+  '/apple-touch-icon.png': { file: 'apple-touch-icon.png', type: 'image/png' },
+  '/site.webmanifest': { file: 'site.webmanifest', type: 'application/manifest+json; charset=utf-8' },
+  '/assets/favicon-48x48.png': { file: 'assets/favicon-48x48.png', type: 'image/png' },
+  '/assets/favicon-96x96.png': { file: 'assets/favicon-96x96.png', type: 'image/png' },
+  '/assets/favicon-192x192.png': { file: 'assets/favicon-192x192.png', type: 'image/png' },
+  '/assets/favicon-512x512.png': { file: 'assets/favicon-512x512.png', type: 'image/png' }
 };
 
 function sendJson(res, status, body) {

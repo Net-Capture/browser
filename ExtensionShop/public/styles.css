@@ -880,23 +880,12 @@ a.nb-chip:hover {
   margin-bottom: var(--nb-space-4);
 }
 
-/* Developer portal status text: a colored dot and a plain label, no pill. */
+/* Developer portal status text: a plain label, no pill and no dot. */
 .status-text {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--nb-space-2);
   color: var(--nb-text-muted);
   font-size: var(--nb-text-sm);
   font-weight: var(--nb-weight-semibold);
   white-space: nowrap;
-}
-
-.status-text::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: var(--nb-radius-full);
-  background: currentColor;
 }
 
 .status-text--success {
