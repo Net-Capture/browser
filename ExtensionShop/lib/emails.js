@@ -50,9 +50,20 @@ function unsubscribeFooterHtml(unsubscribeUrl) {
   return `You get this email because your email is subscribed to Napture Extension Shop developer updates. <a href="${escapeHtml(unsubscribeUrl)}" style="color:${COLORS.accent}">Unsubscribe</a>.`;
 }
 
+// Each paragraph carries its own safe HTML and its own plain text. The HTML is
+// escaped by the template that builds it; the text goes into the plain text
+// email as-is, so no HTML needs to be stripped.
+function paragraph(html, text) {
+  return { html, text: text === undefined ? html : text };
+}
+
+function plainParagraph(text) {
+  return { html: escapeHtml(text), text };
+}
+
 function emailHtml({ heading, paragraphs = [], actionUrl, actionLabel, footerHtml }) {
-  const body = paragraphs.map((paragraph) => (
-    `          <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:${COLORS.text}">${paragraph}</p>`
+  const body = paragraphs.map((item) => (
+    `          <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:${COLORS.text}">${item.html}</p>`
   )).join('\n');
   const action = actionUrl && actionLabel
     ? `          <p style="margin:22px 0 6px"><a href="${escapeHtml(actionUrl)}" style="display:inline-block;padding:11px 18px;border-radius:8px;background:${COLORS.accent};color:${COLORS.buttonText};font-size:14px;font-weight:700;text-decoration:none">${escapeHtml(actionLabel)}</a></p>`
@@ -92,8 +103,8 @@ ${action}
 
 function emailText({ heading, paragraphs = [], actionUrl, actionLabel, footerText }) {
   const lines = [heading, ''];
-  for (const paragraph of paragraphs) {
-    lines.push(paragraph.replace(/<[^>]+>/g, ''), '');
+  for (const item of paragraphs) {
+    lines.push(item.text, '');
   }
   if (actionUrl && actionLabel) lines.push(`${actionLabel}: ${actionUrl}`, '');
   lines.push(footerText);
@@ -132,8 +143,11 @@ const TEMPLATES = {
     return buildEmail({
       heading,
       paragraphs: [
-        `Your extension <strong>${escapeHtml(name)}</strong> got <strong>${formatCount(milestone)}</strong> downloads on the Napture Extension Shop.`,
-        'Thanks for sharing it with the Napture community.'
+        paragraph(
+          `Your extension <strong>${escapeHtml(name)}</strong> got <strong>${formatCount(milestone)}</strong> downloads on the Napture Extension Shop.`,
+          `Your extension ${name} got ${formatCount(milestone)} downloads on the Napture Extension Shop.`
+        ),
+        plainParagraph('Thanks for sharing it with the Napture community.')
       ],
       actionUrl: extensionUrl,
       actionLabel: 'View your extension',
@@ -145,10 +159,13 @@ const TEMPLATES = {
     return buildEmail({
       heading: 'You have been selected to get verified',
       paragraphs: [
-        'Your Napture Extension Shop developer account has been selected to get verified.',
-        'Here is what changes for you:',
-        '&bull; New versions you upload go live right away, without waiting for admin approval.<br>&bull; New extensions still need admin approval before they appear in the shop.<br>&bull; Page edits still go live right away and are logged for the admin team.',
-        'A verified badge also shows on your developer account in the admin list.'
+        plainParagraph('Your Napture Extension Shop developer account has been selected to get verified.'),
+        plainParagraph('Here is what changes for you:'),
+        paragraph(
+          '&bull; New versions you upload go live right away, without waiting for admin approval.<br>&bull; New extensions still need admin approval before they appear in the shop.<br>&bull; Page edits still go live right away and are logged for the admin team.',
+          '- New versions you upload go live right away, without waiting for admin approval.\n- New extensions still need admin approval before they appear in the shop.\n- Page edits still go live right away and are logged for the admin team.'
+        ),
+        plainParagraph('A verified badge also shows on your developer account in the admin list.')
       ],
       actionUrl: `${siteUrl}/developer`,
       actionLabel: 'Open your dashboard',
@@ -163,9 +180,15 @@ const TEMPLATES = {
     return buildEmail({
       heading: 'Your Napture developer account will be deactivated soon',
       paragraphs: [
-        `Your developer account has had no dashboard activity since ${escapeHtml(lastActive)}.`,
-        `The account will be deactivated on <strong>${escapeHtml(deactivation)}</strong>, 3 months after the last activity. When the account is deactivated, your extensions move to draft and are hidden from the shop.`,
-        'Want to keep your account? Use the reactivate link below before that date.'
+        paragraph(
+          `Your developer account has had no dashboard activity since ${escapeHtml(lastActive)}.`,
+          `Your developer account has had no dashboard activity since ${lastActive}.`
+        ),
+        paragraph(
+          `The account will be deactivated on <strong>${escapeHtml(deactivation)}</strong>, 3 months after the last activity. When the account is deactivated, your extensions move to draft and are hidden from the shop.`,
+          `The account will be deactivated on ${deactivation}, 3 months after the last activity. When the account is deactivated, your extensions move to draft and are hidden from the shop.`
+        ),
+        plainParagraph('Want to keep your account? Use the reactivate link below before that date.')
       ],
       actionUrl: reactivateUrl || `${siteUrl}/developer`,
       actionLabel: 'Reactivate your account',
@@ -177,9 +200,9 @@ const TEMPLATES = {
     return buildEmail({
       heading: 'Your Napture developer account was deactivated',
       paragraphs: [
-        'Your Napture Extension Shop developer account was deactivated because it was inactive for 3 months.',
-        'Your extensions moved to draft and are hidden from the shop.',
-        'You can bring your account back with the reactivate link below.'
+        plainParagraph('Your Napture Extension Shop developer account was deactivated because it was inactive for 3 months.'),
+        plainParagraph('Your extensions moved to draft and are hidden from the shop.'),
+        plainParagraph('You can bring your account back with the reactivate link below.')
       ],
       actionUrl: reactivateUrl || `${siteUrl}/developer`,
       actionLabel: 'Reactivate your account',
@@ -191,8 +214,8 @@ const TEMPLATES = {
     return buildEmail({
       heading: 'Your Napture developer account was deleted',
       paragraphs: [
-        'Your Napture Extension Shop developer account was deleted 5 months after your last dashboard activity.',
-        'You can create a new developer account at any time.'
+        plainParagraph('Your Napture Extension Shop developer account was deleted 5 months after your last dashboard activity.'),
+        plainParagraph('You can create a new developer account at any time.')
       ],
       actionUrl: `${siteUrl}/developer/signup`,
       actionLabel: 'Create a new developer account',

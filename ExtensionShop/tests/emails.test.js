@@ -390,3 +390,47 @@ test('account lifecycle templates include the reactivate link and every email ha
     await ctx.close();
   }
 });
+
+test('templates pass plain text separately, so HTML in a paragraph stays safe in the plain text email', async () => {
+  const ctx = await startServer();
+  try {
+    const devClient = createClient(ctx.port);
+    await signupDeveloper(devClient, { developer: { username: 'text_dev' }, email: 'text@example.com' });
+    const dev = ctx.store.data.developers.find((item) => item.username === 'text_dev');
+    const emailService = ctx.server.emailService;
+
+    // A user-controlled value that looks like HTML is escaped in the HTML part
+    // and stays literal, harmless text in the plain text part.
+    const name = '<script>alert(1)</script>';
+    const milestone = emailService.render('download_milestone', { extension: { name, slug: 'tab-notes' }, milestone: 10 }, dev.id);
+    assert.ok(milestone.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+    assert.ok(!milestone.html.includes('<script>alert(1)</script>'));
+    assert.ok(milestone.html.includes('<strong>10</strong>'));
+    assert.ok(milestone.text.includes(`Your extension ${name} got 10 downloads on the Napture Extension Shop.`));
+    assert.ok(!milestone.text.includes('<strong>'));
+    assert.ok(!milestone.text.includes('</strong>'));
+    assert.ok(!milestone.text.includes('&lt;'));
+
+    // Template-only HTML (bullets and line breaks) never leaks into the text part.
+    const verified = emailService.render('verified', {}, dev.id);
+    assert.ok(verified.text.includes('- New versions you upload go live right away, without waiting for admin approval.'));
+    assert.ok(verified.text.includes('- New extensions still need admin approval before they appear in the shop.'));
+    assert.ok(!verified.text.includes('<br>'));
+    assert.ok(!verified.text.includes('&bull;'));
+    assert.ok(!verified.text.includes('<strong>'));
+    assert.ok(verified.html.includes('&bull;'));
+    assert.ok(verified.html.includes('<br>'));
+
+    // Dynamic dates are bold in the HTML part and plain in the text part.
+    const closing = emailService.render('closing_warning', {
+      lastActiveAt: '2026-10-12T00:00:00.000Z',
+      deactivationAt: '2027-01-12T00:00:00.000Z'
+    }, dev.id);
+    assert.ok(closing.html.includes('<strong>Jan 12, 2027</strong>'));
+    assert.ok(closing.text.includes('The account will be deactivated on Jan 12, 2027, 3 months after the last activity.'));
+    assert.ok(!closing.text.includes('<strong>'));
+    assert.ok(!closing.text.includes('&lt;'));
+  } finally {
+    await ctx.close();
+  }
+});
