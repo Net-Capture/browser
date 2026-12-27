@@ -91,7 +91,7 @@ function renderSignup({ config, csrf, values = {}, errors = {}, errorMessage = '
     '<div class="admin-narrow">',
     '  <div class="page-head">',
     '    <h1 class="page-title">Create a developer account</h1>',
-    '    <p class="shop-lede">Use a username and a password. At signup you get a random auth ID. You need it, with your password, to log in.</p>',
+    '    <p class="shop-lede">Pick a username and a password. You get an auth ID at the end; save it to log in.</p>',
     '  </div>',
     noticeHtml('', errorMessage),
     '<form class="nb-card shop-form" method="post" action="/developer/signup" data-policy-signup-form>',
@@ -120,7 +120,7 @@ function renderSignup({ config, csrf, values = {}, errors = {}, errorMessage = '
     '  <div class="nb-field">',
     '    <label class="nb-label" for="email">Email <span class="field-optional">(optional)</span></label>',
     `    <input class="nb-input${errors.email ? ' is-invalid' : ''}" id="email" name="email" type="email" maxlength="160" value="${escapeHtml(values.email || '')}" autocomplete="email" autocapitalize="none" spellcheck="false">`,
-    '    <p class="nb-hint">Add an email to get updates about your extensions. We also subscribe you to shop emails. You can change this or unsubscribe in account settings. Email is never used to log in.</p>',
+    '    <p class="nb-hint">Optional. Used for extension updates and shop emails. Change this later in account settings.</p>',
     fieldError(errors, 'email'),
     '  </div>',
     `  <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> (${escapeHtml(policyVersionLabel(config))}) for how the shop handles data.</p>`,
@@ -146,7 +146,7 @@ function renderAuthId({ config, csrf, developer, authId }) {
     '    <div class="recovery-code-box">',
     '      <span class="nb-label">Auth ID</span>',
     `      <code class="secret-code recovery-code auth-id-code">${escapeHtml(authId)}</code>`,
-    '      <p class="nb-hint">Spaces and dashes are ignored when you log in. If you lose this auth ID you cannot log in, so save it now. You can turn it off later in account settings.</p>',
+    '      <p class="nb-hint">Spaces and dashes are ignored when you log in. You can turn it off later in account settings.</p>',
     '    </div>',
     '    <div class="form-status is-info" role="note">Save this auth ID now. It will not be shown again.</div>',
     `    <div class="form-actions"><a class="nb-btn nb-btn--primary nb-btn--lg" href="/developer">I saved it, go to dashboard</a></div>`,
@@ -162,7 +162,7 @@ function renderLogin({ config, csrf, values = {}, errorMessage = '' }) {
     '<div class="admin-narrow">',
     '  <div class="page-head">',
     '    <h1 class="page-title">Log in</h1>',
-    '    <p class="shop-lede">Enter your username, password and auth ID. If you turned on 2FA, also enter the 6 digit code from your authenticator app.</p>',
+    '    <p class="shop-lede">Enter your username, password and auth ID. Add your 6 digit code if 2FA is on.</p>',
     '  </div>',
     noticeHtml('', errorMessage),
     '<form class="nb-card shop-form" method="post" action="/developer/login">',
@@ -178,7 +178,7 @@ function renderLogin({ config, csrf, values = {}, errorMessage = '' }) {
     '  <div class="nb-field">',
     '    <label class="nb-label" for="authId">Auth ID</label>',
     '    <input class="nb-input" id="authId" name="authId" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">',
-    '    <p class="nb-hint">The auth ID you saved at signup. Leave empty if you turned it off.</p>',
+    '    <p class="nb-hint">Leave empty if you turned it off.</p>',
     '  </div>',
     '  <div class="nb-field">',
     '    <label class="nb-label" for="code">6 digit code <span class="field-optional">(only if 2FA is on)</span></label>',
@@ -231,11 +231,11 @@ function renderDashboard({ config, csrf, developer, items, used, limit, notice, 
         `<td>${escapeHtml(item.version || '')}</td>`,
         `<td class="cell-num">${item.downloads === null ? '—' : formatNumber(item.downloads)}</td>`,
         `<td>${formatDate(item.updatedAt)}</td>`,
-        `<td class="cell-actions"><a class="nb-btn nb-btn--secondary nb-btn--sm" href="${href}">Edit</a>${item.canUnpublish
+        `<td class="cell-actions"><div class="cell-actions-inner"><a class="nb-btn nb-btn--secondary nb-btn--sm" href="${href}">Edit</a>${item.canUnpublish
           ? `<form method="post" action="/developer/extensions/${escapeHtml(item.id)}/unpublish" data-confirm="Unpublish this extension? It will be hidden from the shop until you publish it again."><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Unpublish</button></form>`
           : ''}${item.canPublish
           ? `<form method="post" action="/developer/extensions/${escapeHtml(item.id)}/publish"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--primary nb-btn--sm">Publish again</button></form>`
-          : ''}</td>`,
+          : ''}</div></td>`,
         '</tr>'
       ].join('');
     }).join('\n')
@@ -243,21 +243,19 @@ function renderDashboard({ config, csrf, developer, items, used, limit, notice, 
 
   const content = [
     '<div class="admin-wrap">',
-    '  <div class="page-head admin-head">',
-    `    <h1 class="page-title">Hi, ${escapeHtml(developer.username)}</h1>`,
-    '    <p class="shop-lede">Manage your extensions, page edits and new versions.</p>',
+    '  <div class="dev-head">',
+    '    <div class="page-head">',
+    `      <h1 class="page-title">Hi, ${escapeHtml(developer.username)}</h1>`,
+    '    </div>',
+    '    <div class="dev-head-actions"><a class="nb-btn nb-btn--primary" href="/developer/new">Submit a new extension</a></div>',
     '  </div>',
     noticeHtml(notice, errorMessage),
-    '  <div class="stat-grid">',
-    `    <div class="nb-card stat-card"><span class="stat-label">Extensions used</span><span class="stat-value">${used} / ${limit}</span></div>`,
-    `    <div class="nb-card stat-card"><span class="stat-label">Developer status</span><span class="stat-value">${developer.verified ? 'Verified' : 'Standard'}</span><a class="section-link" href="/developer/settings">Account settings →</a></div>`,
+    '  <div class="nb-card dev-overview">',
+    `    <div class="stat-card"><span class="stat-label">Extensions used</span><span class="stat-value">${used} / ${limit}</span></div>`,
+    `    <div class="stat-card"><span class="stat-label">Developer status</span><span class="stat-value">${developer.verified ? 'Verified' : 'Standard'}</span><a class="section-link" href="/developer/settings">Account settings →</a></div>`,
     '  </div>',
-    developer.verified
-      ? '  <p class="nb-hint">You are a verified developer. Your new versions go live as soon as you upload them.</p>'
-      : '  <p class="nb-hint">New extensions and new versions are checked by an admin before they go live. Page edits go live right away.</p>',
-    '  <div class="admin-actions-bar"><a class="nb-btn nb-btn--primary" href="/developer/new">Submit a new extension</a></div>',
     '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Your extensions</h2><span class="nb-hint">' + used + ' of ' + limit + ' used</span></div>',
+    '    <div class="admin-card-head"><h2 class="section-title">Your extensions</h2></div>',
     '    <div class="table-wrap">',
     '      <table class="admin-table">',
     '        <thead><tr><th>Name</th><th>Status</th><th>Version</th><th class="cell-num">Downloads</th><th>Updated</th><th></th></tr></thead>',
@@ -275,29 +273,37 @@ function renderNewExtension({ config, csrf, developer, values = {}, errors = {},
   const content = [
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
-    '  <div class="page-head admin-head">',
-    '    <h1 class="page-title">Submit a new extension</h1>',
-    '    <p class="shop-lede">New extensions are checked by an admin before they go live. You can edit the page fields at any time.</p>',
+    '  <div class="dev-head">',
+    '    <div class="page-head">',
+    '      <h1 class="page-title">Submit a new extension</h1>',
+    '      <p class="shop-lede">New extensions go to an admin for review before they go live.</p>',
+    '    </div>',
     '  </div>',
     noticeHtml('', errorMessage),
-    '  <form class="nb-card shop-form admin-form" action="/developer/new" method="post" enctype="multipart/form-data" novalidate>',
+    '  <form class="dev-form" action="/developer/new" method="post" enctype="multipart/form-data" novalidate>',
     `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '    <div class="nb-card admin-card">',
+    '      <div class="admin-card-head"><h2 class="section-title">Extension details</h2></div>',
     publishFormFields({ values, errors, developerUsername: developer.username }),
-    uploadFields({ errors, config }),
-    '    <div class="hp-field" aria-hidden="true">',
-    '      <label for="website">Website</label>',
-    '      <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">',
     '    </div>',
-    '    <label class="nb-checkbox check-row" for="rights">',
-    '      <input type="checkbox" id="rights" name="rights" value="yes" required>',
-    '      <span>I have the right to distribute this extension and its screenshots.</span>',
-    '    </label>',
-    '    <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> for how the shop handles data.</p>',
+    '    <div class="nb-card admin-card">',
+    '      <div class="admin-card-head"><h2 class="section-title">Screenshots and zip</h2></div>',
+    uploadFields({ errors, config }),
+    '      <div class="hp-field" aria-hidden="true">',
+    '        <label for="website">Website</label>',
+    '        <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">',
+    '      </div>',
+    '      <label class="nb-checkbox check-row" for="rights">',
+    '        <input type="checkbox" id="rights" name="rights" value="yes" required>',
+    '        <span>I have the right to distribute this extension and its screenshots.</span>',
+    '      </label>',
+    '      <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a>.</p>',
     fieldError(errors, 'rights'),
     config.turnstileEnabled
-      ? `    <div class="turnstile-wrap"><div class="cf-turnstile" data-sitekey="${escapeHtml(config.turnstileSiteKey)}"></div><p class="nb-hint">Protected by Cloudflare Turnstile to keep spam out.</p></div>`
+      ? `      <div class="turnstile-wrap"><div class="cf-turnstile" data-sitekey="${escapeHtml(config.turnstileSiteKey)}"></div></div>`
       : '',
-    '    <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button><button type="submit" name="intent" value="draft" class="nb-btn nb-btn--secondary nb-btn--lg">Save as draft</button><a class="nb-btn nb-btn--secondary nb-btn--lg" href="/developer">Cancel</a></div>',
+    '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button><button type="submit" name="intent" value="draft" class="nb-btn nb-btn--secondary nb-btn--lg">Save as draft</button><a class="nb-btn nb-btn--secondary nb-btn--lg" href="/developer">Cancel</a></div>',
+    '    </div>',
     '  </form>',
     '</div>'
   ].filter(Boolean).join('\n');
@@ -318,9 +324,9 @@ function licenseOptions(selected) {
 function pageFields({ values, errors, shots, config, action, csrf, includeVersion, draft = false }) {
   const list = Array.isArray(shots) ? shots : [];
   return [
-    '<form class="nb-card shop-form admin-form" method="post" action="' + escapeHtml(action) + '" enctype="multipart/form-data" novalidate>',
+    '<form class="nb-card shop-form" method="post" action="' + escapeHtml(action) + '" enctype="multipart/form-data" novalidate>',
     `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-    '  <div class="admin-card-head"><h2 class="section-title">Page fields</h2><span class="nb-hint">Saved changes go live right away and are recorded in the admin log.</span></div>',
+    '  <div class="admin-card-head"><h2 class="section-title">Page fields</h2><span class="nb-hint">Changes go live right away.</span></div>',
     '  <div class="form-grid">',
     '    <div class="nb-field"><label class="nb-label" for="name">Title</label>',
     `      <input class="nb-input${errors.name ? ' is-invalid' : ''}" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(values.name || '')}">${fieldError(errors, 'name')}</div>`,
@@ -385,18 +391,20 @@ function renderSubmissionDetail({
   const content = [
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
-    '  <div class="page-head admin-head">',
-    `    <h1 class="page-title">${escapeHtml(record.name || 'Submission')}</h1>`,
+    '  <div class="dev-head">',
+    '    <div class="page-head">',
+    `      <h1 class="page-title">${escapeHtml(record.name || 'Submission')}</h1>`,
     draft
-      ? `    <p class="shop-lede">${statusText(statusLabel)} · v${escapeHtml(record.version || '')} · saved ${formatDate(submission.submittedAt)} · not published</p>`
-      : `    <p class="shop-lede">${statusText(statusLabel)} · v${escapeHtml(record.version || '')} · submitted ${formatDate(submission.submittedAt)}${rejected ? '' : ' · not live yet'}</p>`,
+      ? `      <p class="shop-lede dev-meta">${statusText(statusLabel)} · v${escapeHtml(record.version || '')} · saved ${formatDate(submission.submittedAt)} · not published</p>`
+      : `      <p class="shop-lede dev-meta">${statusText(statusLabel)} · v${escapeHtml(record.version || '')} · submitted ${formatDate(submission.submittedAt)}${rejected ? '' : ' · not live yet'}</p>`,
+    '    </div>',
     '  </div>',
     noticeHtml(notice, errorMessage),
     draft
-      ? '  <p class="nb-hint">This is a draft. Only you can see it. Edit the fields below, then submit it for review when you are ready.</p>'
+      ? '  <p class="nb-hint dev-note">This is a draft. Submit it for review when it is ready.</p>'
       : rejected && submission.note
-        ? `  <div class="nb-card admin-card"><div class="admin-card-head"><h2 class="section-title">Admin note</h2></div><p>${escapeHtml(submission.note)}</p><p class="nb-hint">Save the page fields below to send this extension for review again.</p></div>`
-        : '  <p class="nb-hint">An admin checks this extension before it goes live. You can edit the page fields below while it waits.</p>',
+        ? `  <div class="nb-card admin-card dev-note-card"><div class="admin-card-head"><h2 class="section-title">Admin note</h2></div><p>${escapeHtml(submission.note)}</p><p class="nb-hint">Save the page fields below to send this extension for review again.</p></div>`
+        : '  <p class="nb-hint dev-note">An admin checks this extension before it goes live. You can edit the page fields below while it waits.</p>',
     pageFields({
       values: { ...record },
       errors,
@@ -443,33 +451,43 @@ function renderExtensionDetail({
     ].join('')).join('\n')
     : '<tr><td colspan="3" class="table-empty">No page edits yet.</td></tr>';
 
+  const statusBlock = ext.status === 'published'
+    ? [
+      `    <a class="section-link" href="/extensions/${escapeHtml(ext.slug)}" target="_blank" rel="noopener">View public page →</a>`,
+      `    <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/unpublish" data-confirm="Unpublish this extension? It will be hidden from the shop until you publish it again.">`,
+      `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+      '      <button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Unpublish extension</button>',
+      '    </form>'
+    ].join('\n')
+    : '';
+  const stateNotice = ext.status === 'published'
+    ? ''
+    : ext.draftReason === 'deactivation' || ext.draftReason === 'developer'
+      ? [
+        '  <div class="dev-notice-row">',
+        ext.draftReason === 'deactivation'
+          ? '    <div class="form-status is-info" role="note">This extension is in draft because your account was deactivated. Publish it again when you are ready.</div>'
+          : '    <div class="form-status is-info" role="note">This extension is unpublished. It is hidden from the shop. Publish it again when you are ready.</div>',
+        `    <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/publish">`,
+        `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '      <button type="submit" class="nb-btn nb-btn--primary">Publish extension again</button>',
+        '    </form>',
+        '  </div>'
+      ].join('\n')
+      : '  <div class="form-status is-info" role="note">This extension is hidden by the admin. Page edits are saved, but it stays hidden until the admin publishes it again.</div>';
+
   const content = [
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
-    '  <div class="page-head admin-head">',
-    `    <h1 class="page-title">${escapeHtml(ext.name)}</h1>`,
-    `    <p class="shop-lede">${statusText(statusLabel)} · v${escapeHtml(ext.version)} · ${formatNumber(ext.downloads.total)} downloads · last updated ${formatDate(ext.updatedAt)}</p>`,
+    '  <div class="dev-head">',
+    '    <div class="page-head">',
+    `      <h1 class="page-title">${escapeHtml(ext.name)}</h1>`,
+    `      <p class="shop-lede dev-meta">${statusText(statusLabel)} · v${escapeHtml(ext.version)} · ${formatNumber(ext.downloads.total)} downloads · last updated ${formatDate(ext.updatedAt)}</p>`,
+    '    </div>',
+    statusBlock ? '    <div class="dev-head-actions">\n' + statusBlock + '\n    </div>' : '',
     '  </div>',
     noticeHtml(notice, errorMessage),
-    ext.status === 'published'
-      ? [
-        `  <p class="admin-help"><a class="section-link" href="/extensions/${escapeHtml(ext.slug)}" target="_blank" rel="noopener">View public page →</a></p>`,
-        `  <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/unpublish" class="form-actions" data-confirm="Unpublish this extension? It will be hidden from the shop until you publish it again.">`,
-        `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-        '    <button type="submit" class="nb-btn nb-btn--secondary">Unpublish extension</button>',
-        '  </form>'
-      ].join('\n')
-      : ext.draftReason === 'deactivation' || ext.draftReason === 'developer'
-        ? [
-          ext.draftReason === 'deactivation'
-            ? '  <div class="form-status is-info" role="note">This extension is in draft because your account was deactivated. Publish it again when you are ready.</div>'
-            : '  <div class="form-status is-info" role="note">This extension is unpublished. It is hidden from the shop. Publish it again when you are ready.</div>',
-          `  <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/publish" class="form-actions">`,
-          `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-          '    <button type="submit" class="nb-btn nb-btn--primary">Publish extension again</button>',
-          '  </form>'
-        ].join('\n')
-        : '  <div class="form-status is-info" role="note">This extension is hidden by the admin. Page edits are saved, but it stays hidden until the admin publishes it again.</div>',
+    stateNotice,
     pageFields({
       values: { ...ext },
       errors,
@@ -483,7 +501,7 @@ function renderExtensionDetail({
     '    <div class="admin-card-head"><h2 class="section-title">Upload a new version</h2></div>',
     noticeHtml(versionNotice, versionErrorMessage),
     developer.verified
-      ? '    <p class="nb-hint">You are a verified developer. Your new version goes live right away, after the same zip checks as new extensions.</p>'
+      ? '    <p class="nb-hint">New versions go live right away after the zip checks.</p>'
       : '    <p class="nb-hint">Your new version goes to the admin review queue. The current version stays live until an admin approves it.</p>',
     '    <form class="shop-form admin-form" method="post" action="/developer/extensions/' + escapeHtml(ext.id) + '/version" enctype="multipart/form-data" novalidate>',
     `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
@@ -498,7 +516,7 @@ function renderExtensionDetail({
     '        <input type="checkbox" id="versionRights" name="rights" value="yes" required>',
     '        <span>I have the right to distribute this extension and its screenshots.</span>',
     '      </label>',
-    '      <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a> for how the shop handles data.</p>',
+    '      <p class="nb-hint">Read the <a href="/privacy">Privacy Policy</a>.</p>',
     '      ' + fieldError(versionErrors, 'rights'),
     '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Upload new version</button></div>',
     '    </form>',
@@ -545,85 +563,93 @@ function renderSettings({ config, csrf, developer, totpSetup = null, notice = ''
   const content = [
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
-    '  <div class="page-head admin-head">',
-    `    <h1 class="page-title">${escapeHtml(developer.username)}</h1>`,
-    `    <p class="shop-lede">Signed in as ${escapeHtml(developer.username)}${developer.verified ? ' · verified developer' : ''}.</p>`,
+    '  <div class="dev-head">',
+    '    <div class="page-head">',
+    '      <h1 class="page-title">Account settings</h1>',
+    `      <p class="shop-lede">Signed in as ${escapeHtml(developer.username)}.</p>`,
+    '    </div>',
     '  </div>',
     noticeHtml(notice, errorMessage),
-    '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Auth ID</h2>' + statusText(developer.authIdEnabled ? 'on' : 'off') + '</div>',
+    '  <div class="dev-settings-grid">',
+    '    <div class="dev-col">',
+    '      <div class="nb-card admin-card">',
+    '        <div class="admin-card-head"><h2 class="section-title">Auth ID</h2>' + statusText(developer.authIdEnabled ? 'on' : 'off') + '</div>',
     developer.authIdEnabled
       ? [
-        '    <p class="nb-hint">Your auth ID works as a second password at login. If you turn it off, you log in with your username and password only. You cannot see the auth ID again after signup.</p>',
-        '    <form method="post" action="/developer/settings/auth-id/disable" data-confirm="Are you sure? You will log in with your username and password only, without the auth ID.">',
-        `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-        '      <button type="submit" class="nb-btn nb-btn--danger">Turn off auth ID</button>',
-        '    </form>'
+        '        <p class="nb-hint">Used as a second password at login. It cannot be shown again after signup.</p>',
+        '        <form method="post" action="/developer/settings/auth-id/disable" data-confirm="Are you sure? You will log in with your username and password only, without the auth ID.">',
+        `          <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '          <button type="submit" class="nb-btn nb-btn--danger">Turn off auth ID</button>',
+        '        </form>'
       ].join('\n')
-      : '    <p class="nb-hint">The auth ID is off. You log in with your username and password' + (developer.totp && developer.totp.confirmed ? ' and your 6 digit code' : '') + '.</p>',
-    '  </div>',
-    '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Two-factor authentication</h2>' + statusText(developer.totp && developer.totp.confirmed ? 'on' : 'off') + '</div>',
+      : '        <p class="nb-hint">The auth ID is off. You log in with your username and password' + (developer.totp && developer.totp.confirmed ? ' and your 6 digit code' : '') + '.</p>',
+    '      </div>',
+    '      <div class="nb-card admin-card">',
+    '        <div class="admin-card-head"><h2 class="section-title">Two-factor authentication</h2>' + statusText(developer.totp && developer.totp.confirmed ? 'on' : 'off') + '</div>',
     totpSetup
       ? [
-        '    <p class="nb-hint">Scan this QR code with your authenticator app or password manager, then enter one 6 digit code to confirm.</p>',
-        '    <div class="nb-card shop-form setup-totp">',
-        '      <div class="qr-box">' + totpSetup.qr + '</div>',
-        '      <div class="totp-secret">',
-        '        <span class="nb-label">Manual setup key</span>',
-        `        <code class="secret-code">${escapeHtml(totpSetup.secret)}</code>`,
-        '        <p class="nb-hint">If the QR code does not scan, add this key in the app.</p>',
-        '      </div>',
-        '      <form method="post" action="/developer/settings/totp/confirm" class="totp-form">',
-        `        <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-        '        <div class="nb-field">',
-        '          <label class="nb-label" for="totpCode">6 digit code</label>',
-        '          <input class="nb-input code-input" id="totpCode" name="totpCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code">',
-        '        </div>',
-        '        <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Confirm 2FA</button>',
-        '      </form>',
-        '    </div>'
+        '        <p class="nb-hint">Scan this QR code with your authenticator app, then enter a 6 digit code to confirm.</p>',
+        '        <div class="nb-card shop-form setup-totp">',
+        '          <div class="qr-box">' + totpSetup.qr + '</div>',
+        '          <div class="totp-secret">',
+        '            <span class="nb-label">Manual setup key</span>',
+        `            <code class="secret-code">${escapeHtml(totpSetup.secret)}</code>`,
+        '            <p class="nb-hint">If the QR code does not scan, add this key in the app.</p>',
+        '          </div>',
+        '          <form method="post" action="/developer/settings/totp/confirm" class="totp-form">',
+        `            <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '            <div class="nb-field">',
+        '              <label class="nb-label" for="totpCode">6 digit code</label>',
+        '              <input class="nb-input code-input" id="totpCode" name="totpCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code">',
+        '            </div>',
+        '            <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Confirm 2FA</button>',
+        '          </form>',
+        '        </div>'
       ].join('\n')
       : (developer.totp && developer.totp.confirmed
         ? [
-          '    <p class="nb-hint">2FA is on. Login needs your username, password' + (developer.authIdEnabled ? ', auth ID' : '') + ' and a 6 digit code from your authenticator app.</p>',
-          '    <form method="post" action="/developer/settings/totp/disable" data-confirm="Are you sure? Two-factor authentication will be turned off.">',
-          `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-          '      <button type="submit" class="nb-btn nb-btn--danger">Turn off 2FA</button>',
-          '    </form>'
+          '        <p class="nb-hint">Login needs your username, password' + (developer.authIdEnabled ? ', auth ID' : '') + ' and a 6 digit code from your authenticator app.</p>',
+          '        <form method="post" action="/developer/settings/totp/disable" data-confirm="Are you sure? Two-factor authentication will be turned off.">',
+          `          <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+          '          <button type="submit" class="nb-btn nb-btn--danger">Turn off 2FA</button>',
+          '        </form>'
         ].join('\n')
         : [
-          '    <p class="nb-hint">Add a 6 digit code from an authenticator app as an extra check at login.</p>',
-          '    <form method="post" action="/developer/settings/totp/begin">',
-          `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-          '      <button type="submit" class="nb-btn nb-btn--primary">Set up 2FA</button>',
-          '    </form>'
+          '        <p class="nb-hint">Require a 6 digit code from an authenticator app at login.</p>',
+          '        <form method="post" action="/developer/settings/totp/begin">',
+          `          <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+          '          <button type="submit" class="nb-btn nb-btn--primary">Set up 2FA</button>',
+          '        </form>'
         ].join('\n')),
-    '  </div>',
-    '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Passkeys</h2></div>',
-    '    <p class="nb-hint">A passkey lets you log in with your device fingerprint, face or screen lock instead of your password, auth ID and 2FA code.</p>',
-    `    ${passkeyRows}`,
-    '    <div class="passkey-add" data-passkey-register data-options-url="/developer/passkeys/register/options" data-verify-url="/developer/passkeys/register" data-csrf="' + escapeHtml(csrf) + '">',
-    '      <button type="button" class="nb-btn nb-btn--primary" data-passkey-register-button>Add a passkey</button>',
-    '      <p class="nb-hint" data-passkey-status role="status"></p>',
-    '    </div>',
-    '  </div>',
-    '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Email</h2>' + statusText(developer.emailSubscribed ? 'subscribed' : 'not subscribed') + '</div>',
-    '    <p class="nb-hint">Email is optional and never used to log in. With an email you get updates about your extensions. The same email is subscribed to shop emails.</p>',
-    '    <form method="post" action="/developer/settings/email" class="shop-form admin-form">',
-    `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-    '      <div class="nb-field">',
-    '        <label class="nb-label" for="email">Email <span class="field-optional">(optional)</span></label>',
-    `        <input class="nb-input" id="email" name="email" type="email" maxlength="160" value="${escapeHtml(developer.email || '')}" autocomplete="email" autocapitalize="none" spellcheck="false">`,
     '      </div>',
-    '      <label class="nb-checkbox check-row" for="emailSubscribed">',
-    `        <input type="checkbox" id="emailSubscribed" name="emailSubscribed" value="yes"${developer.emailSubscribed ? ' checked' : ''}>`,
-    '        <span>Email me about my extensions and shop news. Uncheck to unsubscribe, or use the unsubscribe link in any email.</span>',
-    '      </label>',
-    '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary">Save email settings</button></div>',
-    '    </form>',
+    '    </div>',
+    '    <div class="dev-col">',
+    '      <div class="nb-card admin-card">',
+    '        <div class="admin-card-head"><h2 class="section-title">Passkeys</h2></div>',
+    '        <p class="nb-hint">Log in with your device instead of your password, auth ID and 2FA code.</p>',
+    `        ${passkeyRows}`,
+    '        <div class="passkey-add" data-passkey-register data-options-url="/developer/passkeys/register/options" data-verify-url="/developer/passkeys/register" data-csrf="' + escapeHtml(csrf) + '">',
+    '          <button type="button" class="nb-btn nb-btn--primary" data-passkey-register-button>Add a passkey</button>',
+    '          <p class="nb-hint" data-passkey-status role="status"></p>',
+    '        </div>',
+    '      </div>',
+    '      <div class="nb-card admin-card">',
+    '        <div class="admin-card-head"><h2 class="section-title">Email</h2>' + statusText(developer.emailSubscribed ? 'subscribed' : 'not subscribed') + '</div>',
+    '        <p class="nb-hint">Optional. Used for extension updates and shop emails. Never used to log in.</p>',
+    '        <form method="post" action="/developer/settings/email" class="shop-form admin-form">',
+    `          <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '          <div class="nb-field">',
+    '            <label class="nb-label" for="email">Email <span class="field-optional">(optional)</span></label>',
+    `            <input class="nb-input" id="email" name="email" type="email" maxlength="160" value="${escapeHtml(developer.email || '')}" autocomplete="email" autocapitalize="none" spellcheck="false">`,
+    '          </div>',
+    '          <label class="nb-checkbox check-row" for="emailSubscribed">',
+    `            <input type="checkbox" id="emailSubscribed" name="emailSubscribed" value="yes"${developer.emailSubscribed ? ' checked' : ''}>`,
+    '            <span>Email me about my extensions and shop news.</span>',
+    '          </label>',
+    '          <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary">Save email settings</button></div>',
+    '        </form>',
+    '      </div>',
+    '    </div>',
     '  </div>',
     '</div>'
   ].filter(Boolean).join('\n');
