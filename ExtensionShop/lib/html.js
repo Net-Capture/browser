@@ -136,7 +136,7 @@ function layout(options = {}) {
     '  <link rel="apple-touch-icon" href="/apple-touch-icon.png">',
     '  <link rel="manifest" href="/site.webmanifest">',
     '  <link rel="stylesheet" href="/design-system.css">',
-    '  <link rel="stylesheet" href="/styles.css">',
+    '  <link rel="stylesheet" href="/styles.css?v=2">',
     '</head>',
     `<body class="${escapeHtml(bodyClass)}">`
   ].filter(Boolean).join('\n');
