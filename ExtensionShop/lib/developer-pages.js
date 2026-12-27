@@ -6,7 +6,7 @@
 
 const { escapeHtml, formatBytes, formatDate, formatNumber, layout, CHECK_ICON } = require('./html');
 const { CATEGORIES, LICENSES } = require('./config');
-const { publishFormFields, uploadFields, fieldError } = require('./pages');
+const { publishFormFields, uploadFields, fieldError, shotCarousel } = require('./pages');
 const { policyVersionLabel, policyDialogHtml } = require('./policy');
 
 function noticeHtml(notice, errorMessage) {
@@ -68,7 +68,7 @@ function developerLayout({ title, developer, active, csrf, content, config, scri
     bodyClass: 'shop-page admin-page developer-page',
     mainClass: 'admin-main',
     header: developerHeader({ developer, active, csrf }),
-    scripts: ['/developer.js', ...scripts],
+    scripts: ['/developer.js', '/screenshots.js', ...scripts],
     content
   });
 }
@@ -343,16 +343,23 @@ function pageFields({ values, errors, shots, config, action, csrf, includeVersio
     `    <input class="nb-input${errors.bio ? ' is-invalid' : ''}" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(values.bio || '')}">${fieldError(errors, 'bio')}</div>`,
     '  <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
     `    <textarea class="nb-textarea${errors.description ? ' is-invalid' : ''}" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(values.description || '')}</textarea>${fieldError(errors, 'description')}</div>`,
+    '  <label class="nb-checkbox check-row" for="emailPublic">',
+    `    <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${values.emailPublic ? ' checked' : ''}>`,
+    `    <span>${values.email ? `Show contact email (${escapeHtml(values.email)}) on the extension page` : 'Show contact email on the extension page'}</span>`,
+    '  </label>',
     list.length
       ? [
         '<fieldset class="photo-fieldset"><legend class="nb-label">Images</legend>',
-        `  <div class="photo-grid">${list.map((shot) => `<label class="photo-item"><img src="/media/${escapeHtml(shot.file)}" alt="Screenshot"><span class="check-row"><input type="checkbox" name="remove_screenshot" value="${escapeHtml(shot.file)}"> Remove</span></label>`).join('')}</div>`,
+        shotCarousel(list.map((shot) => `<label class="photo-item"><img src="/media/${escapeHtml(shot.file)}" alt="Screenshot"><span class="check-row"><input type="checkbox" name="remove_screenshot" value="${escapeHtml(shot.file)}"> Remove</span></label>`).join('')),
         '</fieldset>'
       ].join('\n')
       : '<p class="nb-hint">No images yet.</p>',
     '  <div class="nb-field"><label class="nb-label" for="newScreenshots">Add images</label>',
-    `    <input class="nb-input${errors.screenshots ? ' is-invalid' : ''} file-input" id="newScreenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple>`,
-    `    <p class="nb-hint">Up to ${config.maxScreenshots} images in total. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p>${fieldError(errors, 'screenshots')}</div>`,
+    `    <input class="nb-input${errors.screenshots ? ' is-invalid' : ''} file-input" id="newScreenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple data-shot-input>`,
+    `    <p class="nb-hint">Up to ${config.maxScreenshots} images in total. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p>`,
+    shotCarousel('', true),
+    fieldError(errors, 'screenshots'),
+    '  </div>',
     draft
       ? '  <div class="form-actions"><button type="submit" name="intent" value="save" class="nb-btn nb-btn--secondary nb-btn--lg">Save draft</button><button type="submit" name="intent" value="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button></div>'
       : '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Save page changes</button></div>',
@@ -439,10 +446,18 @@ function renderExtensionDetail({
     '  </div>',
     noticeHtml(notice, errorMessage),
     ext.status === 'published'
-      ? `  <p class="admin-help"><a class="section-link" href="/extensions/${escapeHtml(ext.slug)}" target="_blank" rel="noopener">View public page →</a></p>`
-      : ext.draftReason === 'deactivation'
+      ? [
+        `  <p class="admin-help"><a class="section-link" href="/extensions/${escapeHtml(ext.slug)}" target="_blank" rel="noopener">View public page →</a></p>`,
+        `  <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/unpublish" class="form-actions" data-confirm="Unpublish this extension? It will be hidden from the shop until you publish it again.">`,
+        `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '    <button type="submit" class="nb-btn nb-btn--secondary">Unpublish extension</button>',
+        '  </form>'
+      ].join('\n')
+      : ext.draftReason === 'deactivation' || ext.draftReason === 'developer'
         ? [
-          '  <div class="form-status is-info" role="note">This extension is in draft because your account was deactivated. Publish it again when you are ready.</div>',
+          ext.draftReason === 'deactivation'
+            ? '  <div class="form-status is-info" role="note">This extension is in draft because your account was deactivated. Publish it again when you are ready.</div>'
+            : '  <div class="form-status is-info" role="note">This extension is unpublished. It is hidden from the shop. Publish it again when you are ready.</div>',
           `  <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/publish" class="form-actions">`,
           `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
           '    <button type="submit" class="nb-btn nb-btn--primary">Publish extension again</button>',

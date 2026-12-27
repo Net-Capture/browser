@@ -647,6 +647,10 @@ function submissionDetailContent({ config, csrf, submission, developers = [] }) 
         `        <input class="nb-input" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(record.bio || '')}"></div>`,
         '      <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
         `        <textarea class="nb-textarea" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(record.description || '')}</textarea></div>`,
+        '      <label class="nb-checkbox check-row" for="emailPublic">',
+        `        <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${record.emailPublic ? ' checked' : ''}>`,
+        '        <span>Show contact email on the extension page</span>',
+        '      </label>',
         shots.length
           ? [
             '      <fieldset class="photo-fieldset"><legend class="nb-label">Remove screenshots</legend>',
@@ -813,6 +817,10 @@ function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = 
     `      <input class="nb-input${errors.bio ? ' is-invalid' : ''}" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(ext.bio || '')}">${fieldError(errors, 'bio')}</div>`,
     '    <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
     `      <textarea class="nb-textarea${errors.description ? ' is-invalid' : ''}" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(ext.description || '')}</textarea>${fieldError(errors, 'description')}</div>`,
+    '    <label class="nb-checkbox check-row" for="emailPublic">',
+    `      <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${ext.emailPublic ? ' checked' : ''}>`,
+    '      <span>Show contact email on the extension page</span>',
+    '    </label>',
     shots.length
       ? [
         '<fieldset class="photo-fieldset"><legend class="nb-label">Screenshots</legend>',

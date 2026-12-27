@@ -252,6 +252,7 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false, store
     `        <div><dt>Version</dt><dd>${escapeHtml(ext.version)}</dd></div>`,
     `        <div><dt>Category</dt><dd>${escapeHtml(ext.category)}</dd></div>`,
     `        <div><dt>License</dt><dd>${escapeHtml(ext.license || 'NONE')}</dd></div>`,
+    ext.emailPublic && ext.email ? `        <div><dt>Email</dt><dd><a href="mailto:${escapeHtml(ext.email)}">${escapeHtml(ext.email)}</a></dd></div>` : '',
     ext.githubUrl ? `        <div><dt>Source</dt><dd><a href="${escapeHtml(ext.githubUrl)}" target="_blank" rel="noopener">GitHub repository</a></dd></div>` : '',
     `        <div><dt>Size</dt><dd>${formatBytes(ext.size)}</dd></div>`,
     `        <div><dt>Last updated</dt><dd>${formatDate(ext.updatedAt)}</dd></div>`,
@@ -355,6 +356,18 @@ function fieldError(errors, name) {
   return message ? `<p class="nb-error field-error" role="alert">${escapeHtml(message)}</p>` : '';
 }
 
+function shotCarousel(items = '', hidden = false) {
+  return [
+    `<div class="shot-carousel" data-shot-carousel${hidden ? ' hidden' : ''}>`,
+    '  <button type="button" class="shot-carousel-btn" data-shot-prev aria-label="Previous screenshots">&#8249;</button>',
+    '  <div class="shot-carousel-track" data-shot-track>',
+    items,
+    '  </div>',
+    '  <button type="button" class="shot-carousel-btn" data-shot-next aria-label="Next screenshots">&#8250;</button>',
+    '</div>'
+  ].filter(Boolean).join('\n');
+}
+
 function publishFormFields({ values = {}, errors = {}, requireEmail = true, adminMode = false, developerUsername = '' }) {
   const category = values.category || '';
   const options = [
@@ -383,8 +396,12 @@ function publishFormFields({ values = {}, errors = {}, requireEmail = true, admi
     '  <div class="nb-field">',
     `    <label class="nb-label" for="email">Contact email${adminMode ? ' <span class="field-optional">(optional)</span>' : ''}</label>`,
     `    <input class="nb-input${errors.email ? ' is-invalid' : ''}" id="email" name="email" type="email" maxlength="160"${requireEmail ? ' required' : ''} value="${escapeHtml(values.email || '')}" placeholder="you@example.com">`,
-    '    <p class="nb-hint">Kept private. Admin only, for questions about this extension.</p>',
+    '    <p class="nb-hint">Used by admins for questions about this extension. Check the box to show it on the extension page.</p>',
     fieldError(errors, 'email'),
+    '    <label class="nb-checkbox check-row" for="emailPublic">',
+    `      <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${values.emailPublic ? ' checked' : ''}>`,
+    '      <span>Show this email on the extension page</span>',
+    '    </label>',
     '  </div>',
     '  <div class="nb-field">',
     '    <label class="nb-label" for="version">Version</label>',
@@ -432,8 +449,9 @@ function uploadFields({ errors = {}, config, adminMode = false }) {
     '<div class="form-grid">',
     '  <div class="nb-field">',
     `    <label class="nb-label" for="screenshots">Screenshots${adminMode ? ' <span class="field-optional">(optional)</span>' : ''}</label>`,
-    `    <input class="nb-input file-input${errors.screenshots ? ' is-invalid' : ''}" id="screenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple>`,
+    `    <input class="nb-input file-input${errors.screenshots ? ' is-invalid' : ''}" id="screenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple data-shot-input>`,
     `    <p class="nb-hint">Up to ${config.maxScreenshots} images. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p>`,
+    shotCarousel('', true),
     fieldError(errors, 'screenshots'),
     '  </div>',
     '  <div class="nb-field">',
@@ -511,6 +529,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '', cs
     canonicalPath: '/publish',
     siteUrl: config.siteUrl,
     turnstile: config.turnstileEnabled,
+    scripts: ['/screenshots.js'],
     content
   });
 }
@@ -577,5 +596,6 @@ module.exports = {
   renderNotFound,
   publishFormFields,
   uploadFields,
-  fieldError
+  fieldError,
+  shotCarousel
 };

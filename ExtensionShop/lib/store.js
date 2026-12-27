@@ -74,6 +74,7 @@ function normalizeData(raw) {
     if (typeof ext.githubUrl !== 'string') ext.githubUrl = '';
     if (typeof ext.license !== 'string' || !ext.license) ext.license = 'NONE';
     if (typeof ext.ownerId !== 'string' || !ext.ownerId) ext.ownerId = null;
+    if (typeof ext.emailPublic !== 'boolean') ext.emailPublic = false;
     if (typeof ext.draftReason !== 'string') ext.draftReason = '';
     if (!Array.isArray(ext.milestonesSent)) ext.milestonesSent = [];
     else ext.milestonesSent = ext.milestonesSent.filter((value) => Number.isFinite(value));
@@ -83,6 +84,7 @@ function normalizeData(raw) {
     if (typeof sub.developerId !== 'string' || !sub.developerId) sub.developerId = null;
     if (!sub.data || typeof sub.data !== 'object') continue;
     if (typeof sub.data.githubUrl !== 'string') sub.data.githubUrl = '';
+    if (typeof sub.data.emailPublic !== 'boolean') sub.data.emailPublic = false;
     if (typeof sub.data.license !== 'string' || !sub.data.license) sub.data.license = 'NONE';
   }
   return data;

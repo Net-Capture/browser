@@ -698,7 +698,15 @@ test('extensions use the username as first author, support co-authors and verifi
     assert.ok(newPage.text.includes('Co-authors'));
     assert.ok(newPage.text.includes('Your username (asuidev) is the first author.'));
     assert.ok(newPage.text.includes('name="intent" value="draft"'));
+    assert.ok(newPage.text.includes('name="emailPublic"'));
+    assert.ok(newPage.text.includes('data-shot-input'));
+    assert.ok(newPage.text.includes('data-shot-carousel'));
+    assert.ok(newPage.text.includes('/screenshots.js'));
     const csrf = extractCsrf(newPage.text);
+    const publishPage = await dev.req({ path: '/publish' });
+    assert.ok(publishPage.text.includes('data-shot-carousel'));
+    assert.ok(publishPage.text.includes('/screenshots.js'));
+    assert.ok(publishPage.text.includes('name="emailPublic"'));
 
     // The author field is optional. Saving as a draft keeps it out of the admin queue.
     const draft = await postMultipart(dev, '/developer/new', {
@@ -744,6 +752,7 @@ test('extensions use the username as first author, support co-authors and verifi
         intent: 'submit',
         name: 'Draft Tool',
         author: 'Asumi Chan, asuidev, Bob',
+        emailPublic: 'yes',
         bio: 'Draft bio line',
         description: 'A draft extension description that is long enough to pass validation checks.',
         category: 'Tools',
@@ -756,19 +765,44 @@ test('extensions use the username as first author, support co-authors and verifi
     assert.equal(submitted.status, 303);
     assert.equal(draftSub.status, 'pending');
     assert.equal(draftSub.data.author, 'asuidev, Asumi Chan, Bob');
+    assert.equal(draftSub.data.emailPublic, true);
 
     const approve = await approveSubmission(admin, adminCsrf, draftId);
     assert.equal(approve.status, 303);
     const ext = ctx.store.data.extensions[0];
     assert.equal(ext.author, 'asuidev, Asumi Chan, Bob');
+    assert.equal(ext.emailPublic, true);
 
-    // No checkmark before verification.
+    // No checkmark before verification. The public contact email appears when opted in.
     const publicPage = await admin.req({ path: '/extensions/draft-tool' });
     assert.equal(publicPage.status, 200);
     assert.ok(publicPage.text.includes('asuidev'));
     assert.ok(publicPage.text.includes('Asumi Chan'));
     assert.ok(publicPage.text.includes('Bob'));
+    assert.ok(publicPage.text.includes('mailto:dev@example.com'));
     assert.equal(publicPage.text.includes('author-verified'), false);
+
+    // The developer can turn the public contact email back off.
+    const extDetail = await dev.req({ path: `/developer/extensions/${ext.id}` });
+    const extCsrf = extractCsrf(extDetail.text);
+    assert.ok(extDetail.text.includes('Show contact email (dev@example.com) on the extension page'));
+    assert.ok(extDetail.text.includes('data-shot-carousel'));
+    const hideEmail = await postMultipart(dev, `/developer/extensions/${ext.id}/page`, {
+      fields: {
+        _csrf: extCsrf,
+        name: ext.name,
+        author: ext.author,
+        bio: ext.bio,
+        description: ext.description,
+        category: ext.category,
+        githubUrl: ext.githubUrl,
+        license: ext.license
+      },
+      files: []
+    });
+    assert.equal(hideEmail.status, 303);
+    assert.equal(ext.emailPublic, false);
+    assert.equal((await admin.req({ path: '/extensions/draft-tool' })).text.includes('mailto:dev@example.com'), false);
 
     // A verified developer gets a checkmark beside their author name on the page and cards.
     const account = ctx.store.data.developers[0];
@@ -779,6 +813,22 @@ test('extensions use the username as first author, support co-authors and verifi
     assert.match(verifiedPage.text, /asuidev<\/strong><span class="author-verified"/);
     const browse = await admin.req({ path: '/extensions' });
     assert.match(browse.text, /asuidev<\/strong><span class="author-verified"/);
+
+    // The developer can unpublish the extension and publish it again.
+    const unpublish = await postForm(dev, `/developer/extensions/${ext.id}/unpublish`, { _csrf: extCsrf });
+    assert.equal(unpublish.status, 303);
+    assert.equal(ext.status, 'unpublished');
+    assert.equal(ext.draftReason, 'developer');
+    assert.equal((await admin.req({ path: '/extensions/draft-tool' })).status, 404);
+    const dashUnpublished = await dev.req({ path: '/developer' });
+    assert.ok(dashUnpublished.text.includes('Unpublished by you. Open it to publish again.'));
+    const devUnpublishedPage = await dev.req({ path: `/developer/extensions/${ext.id}` });
+    assert.ok(devUnpublishedPage.text.includes('Publish extension again'));
+    const republish = await postForm(dev, `/developer/extensions/${ext.id}/publish`, { _csrf: extractCsrf(devUnpublishedPage.text) });
+    assert.equal(republish.status, 303);
+    assert.equal(ext.status, 'published');
+    assert.equal(ext.draftReason, '');
+    assert.equal((await admin.req({ path: '/extensions/draft-tool' })).status, 200);
   } finally {
     await ctx.close();
   }

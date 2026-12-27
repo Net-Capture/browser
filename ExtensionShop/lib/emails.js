@@ -155,6 +155,62 @@ const TEMPLATES = {
     });
   },
 
+  submission_approved({ vars, siteUrl, unsubscribeUrl }) {
+    const { name, slug } = extensionDisplayName(vars);
+    const isVersion = Boolean(vars.isVersion);
+    const version = typeof vars.version === 'string' ? vars.version.trim() : '';
+    const heading = isVersion
+      ? (version ? `Version ${version} of ${name} is live` : `New version of ${name} is live`)
+      : `Your extension ${name} is live`;
+    const extensionUrl = slug ? `${siteUrl}/extensions/${encodeURIComponent(slug)}` : `${siteUrl}/developer`;
+    return buildEmail({
+      heading,
+      paragraphs: [
+        paragraph(
+          isVersion
+            ? `The new version <strong>${escapeHtml(version)}</strong> of your extension <strong>${escapeHtml(name)}</strong> was accepted and is now live on the Napture Extension Shop.`
+            : `Your extension <strong>${escapeHtml(name)}</strong> was accepted and is now live on the Napture Extension Shop.`,
+          isVersion
+            ? `The new version ${version} of your extension ${name} was accepted and is now live on the Napture Extension Shop.`
+            : `Your extension ${name} was accepted and is now live on the Napture Extension Shop.`
+        ),
+        plainParagraph('Thanks for sharing it with the Napture community.')
+      ],
+      actionUrl: extensionUrl,
+      actionLabel: 'View your extension',
+      unsubscribeUrl
+    });
+  },
+
+  submission_rejected({ vars, siteUrl, unsubscribeUrl }) {
+    const { name } = extensionDisplayName(vars);
+    const isVersion = Boolean(vars.isVersion);
+    const version = typeof vars.version === 'string' ? vars.version.trim() : '';
+    const note = typeof vars.note === 'string' ? vars.note.trim() : '';
+    const heading = isVersion
+      ? (version ? `Version ${version} of ${name} was not accepted` : `New version of ${name} was not accepted`)
+      : `Your extension ${name} was not accepted`;
+    const paragraphs = [
+      paragraph(
+        isVersion
+          ? `The new version of your extension <strong>${escapeHtml(name)}</strong> was reviewed and not accepted.`
+          : `Your extension <strong>${escapeHtml(name)}</strong> was reviewed and not accepted for the shop.`,
+        isVersion
+          ? `The new version of your extension ${name} was reviewed and not accepted.`
+          : `Your extension ${name} was reviewed and not accepted for the shop.`
+      )
+    ];
+    if (note) paragraphs.push(paragraph(`<strong>Admin note:</strong> ${escapeHtml(note)}`, `Admin note: ${note}`));
+    paragraphs.push(plainParagraph('Open your developer dashboard to edit it and submit it for review again.'));
+    return buildEmail({
+      heading,
+      paragraphs,
+      actionUrl: `${siteUrl}/developer`,
+      actionLabel: 'Open your dashboard',
+      unsubscribeUrl
+    });
+  },
+
   verified({ siteUrl, unsubscribeUrl }) {
     return buildEmail({
       heading: 'You have been selected to get verified',

@@ -272,6 +272,7 @@ function formValues(fields) {
     name: fieldValue(fields, 'name'),
     author: fieldValue(fields, 'author'),
     email: fieldValue(fields, 'email'),
+    emailPublic: fieldValue(fields, 'emailPublic') === 'yes',
     bio: fieldValue(fields, 'bio'),
     description: fieldValue(fields, 'description'),
     category: fieldValue(fields, 'category'),
@@ -286,6 +287,7 @@ function extensionFieldValues(record) {
     name: record.name || '',
     author: record.author || '',
     email: record.email || '',
+    emailPublic: Boolean(record.emailPublic),
     bio: record.bio || '',
     description: record.description || '',
     category: record.category || '',
@@ -353,6 +355,7 @@ function extensionRecord(record, slug, nowIso, ownerId = null) {
     name: record.name,
     author: record.author,
     email: record.email || '',
+    emailPublic: Boolean(record.emailPublic),
     bio: record.bio,
     description: record.description,
     category: record.category,
@@ -1564,6 +1567,7 @@ function createExtensionShopServer(options = {}) {
       name: fieldValue(fields, 'name'),
       author: fieldValue(fields, 'author'),
       email: record.email || '',
+      emailPublic: fieldValue(fields, 'emailPublic') === 'yes',
       bio: fieldValue(fields, 'bio'),
       description: fieldValue(fields, 'description'),
       category: fieldValue(fields, 'category'),
@@ -1621,7 +1625,7 @@ function createExtensionShopServer(options = {}) {
     redirect(res, `/admin/submissions/${sub.id}`);
   }
 
-  function handleSubmissionApprovePost(req, res, ctx, sub, fields) {
+  async function handleSubmissionApprovePost(req, res, ctx, sub, fields) {
     if (!safeEqual(fieldValue(fields, '_csrf'), ctx.session.csrf)) {
       forbiddenPage(res, config);
       return;
@@ -1656,6 +1660,14 @@ function createExtensionShopServer(options = {}) {
         sub.reviewedAt = iso;
       });
       if (oldZip && oldZip !== record.zipFile) removeUploadIfUnused(oldZip);
+      const developer = sub.developerId ? store.findDeveloperById(sub.developerId) : null;
+      if (developer) {
+        await emailService.sendToDeveloper(developer, 'submission_approved', {
+          extension: { name: ext.name, slug: ext.slug },
+          version: record.version || ext.version,
+          isVersion: true
+        });
+      }
       setFlash(req, 'success', `Version ${record.version || ''} is live on /extensions/${ext.slug}.`);
       redirect(res, `/admin/submissions/${sub.id}`);
       return;
@@ -1671,21 +1683,49 @@ function createExtensionShopServer(options = {}) {
       sub.reviewedAt = iso;
       if (sub.data) sub.data.slug = slug;
     });
+    const developer = sub.developerId ? store.findDeveloperById(sub.developerId) : null;
+    if (developer) {
+      await emailService.sendToDeveloper(developer, 'submission_approved', {
+        extension: { name: extension.name, slug: extension.slug },
+        version: extension.version,
+        isVersion: false
+      });
+    }
     setFlash(req, 'success', `Published as /extensions/${slug}.`);
     redirect(res, `/admin/submissions/${sub.id}`);
   }
 
-  function handleSubmissionRejectPost(req, res, ctx, sub, fields) {
+  async function handleSubmissionRejectPost(req, res, ctx, sub, fields) {
     if (!safeEqual(fieldValue(fields, '_csrf'), ctx.session.csrf)) {
       forbiddenPage(res, config);
       return;
     }
     const note = cleanText(fieldValue(fields, 'note')).slice(0, 1000);
+    const iso = isoNow();
     store.mutate(() => {
       sub.status = 'rejected';
       sub.note = note;
-      sub.reviewedAt = isoNow();
+      sub.reviewedAt = iso;
     });
+    const developer = sub.developerId ? store.findDeveloperById(sub.developerId) : null;
+    if (developer) {
+      const record = sub.data || {};
+      let extensionName = record.name || 'Your extension';
+      let extensionSlug = record.slug || '';
+      if (sub.kind === 'version') {
+        const ext = sub.extensionId ? store.findExtensionById(sub.extensionId) : null;
+        if (ext) {
+          extensionName = ext.name;
+          extensionSlug = ext.slug;
+        }
+      }
+      await emailService.sendToDeveloper(developer, 'submission_rejected', {
+        extension: { name: extensionName, slug: extensionSlug },
+        version: record.version || '',
+        isVersion: sub.kind === 'version',
+        note
+      });
+    }
     setFlash(req, 'success', 'Submission marked as rejected.');
     redirect(res, `/admin/submissions/${sub.id}`);
   }
@@ -1813,6 +1853,7 @@ function createExtensionShopServer(options = {}) {
       name: fieldValue(fields, 'name'),
       author: fieldValue(fields, 'author'),
       email: ext.email || '',
+      emailPublic: fieldValue(fields, 'emailPublic') === 'yes',
       bio: fieldValue(fields, 'bio'),
       description: fieldValue(fields, 'description'),
       category: fieldValue(fields, 'category'),
@@ -2744,7 +2785,11 @@ function createExtensionShopServer(options = {}) {
         version: ext.version,
         downloads: ext.downloads.total,
         updatedAt: ext.updatedAt,
-        note: ext.status !== 'published' && ext.draftReason === 'deactivation' ? 'Draft after account deactivation. Open it to publish again.' : '',
+        note: ext.status !== 'published' && ext.draftReason === 'deactivation'
+          ? 'Draft after account deactivation. Open it to publish again.'
+          : ext.status !== 'published' && ext.draftReason === 'developer'
+            ? 'Unpublished by you. Open it to publish again.'
+            : '',
         versionNote: pendingVersion ? 'New version waiting for review' : ''
       });
     }
@@ -2872,6 +2917,7 @@ function createExtensionShopServer(options = {}) {
       const before = {
         name: ext.name || '',
         author: ext.author || '',
+        emailPublic: Boolean(ext.emailPublic),
         bio: ext.bio || '',
         description: ext.description || '',
         category: ext.category || '',
@@ -2883,6 +2929,7 @@ function createExtensionShopServer(options = {}) {
         name: fieldValue(fields, 'name'),
         author: fieldValue(fields, 'author'),
         email: ext.email || '',
+        emailPublic: fieldValue(fields, 'emailPublic') === 'yes',
         bio: fieldValue(fields, 'bio'),
         description: fieldValue(fields, 'description'),
         category: fieldValue(fields, 'category'),
@@ -2908,6 +2955,7 @@ function createExtensionShopServer(options = {}) {
       const after = {
         name: validation.values.name,
         author: composeAuthorList(ctx.developer.username, validation.values.author),
+        emailPublic: validation.values.emailPublic,
         bio: validation.values.bio,
         description: validation.values.description,
         category: validation.values.category,
@@ -2916,7 +2964,7 @@ function createExtensionShopServer(options = {}) {
         screenshots: shots.kept.concat(saved.screenshots)
       };
       const changes = {};
-      for (const field of ['name', 'author', 'bio', 'description', 'category', 'githubUrl', 'license']) {
+      for (const field of ['name', 'author', 'emailPublic', 'bio', 'description', 'category', 'githubUrl', 'license']) {
         if (before[field] !== after[field]) changes[field] = { from: before[field], to: after[field] };
       }
       if (!sameShots(before.screenshots, after.screenshots)) {
@@ -2932,6 +2980,7 @@ function createExtensionShopServer(options = {}) {
       store.mutate((data) => {
         ext.name = after.name;
         ext.author = after.author;
+        ext.emailPublic = after.emailPublic;
         ext.bio = after.bio;
         ext.description = after.description;
         ext.category = after.category;
@@ -2967,6 +3016,7 @@ function createExtensionShopServer(options = {}) {
       name: fieldValue(fields, 'name'),
       author: fieldValue(fields, 'author'),
       email: record.email || '',
+      emailPublic: fieldValue(fields, 'emailPublic') === 'yes',
       bio: fieldValue(fields, 'bio'),
       description: fieldValue(fields, 'description'),
       category: fieldValue(fields, 'category'),
@@ -3135,7 +3185,7 @@ function createExtensionShopServer(options = {}) {
       redirect(res, `/developer/extensions/${ext.id}`);
       return;
     }
-    if (ext.draftReason !== 'deactivation') {
+    if (ext.draftReason !== 'deactivation' && ext.draftReason !== 'developer') {
       setDevFlash(req, 'error', 'This extension is hidden by the admin and cannot be published from here.');
       redirect(res, `/developer/extensions/${ext.id}`);
       return;
@@ -3149,6 +3199,40 @@ function createExtensionShopServer(options = {}) {
     });
     touchDeveloper(ctx.developer);
     setDevFlash(req, 'success', 'Extension published again.');
+    redirect(res, `/developer/extensions/${ext.id}`);
+  }
+
+  async function handleDeveloperUnpublishPost(req, res, ctx, id, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ext = findOwnedExtension(ctx.developer.id, id);
+    if (!ext) {
+      developerNotFoundPage(res, config, method);
+      return;
+    }
+    if (ext.status !== 'published') {
+      setDevFlash(req, 'error', 'This extension is already unpublished.');
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.extensions.find((item) => item.id === ext.id && item.ownerId === ctx.developer.id);
+      if (!target) return;
+      target.status = 'unpublished';
+      target.draftReason = 'developer';
+      target.updatedAt = isoNow();
+    });
+    touchDeveloper(ctx.developer);
+    setDevFlash(req, 'success', 'Extension unpublished. It is hidden from the shop until you publish it again.');
     redirect(res, `/developer/extensions/${ext.id}`);
   }
 
@@ -3851,7 +3935,7 @@ function createExtensionShopServer(options = {}) {
       return handleDeveloperPasskeyDeletePost(req, res, ctx, method);
     }
 
-    const devExtMatch = /^\/developer\/extensions\/([a-f0-9]+)(?:\/(page|version|publish))?$/.exec(pathname);
+    const devExtMatch = /^\/developer\/extensions\/([a-f0-9]+)(?:\/(page|version|publish|unpublish))?$/.exec(pathname);
     if (devExtMatch) {
       const id = devExtMatch[1];
       const action = devExtMatch[2] || '';
@@ -3868,6 +3952,7 @@ function createExtensionShopServer(options = {}) {
       if (!ctx) return;
       if (action === 'page') return handleDeveloperPageEditPost(req, res, ctx, id, method);
       if (action === 'publish') return handleDeveloperPublishPost(req, res, ctx, id, method);
+      if (action === 'unpublish') return handleDeveloperUnpublishPost(req, res, ctx, id, method);
       return handleDeveloperVersionPost(req, res, ctx, id, method);
     }
 

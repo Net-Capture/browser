@@ -197,10 +197,12 @@ test('deactivation moves extensions to draft, hides them, and the reactivate lin
     assert.equal(ext.ownerId, account.id);
 
     const queue = ctx.store.data.email.queue;
-    assert.equal(queue.length, 1);
-    assert.equal(queue[0].type, 'deactivated');
-    assert.ok(queue[0].subject.includes('was deactivated'));
-    assert.ok(queue[0].html.includes('moved to draft'));
+    assert.equal(queue.length, 2);
+    assert.equal(queue[0].type, 'submission_approved');
+    const deactivatedEmail = queue.find((item) => item.type === 'deactivated');
+    assert.ok(deactivatedEmail);
+    assert.ok(deactivatedEmail.subject.includes('was deactivated'));
+    assert.ok(deactivatedEmail.html.includes('moved to draft'));
 
     // Hidden from the public shop and the old session no longer works.
     assert.equal((await anon.req({ path: '/extensions/tab-notes' })).status, 404);
@@ -233,7 +235,7 @@ test('deactivation moves extensions to draft, hides them, and the reactivate lin
     clock -= 2000;
 
     // Valid link: confirm page, then POST reactivates and logs the developer in.
-    const { token, encoded } = reactivateTokenFrom(queue[0].html);
+    const { token, encoded } = reactivateTokenFrom(deactivatedEmail.html);
     const confirm = await anon.req({ path: `/developer/reactivate?token=${encoded}` });
     assert.equal(confirm.status, 200);
     assert.ok(confirm.text.includes('Reactivate your developer account'));
@@ -379,11 +381,12 @@ test('deletion after the delete window removes the account, clears the owner, ke
     adminCsrf = await reloginAdmin(admin, setup, clock);
 
     const queue = ctx.store.data.email.queue;
-    assert.equal(queue.length, 1);
-    assert.equal(queue[0].type, 'deleted');
-    assert.equal(queue[0].to, 'delete@example.com');
-    assert.ok(queue[0].subject.includes('was deleted'));
-    assert.ok(queue[0].html.includes('5 months'));
+    assert.equal(queue.length, 2);
+    assert.equal(queue[0].type, 'submission_approved');
+    assert.equal(queue[1].type, 'deleted');
+    assert.equal(queue[1].to, 'delete@example.com');
+    assert.ok(queue[1].subject.includes('was deleted'));
+    assert.ok(queue[1].html.includes('5 months'));
     assert.equal(ctx.store.data.developers.some((dev) => dev.id === firstId), false);
     assert.equal(ctx.store.data.extensions[0].ownerId, null);
     assert.equal(ctx.store.data.extensions[0].status, 'unpublished');
@@ -426,10 +429,10 @@ test('deletion after the delete window removes the account, clears the owner, ke
     assert.equal(second.ext.status, 'unpublished');
     assert.equal(second.ext.draftReason, 'deactivation');
     assert.equal(ctx.store.data.deletedDevelopers.some((dev) => dev.id === secondId), true);
-    assert.deepEqual(ctx.store.data.email.queue.map((item) => item.type), ['deleted', 'deactivated', 'deleted']);
-    assert.equal(ctx.store.data.email.queue[1].to, 'delete2@example.com');
-    assert.equal(ctx.store.data.email.queue[2].to, 'delete2@example.com');
-    assert.ok(ctx.store.data.email.queue[2].html.includes('/developer/unsubscribe?token='));
+    assert.deepEqual(ctx.store.data.email.queue.map((item) => item.type), ['submission_approved', 'deleted', 'submission_approved', 'deactivated', 'deleted']);
+    assert.equal(ctx.store.data.email.queue[3].to, 'delete2@example.com');
+    assert.equal(ctx.store.data.email.queue[4].to, 'delete2@example.com');
+    assert.ok(ctx.store.data.email.queue[4].html.includes('/developer/unsubscribe?token='));
   } finally {
     await ctx.close();
   }

@@ -61,6 +61,7 @@ function validateExtensionFields(input, options = {}) {
     errors.email = 'Enter a contact email address.';
   }
   values.email = email;
+  values.emailPublic = input.emailPublic === true || input.emailPublic === 'yes' || input.emailPublic === 'on' || input.emailPublic === '1';
 
   const bio = cleanText(input.bio).replace(/\s+/g, ' ');
   if (bio.length < 5) errors.bio = 'Write a short bio of at least 5 characters.';
