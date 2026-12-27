@@ -1,0 +1,663 @@
+'use strict';
+
+// Server-rendered admin pages. No scripts are loaded on these pages, no form
+// works without the session CSRF token, and every response is marked noindex.
+
+const { escapeHtml, formatBytes, formatDate, formatNumber, layout, CHECK_ICON } = require('./html');
+const { CATEGORIES } = require('./config');
+const { publishFormFields, uploadFields, fieldError } = require('./pages');
+
+function adminHeader({ admin, active, pendingCount, csrf }) {
+  if (!admin) {
+    return [
+      '<header id="site-header">',
+      '  <div class="header-container">',
+      '    <a class="brand-link" href="/admin" aria-label="Napture Extension Shop admin">',
+      '      <div class="brand">',
+      '        <img src="/assets/logo.png" alt="Napture Logo" class="brand-logo" width="32" height="32">',
+      '        <span class="brand-title">Napture</span>',
+      '        <span class="nb-badge nb-badge--accent">Shop admin</span>',
+      '      </div>',
+      '    </a>',
+      '    <nav class="nav-links" aria-label="Main">',
+      '      <a class="nav-link" href="/">View shop</a>',
+      '    </nav>',
+      '  </div>',
+      '</header>'
+    ].join('\n');
+  }
+  const link = (href, label, key) =>
+    `<a class="nav-link${active === key ? ' is-active' : ''}" href="${href}">${label}</a>`;
+  const count = pendingCount > 0 ? ` <span class="nav-count">${pendingCount}</span>` : '';
+  return [
+    '<header id="site-header">',
+    '  <div class="header-container">',
+    '    <a class="brand-link" href="/admin" aria-label="Napture Extension Shop admin">',
+    '      <div class="brand">',
+    '        <img src="/assets/logo.png" alt="Napture Logo" class="brand-logo" width="32" height="32">',
+    '        <span class="brand-title">Napture</span>',
+    '        <span class="nb-badge nb-badge--accent">Shop admin</span>',
+    '      </div>',
+    '    </a>',
+    '    <nav class="nav-links admin-nav" aria-label="Admin">',
+    `      ${link('/admin', 'Dashboard', 'dashboard')}`,
+    `      <a class="nav-link${active === 'submissions' ? ' is-active' : ''}" href="/admin/submissions">Submissions${count}</a>`,
+    `      ${link('/admin/published', 'Published', 'published')}`,
+    `      ${link('/admin/published/new', 'New extension', 'new')}`,
+    '      <a class="nav-link" href="/" target="_blank" rel="noopener">View shop</a>',
+    `      <form class="logout-form" method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Log out</button></form>`,
+    '    </nav>',
+    '  </div>',
+    '</header>'
+  ].join('\n');
+}
+
+function adminLayout({ title, admin, active, pendingCount, csrf, content, config }) {
+  return layout({
+    title: `${title} — Napture Extension Shop Admin`,
+    description: 'Napture Extension Shop admin.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({ admin, active, pendingCount, csrf }),
+    content
+  });
+}
+
+function noticeHtml(notice, errorMessage) {
+  return [
+    errorMessage ? `<div class="form-status is-error" role="alert">${escapeHtml(errorMessage)}</div>` : '',
+    notice ? `<div class="form-status is-success" role="status">${escapeHtml(notice)}</div>` : ''
+  ].filter(Boolean).join('\n');
+}
+
+function adminMessagePage({ config, title, heading, message, linkHref = '/admin', linkLabel = 'Continue' }) {
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    `    <span class="nb-badge nb-badge--accent shop-eyebrow">${escapeHtml(title)}</span>`,
+    `    <h1 class="page-title">${escapeHtml(heading)}</h1>`,
+    `    <p class="shop-lede install-lede">${escapeHtml(message)}</p>`,
+    `    <div class="install-actions"><a class="nb-btn nb-btn--primary nb-btn--lg" href="${escapeHtml(linkHref)}">${escapeHtml(linkLabel)}</a></div>`,
+    '  </div>',
+    '</div>'
+  ].join('\n');
+  return layout({
+    title: `${title} — Napture Extension Shop Admin`,
+    description: 'Napture Extension Shop admin.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderSetupStep1({ config, csrf, values = {}, errors = {}, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">First run</span>',
+    '    <h1 class="page-title">Set up the admin account</h1>',
+    '    <p class="shop-lede">There is no admin account yet. Create one with the setup token from the server environment.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage || (!config.setupToken ? 'SETUP_TOKEN is not set on the server. Add it to the environment and restart before setting up the admin account.' : '')),
+    '<form class="nb-card shop-form" method="post" action="/admin/setup" autocomplete="off">',
+    `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <input type="hidden" name="stage" value="account">',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="setupToken">Setup token</label>',
+    `    <input class="nb-input${errors.setupToken ? ' is-invalid' : ''}" id="setupToken" name="setupToken" type="password" required autocomplete="off" value="">`,
+    '    <p class="nb-hint">The value of SETUP_TOKEN in the server environment.</p>',
+    fieldError(errors, 'setupToken'),
+    '  </div>',
+    '  <div class="form-grid">',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="username">Username</label>',
+    `      <input class="nb-input${errors.username ? ' is-invalid' : ''}" id="username" name="username" type="text" maxlength="32" required value="${escapeHtml(values.username || '')}" autocomplete="username">`,
+    fieldError(errors, 'username'),
+    '    </div>',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="email">Email</label>',
+    `      <input class="nb-input${errors.email ? ' is-invalid' : ''}" id="email" name="email" type="email" maxlength="160" required value="${escapeHtml(values.email || '')}" autocomplete="email">`,
+    fieldError(errors, 'email'),
+    '    </div>',
+    '  </div>',
+    '  <div class="form-grid">',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="password">Password</label>',
+    `      <input class="nb-input${errors.password ? ' is-invalid' : ''}" id="password" name="password" type="password" minlength="12" required autocomplete="new-password">`,
+    '      <p class="nb-hint">At least 12 characters.</p>',
+    fieldError(errors, 'password'),
+    '    </div>',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="confirmPassword">Repeat password</label>',
+    `      <input class="nb-input${errors.confirmPassword ? ' is-invalid' : ''}" id="confirmPassword" name="confirmPassword" type="password" minlength="12" required autocomplete="new-password">`,
+    fieldError(errors, 'confirmPassword'),
+    '    </div>',
+    '  </div>',
+    '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Create admin account</button></div>',
+    '</form>',
+    '</div>'
+  ].filter(Boolean).join('\n');
+
+  return layout({
+    title: 'Admin setup — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin setup.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderSetupStep2({ config, csrf, secret, otpauthUrl, qr, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Step 2 of 2</span>',
+    '    <h1 class="page-title">Add the authenticator</h1>',
+    '    <p class="shop-lede">Scan this QR code with your password manager or authenticator app, then enter one 6 digit code to confirm.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage),
+    '<div class="nb-card shop-form setup-totp">',
+    '  <div class="qr-box">' + qr + '</div>',
+    '  <div class="totp-secret">',
+    '    <span class="nb-label">Manual setup key</span>',
+    `    <code class="secret-code">${escapeHtml(secret)}</code>`,
+    '    <p class="nb-hint">If the QR code does not scan, add this key in the app. Account: Napture Extension Shop.</p>',
+    '  </div>',
+    '<form method="post" action="/admin/setup" class="totp-form" autocomplete="off">',
+    `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <input type="hidden" name="stage" value="confirm">',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="totpCode">6 digit code</label>',
+    '    <input class="nb-input code-input" id="totpCode" name="totpCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code">',
+    '  </div>',
+    '  <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Confirm and finish setup</button>',
+    '</form>',
+    '</div>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Confirm authenticator — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin setup.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderBackupCodes({ config, codes }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--success shop-eyebrow">Setup complete</span>',
+    '    <h1 class="page-title">Save your backup codes</h1>',
+    '    <p class="shop-lede">These 8 codes are shown once. Each code can be used one time instead of the 6 digit code if you lose your authenticator. Keep them somewhere safe.</p>',
+    '  </div>',
+    '  <div class="nb-card shop-form">',
+    '    <div class="backup-codes">',
+    ...codes.map((code) => `      <code class="backup-code">${escapeHtml(code)}</code>`),
+    '    </div>',
+    '    <div class="form-status is-info" role="note">Save these codes now. They will not be shown again.</div>',
+    '    <div class="form-actions"><a class="nb-btn nb-btn--primary nb-btn--lg" href="/admin/login">Go to login</a></div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Backup codes — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin setup.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderLogin({ config, csrf, values = {}, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Admin</span>',
+    '    <h1 class="page-title">Log in</h1>',
+    '    <p class="shop-lede">Enter your username, email, password and 6 digit code. A backup code works in place of the 6 digit code.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage),
+    '<form class="nb-card shop-form" method="post" action="/admin/login" autocomplete="off">',
+    `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <div class="form-grid">',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="username">Username</label>',
+    `      <input class="nb-input" id="username" name="username" type="text" maxlength="32" required value="${escapeHtml(values.username || '')}" autocomplete="username">`,
+    '    </div>',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="email">Email</label>',
+    `      <input class="nb-input" id="email" name="email" type="email" maxlength="160" required value="${escapeHtml(values.email || '')}" autocomplete="email">`,
+    '    </div>',
+    '  </div>',
+    '  <div class="form-grid">',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="password">Password</label>',
+    '      <input class="nb-input" id="password" name="password" type="password" required autocomplete="current-password">',
+    '    </div>',
+    '    <div class="nb-field">',
+    '      <label class="nb-label" for="code">6 digit code or backup code</label>',
+    '      <input class="nb-input" id="code" name="code" type="text" maxlength="16" required autocomplete="one-time-code" placeholder="123456 or ABCD-EFGH">',
+    '    </div>',
+    '  </div>',
+    '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Log in</button></div>',
+    '</form>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Log in — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin login.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function statusBadge(status) {
+  const map = {
+    pending: 'nb-badge--warning',
+    approved: 'nb-badge--success',
+    rejected: 'nb-badge--danger',
+    published: 'nb-badge--success',
+    unpublished: 'nb-badge--warning'
+  };
+  return `<span class="nb-badge ${map[status] || ''}">${escapeHtml(status)}</span>`;
+}
+
+function renderDashboard({ config, csrf, admin, stats }) {
+  const maxCount = Math.max(1, ...stats.daily.map((d) => d.count));
+  const chartWidth = 620;
+  const chartHeight = 200;
+  const left = 24;
+  const baseY = 150;
+  const barStep = 42;
+  const barWidth = 26;
+  const bars = stats.daily.map((d, i) => {
+    const barHeight = d.count > 0 ? Math.max(4, Math.round((d.count / maxCount) * 110)) : 0;
+    const x = left + i * barStep;
+    const y = baseY - barHeight;
+    return [
+      `<g class="chart-group">`,
+      `<rect class="chart-bar" x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" rx="3"><title>${escapeHtml(d.date)}: ${d.count} downloads</title></rect>`,
+      d.count > 0 ? `<text class="chart-value" x="${x + barWidth / 2}" y="${y - 5}" text-anchor="middle">${d.count}</text>` : '',
+      `<text class="chart-label" x="${x + barWidth / 2}" y="168" text-anchor="middle">${escapeHtml(d.date.slice(5))}</text>`,
+      `</g>`
+    ].filter(Boolean).join('');
+  }).join('');
+
+  const topRows = stats.top.length
+    ? stats.top.map((ext, i) => [
+      '<tr>',
+      `<td class="cell-rank">${i + 1}</td>`,
+      `<td><a href="/extensions/${escapeHtml(ext.slug)}" target="_blank" rel="noopener">${escapeHtml(ext.name)}</a></td>`,
+      `<td class="cell-num">${formatNumber(ext.today)}</td>`,
+      `<td class="cell-num">${formatNumber(ext.total)}</td>`,
+      '</tr>'
+    ].join('')).join('\n')
+    : '<tr><td colspan="4" class="table-empty">No published extensions yet.</td></tr>';
+
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Admin</span>',
+    '    <h1 class="page-title">Shop dashboard</h1>',
+    '    <p class="shop-lede">Stats for the Napture Extension Shop.</p>',
+    '  </div>',
+    '  <div class="stat-grid">',
+    '    <div class="nb-card stat-card"><span class="stat-label">Published extensions</span><span class="stat-value">' + formatNumber(stats.publishedCount) + '</span></div>',
+    '    <div class="nb-card stat-card"><span class="stat-label">Total downloads</span><span class="stat-value">' + formatNumber(stats.totalDownloads) + '</span></div>',
+    '    <div class="nb-card stat-card"><span class="stat-label">Downloads today</span><span class="stat-value">' + formatNumber(stats.downloadsToday) + '</span></div>',
+    '    <div class="nb-card stat-card"><span class="stat-label">Downloads, last 7 days</span><span class="stat-value">' + formatNumber(stats.downloadsLast7Days) + '</span></div>',
+    '    <div class="nb-card stat-card stat-card--link"><a href="/admin/submissions"><span class="stat-label">Pending submissions</span><span class="stat-value">' + formatNumber(stats.pendingSubmissions) + '</span></a></div>',
+    '  </div>',
+    '  <section class="nb-card admin-card" aria-labelledby="chart-title">',
+    '    <div class="admin-card-head"><h2 class="section-title" id="chart-title">Downloads per day</h2><span class="nb-hint">Last 14 days (UTC)</span></div>',
+    `    <svg class="chart-svg" viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="Daily downloads for the last 14 days">`,
+    `      <line class="chart-axis" x1="${left}" y1="${baseY}" x2="${left + 14 * barStep}" y2="${baseY}"/>`,
+    `      ${bars}`,
+    '    </svg>',
+    '  </section>',
+    '  <section class="nb-card admin-card" aria-labelledby="top-title">',
+    '    <div class="admin-card-head"><h2 class="section-title" id="top-title">Top extensions</h2><a class="section-link" href="/admin/published">Manage extensions →</a></div>',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>#</th><th>Extension</th><th class="cell-num">Today</th><th class="cell-num">Total</th></tr></thead>',
+    `        <tbody>${topRows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </section>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({
+    title: 'Dashboard',
+    admin,
+    active: 'dashboard',
+    pendingCount: stats.pendingSubmissions,
+    csrf,
+    config,
+    content
+  });
+}
+
+function renderSubmissions({ config, csrf, submissions }) {
+  const ordered = submissions.slice().sort((a, b) => {
+    const rank = { pending: 0, rejected: 1, approved: 2 };
+    return (rank[a.status] ?? 3) - (rank[b.status] ?? 3) || String(b.submittedAt).localeCompare(String(a.submittedAt));
+  });
+  const rows = ordered.length
+    ? ordered.map((sub) => {
+      const record = sub.data || {};
+      return [
+        '<tr>',
+        `<td><a href="/admin/submissions/${escapeHtml(sub.id)}">${escapeHtml(record.name || '')}</a></td>`,
+        `<td>${escapeHtml(record.author || '')}</td>`,
+        `<td>${escapeHtml(record.email || '')}</td>`,
+        `<td>${formatDate(sub.submittedAt)}</td>`,
+        `<td>${escapeHtml(record.version || '')}</td>`,
+        `<td class="cell-num">${formatBytes(record.size || 0)}</td>`,
+        `<td>${statusBadge(sub.status)}</td>`,
+        `<td><a class="nb-btn nb-btn--secondary nb-btn--sm" href="/admin/submissions/${escapeHtml(sub.id)}">Open</a></td>`,
+        '</tr>'
+      ].join('');
+    }).join('\n')
+    : '<tr><td colspan="8" class="table-empty">No submissions yet.</td></tr>';
+
+  const pendingCount = submissions.filter((sub) => sub.status === 'pending').length;
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Inbox</span>',
+    '    <h1 class="page-title">Submissions</h1>',
+    `    <p class="shop-lede">${pendingCount} pending, ${submissions.length} total. Rejected submissions stay listed.</p>`,
+    '  </div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>Name</th><th>Author</th><th>Email</th><th>Date</th><th>Version</th><th class="cell-num">Size</th><th>Status</th><th></th></tr></thead>',
+    `        <tbody>${rows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({ title: 'Submissions', admin: true, active: 'submissions', pendingCount, csrf, config, content });
+}
+
+function categoryOptions(selected) {
+  return CATEGORIES.map((item) => `<option value="${escapeHtml(item)}"${item === selected ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('');
+}
+
+function submissionDetailContent({ config, csrf, submission }) {
+  const record = submission.data || {};
+  const shots = Array.isArray(record.screenshots) ? record.screenshots : [];
+  const editable = submission.status !== 'approved';
+  const shotHtml = shots.length
+    ? `<div class="shot-grid">${shots.map((shot) => `<a class="shot-item" href="/media/${escapeHtml(shot.file)}" target="_blank" rel="noopener"><img src="/media/${escapeHtml(shot.file)}" alt="Screenshot" loading="lazy"></a>`).join('')}</div>`
+    : '<p class="nb-hint">No screenshots.</p>';
+
+  const content = [
+    '<div class="admin-wrap">',
+    '  <a class="back-link" href="/admin/submissions">← All submissions</a>',
+    '  <div class="page-head admin-head">',
+    `    <div class="badge-row">${statusBadge(submission.status)}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
+    `    <h1 class="page-title">${escapeHtml(record.name || '')}</h1>`,
+    `    <p class="shop-lede">By ${escapeHtml(record.author || '')} · ${escapeHtml(record.email || 'no email')} · submitted ${formatDate(submission.submittedAt)}</p>`,
+    '  </div>',
+    noticeHtml('', ''),
+    '  <div class="nb-card admin-card">',
+    '    <div class="admin-card-head"><h2 class="section-title">Submitted details</h2><a class="nb-btn nb-btn--secondary nb-btn--sm" href="/admin/submissions/' + escapeHtml(submission.id) + '/zip">Download submitted .zip</a></div>',
+    '    <dl class="detail-list">',
+    `      <div><dt>Version</dt><dd>${escapeHtml(record.version || '')}</dd></div>`,
+    `      <div><dt>Size</dt><dd>${formatBytes(record.size || 0)}</dd></div>`,
+    `      <div><dt>Slug used on publish</dt><dd>${escapeHtml(record.slug || '')}</dd></div>`,
+    `      <div><dt>Category</dt><dd>${escapeHtml(record.category || '')}</dd></div>`,
+    '    </dl>',
+    `    <p class="detail-bio">${escapeHtml(record.bio || '')}</p>`,
+    `    <div class="ext-description">${escapeHtml(record.description || '')}</div>`,
+    '  </div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="admin-card-head"><h2 class="section-title">Screenshots</h2></div>',
+    `    ${shotHtml}`,
+    '  </div>',
+    submission.note ? `  <div class="nb-card admin-card"><div class="admin-card-head"><h2 class="section-title">Rejection note</h2></div><p>${escapeHtml(submission.note)}</p></div>` : '',
+    editable
+      ? [
+        '  <div class="nb-card admin-card">',
+        '    <div class="admin-card-head"><h2 class="section-title">Edit before review</h2></div>',
+        `    <form class="shop-form admin-form" method="post" action="/admin/submissions/${escapeHtml(submission.id)}/edit" enctype="multipart/form-data">`,
+        `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '      <div class="form-grid">',
+        '        <div class="nb-field"><label class="nb-label" for="name">Title</label>',
+        `          <input class="nb-input" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(record.name || '')}"></div>`,
+        '        <div class="nb-field"><label class="nb-label" for="author">Author</label>',
+        `          <input class="nb-input" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(record.author || '')}"></div>`,
+        '      </div>',
+        '      <div class="form-grid">',
+        '        <div class="nb-field"><label class="nb-label" for="category">Category</label>',
+        `          <select class="nb-select" id="category" name="category" required>${categoryOptions(record.category)}</select></div>`,
+        '        <div class="nb-field"><label class="nb-label" for="version">Version</label>',
+        `          <input class="nb-input" id="version" name="version" type="text" maxlength="40" required value="${escapeHtml(record.version || '')}"></div>`,
+        '      </div>',
+        '      <div class="nb-field"><label class="nb-label" for="bio">Short bio</label>',
+        `        <input class="nb-input" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(record.bio || '')}"></div>`,
+        '      <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
+        `        <textarea class="nb-textarea" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(record.description || '')}</textarea></div>`,
+        shots.length
+          ? [
+            '      <fieldset class="photo-fieldset"><legend class="nb-label">Remove screenshots</legend>',
+            `        <div class="photo-grid">${shots.map((shot) => `<label class="photo-item"><img src="/media/${escapeHtml(shot.file)}" alt="Screenshot"><span class="check-row"><input type="checkbox" name="remove_screenshot" value="${escapeHtml(shot.file)}"> Remove</span></label>`).join('')}</div>`,
+            '      </fieldset>'
+          ].join('\n')
+          : '',
+        '      <div class="nb-field"><label class="nb-label" for="newScreenshots">Add screenshots</label>',
+        `        <input class="nb-input file-input" id="newScreenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple>`,
+        `        <p class="nb-hint">Up to ${config.maxScreenshots} screenshots in total. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p></div>`,
+        '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary">Save changes</button></div>',
+        '    </form>',
+        '  </div>',
+        '  <div class="nb-card admin-card review-actions">',
+        '    <div class="admin-card-head"><h2 class="section-title">Review decision</h2></div>',
+        '    <div class="review-grid">',
+        `      <form method="post" action="/admin/submissions/${escapeHtml(submission.id)}/approve" class="review-form">`,
+        `        <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '        <p class="nb-hint">Publishing makes the extension visible in the shop with its current saved details.</p>',
+        '        <button type="submit" class="nb-btn nb-btn--success nb-btn--lg">Approve and publish</button>',
+        '      </form>',
+        `      <form method="post" action="/admin/submissions/${escapeHtml(submission.id)}/reject" class="review-form">`,
+        `        <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '        <div class="nb-field"><label class="nb-label" for="note">Rejection note (optional)</label>',
+        `          <textarea class="nb-textarea" id="note" name="note" rows="2" maxlength="1000">${escapeHtml(submission.note || '')}</textarea></div>`,
+        '        <button type="submit" class="nb-btn nb-btn--danger nb-btn--lg">Reject</button>',
+        '      </form>',
+        '    </div>',
+        '  </div>'
+      ].join('\n')
+      : `  <div class="nb-card admin-card"><p class="nb-hint">This submission was approved and is published. <a class="section-link" href="/admin/published">Manage published extensions →</a></p></div>`,
+    '</div>'
+  ].filter(Boolean).join('\n');
+
+  return { content, pendingCount: null };
+}
+
+function renderSubmissionDetail({ config, csrf, admin, submission, pendingCount, errorMessage, notice }) {
+  const { content } = submissionDetailContent({ config, csrf, submission });
+  const finalContent = errorMessage || notice
+    ? content.replace('<div class="badge-row">', `${noticeHtml(notice, errorMessage)}\n    <div class="badge-row">`)
+    : content;
+  return adminLayout({ title: `Submission: ${submission.data && submission.data.name}`, admin, active: 'submissions', pendingCount, csrf, config, content: finalContent });
+}
+
+function renderPublishedList({ config, csrf, admin, extensions, pendingCount, notice, errorMessage }) {
+  const ordered = extensions.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const rows = ordered.length
+    ? ordered.map((ext) => {
+      const toggleLabel = ext.status === 'published' ? 'Unpublish' : 'Publish';
+      return [
+        '<tr>',
+        `<td><a href="/admin/published/${escapeHtml(ext.id)}/edit">${escapeHtml(ext.name)}</a></td>`,
+        `<td>${escapeHtml(ext.author)}</td>`,
+        `<td>${escapeHtml(ext.category)}</td>`,
+        `<td>${escapeHtml(ext.version)}</td>`,
+        `<td>${statusBadge(ext.status)}</td>`,
+        `<td class="cell-num">${formatNumber(ext.downloads.total)}</td>`,
+        `<td>${formatDate(ext.updatedAt)}</td>`,
+        `<td class="cell-actions">`,
+        `<a class="nb-btn nb-btn--secondary nb-btn--sm" href="/admin/published/${escapeHtml(ext.id)}/edit">Edit</a>`,
+        `<form method="post" action="/admin/published/${escapeHtml(ext.id)}/toggle"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">${toggleLabel}</button></form>`,
+        `<form method="post" action="/admin/published/${escapeHtml(ext.id)}/delete"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--danger nb-btn--sm">Delete</button></form>`,
+        `</td>`,
+        '</tr>'
+      ].join('');
+    }).join('\n')
+    : '<tr><td colspan="8" class="table-empty">No extensions yet.</td></tr>';
+
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Shop</span>',
+    '    <h1 class="page-title">Published extensions</h1>',
+    '    <p class="shop-lede">Edit, unpublish or delete anything in the shop.</p>',
+    '  </div>',
+    noticeHtml(notice, errorMessage),
+    '  <div class="admin-actions-bar"><a class="nb-btn nb-btn--primary" href="/admin/published/new">Publish an extension manually</a></div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="table-wrap">',
+    '      <table class="admin-table">',
+    '        <thead><tr><th>Name</th><th>Author</th><th>Category</th><th>Version</th><th>Status</th><th class="cell-num">Downloads</th><th>Updated</th><th></th></tr></thead>',
+    `        <tbody>${rows}</tbody>`,
+    '      </table>',
+    '    </div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({ title: 'Published extensions', admin, active: 'published', pendingCount, csrf, config, content });
+}
+
+function renderPublishedNew({ config, csrf, admin, pendingCount, values = {}, errors = {}, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-wrap">',
+    '  <a class="back-link" href="/admin/published">← Published extensions</a>',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Manual publish</span>',
+    '    <h1 class="page-title">Publish an extension</h1>',
+    '    <p class="shop-lede">Publishes immediately. Use this for emailed extensions, open source ones with permission, or Napture\'s own.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage),
+    '  <form class="nb-card shop-form admin-form" action="/admin/published/new" method="post" enctype="multipart/form-data" novalidate>',
+    `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    publishFormFields({ values, errors, requireEmail: false, adminMode: true }),
+    uploadFields({ errors, config, adminMode: true }),
+    '    <label class="nb-checkbox check-row" for="rights">',
+    '      <input type="checkbox" id="rights" name="rights" value="yes" required>',
+    '      <span>I have the right to distribute this extension and its screenshots.</span>',
+    '    </label>',
+    fieldError(errors, 'rights'),
+    '    <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Publish now</button><a class="nb-btn nb-btn--secondary nb-btn--lg" href="/admin/published">Cancel</a></div>',
+    '  </form>',
+    '</div>'
+  ].filter(Boolean).join('\n');
+
+  return adminLayout({ title: 'Publish an extension', admin, active: 'new', pendingCount, csrf, config, content });
+}
+
+function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = {}, errorMessage = '', notice = '' }) {
+  const shots = Array.isArray(ext.screenshots) ? ext.screenshots : [];
+  const content = [
+    '<div class="admin-wrap">',
+    '  <a class="back-link" href="/admin/published">← Published extensions</a>',
+    '  <div class="page-head admin-head">',
+    `    <div class="badge-row">${statusBadge(ext.status)}<span class="nb-badge">${escapeHtml(ext.category)}</span></div>`,
+    `    <h1 class="page-title">${escapeHtml(ext.name)}</h1>`,
+    `    <p class="shop-lede">Last updated ${formatDate(ext.updatedAt)} · ${formatNumber(ext.downloads.total)} installs</p>`,
+    '  </div>',
+    noticeHtml(notice, errorMessage),
+    '  <form class="nb-card shop-form admin-form" action="/admin/published/' + escapeHtml(ext.id) + '/edit" method="post" enctype="multipart/form-data" novalidate>',
+    `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '    <div class="form-grid">',
+    '      <div class="nb-field"><label class="nb-label" for="name">Title</label>',
+    `        <input class="nb-input${errors.name ? ' is-invalid' : ''}" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(ext.name || '')}">${fieldError(errors, 'name')}</div>`,
+    '      <div class="nb-field"><label class="nb-label" for="author">Author</label>',
+    `        <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(ext.author || '')}">${fieldError(errors, 'author')}</div>`,
+    '    </div>',
+    '    <div class="form-grid">',
+    '      <div class="nb-field"><label class="nb-label" for="category">Category</label>',
+    `        <select class="nb-select${errors.category ? ' is-invalid' : ''}" id="category" name="category" required>${categoryOptions(ext.category)}</select>${fieldError(errors, 'category')}</div>`,
+    '      <div class="nb-field"><label class="nb-label" for="version">Version</label>',
+    `        <input class="nb-input${errors.version ? ' is-invalid' : ''}" id="version" name="version" type="text" maxlength="40" required value="${escapeHtml(ext.version || '')}">${fieldError(errors, 'version')}</div>`,
+    '    </div>',
+    '    <div class="nb-field"><label class="nb-label" for="bio">Short bio</label>',
+    `      <input class="nb-input${errors.bio ? ' is-invalid' : ''}" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(ext.bio || '')}">${fieldError(errors, 'bio')}</div>`,
+    '    <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
+    `      <textarea class="nb-textarea${errors.description ? ' is-invalid' : ''}" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(ext.description || '')}</textarea>${fieldError(errors, 'description')}</div>`,
+    shots.length
+      ? [
+        '<fieldset class="photo-fieldset"><legend class="nb-label">Screenshots</legend>',
+        `  <div class="photo-grid">${shots.map((shot) => `<label class="photo-item"><img src="/media/${escapeHtml(shot.file)}" alt="Screenshot"><span class="check-row"><input type="checkbox" name="remove_screenshot" value="${escapeHtml(shot.file)}"> Remove</span></label>`).join('')}</div>`,
+        '</fieldset>'
+      ].join('\n')
+      : '',
+    '    <div class="nb-field"><label class="nb-label" for="newScreenshots">Add screenshots</label>',
+    `      <input class="nb-input${errors.screenshots ? ' is-invalid' : ''} file-input" id="newScreenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple>`,
+    `      <p class="nb-hint">Up to ${config.maxScreenshots} screenshots in total. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p>${fieldError(errors, 'screenshots')}</div>`,
+    '    <div class="nb-field"><label class="nb-label" for="zip">Replace .zip <span class="field-optional">(optional)</span></label>',
+    `      <input class="nb-input${errors.zip ? ' is-invalid' : ''} file-input" id="zip" name="zip" type="file" accept=".zip,application/zip">`,
+    `      <p class="nb-hint">Current file: ${escapeHtml(ext.zipFile)} (${formatBytes(ext.size)}). Leave empty to keep it. <a href="/admin/published/${escapeHtml(ext.id)}/zip">Download current .zip</a></p>${fieldError(errors, 'zip')}</div>`,
+    '    <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Save changes</button></div>',
+    '  </form>',
+    '  <div class="nb-card admin-card danger-zone">',
+    '    <div class="admin-card-head"><h2 class="section-title">Visibility and deletion</h2></div>',
+    '    <div class="review-grid">',
+    `      <form method="post" action="/admin/published/${escapeHtml(ext.id)}/toggle" class="review-form"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    `        <p class="nb-hint">${ext.status === 'published' ? 'Hide this extension from the public shop. You can publish it again later.' : 'Show this extension in the public shop again.'}</p>`,
+    `        <button type="submit" class="nb-btn nb-btn--secondary nb-btn--lg">${ext.status === 'published' ? 'Unpublish' : 'Publish'}</button></form>`,
+    `      <form method="post" action="/admin/published/${escapeHtml(ext.id)}/delete" class="review-form"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '        <p class="nb-hint">Delete the extension and its zip and screenshots. This cannot be undone.</p>',
+    '        <button type="submit" class="nb-btn nb-btn--danger nb-btn--lg">Delete extension</button></form>',
+    '    </div>',
+    '  </div>',
+    '</div>'
+  ].filter(Boolean).join('\n');
+
+  return adminLayout({ title: `Edit: ${ext.name}`, admin, active: 'published', pendingCount, csrf, config, content });
+}
+
+module.exports = {
+  adminHeader,
+  adminLayout,
+  adminMessagePage,
+  renderSetupStep1,
+  renderSetupStep2,
+  renderBackupCodes,
+  renderLogin,
+  renderDashboard,
+  renderSubmissions,
+  renderSubmissionDetail,
+  renderPublishedList,
+  renderPublishedNew,
+  renderPublishedEdit,
+  statusBadge
+};
