@@ -256,7 +256,9 @@ function formValues(fields) {
     bio: fieldValue(fields, 'bio'),
     description: fieldValue(fields, 'description'),
     category: fieldValue(fields, 'category'),
-    version: fieldValue(fields, 'version')
+    version: fieldValue(fields, 'version'),
+    githubUrl: fieldValue(fields, 'githubUrl'),
+    license: fieldValue(fields, 'license')
   };
 }
 
@@ -321,6 +323,8 @@ function extensionRecord(record, slug, nowIso) {
     description: record.description,
     category: record.category,
     version: record.version,
+    githubUrl: record.githubUrl || '',
+    license: record.license || 'NONE',
     size: record.size,
     zipFile: record.zipFile,
     zipSha256: record.zipSha256 || '',
@@ -1316,7 +1320,9 @@ function createExtensionShopServer(options = {}) {
       bio: fieldValue(fields, 'bio'),
       description: fieldValue(fields, 'description'),
       category: fieldValue(fields, 'category'),
-      version: fieldValue(fields, 'version')
+      version: fieldValue(fields, 'version'),
+      githubUrl: fieldValue(fields, 'githubUrl'),
+      license: fieldValue(fields, 'license')
     }, { requireEmail: false });
     const errors = { ...validation.errors };
 
@@ -1531,7 +1537,9 @@ function createExtensionShopServer(options = {}) {
       bio: fieldValue(fields, 'bio'),
       description: fieldValue(fields, 'description'),
       category: fieldValue(fields, 'category'),
-      version: fieldValue(fields, 'version')
+      version: fieldValue(fields, 'version'),
+      githubUrl: fieldValue(fields, 'githubUrl'),
+      license: fieldValue(fields, 'license')
     }, { requireEmail: false });
     const errors = { ...validation.errors };
 

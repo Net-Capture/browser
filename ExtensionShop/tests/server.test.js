@@ -578,7 +578,9 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
   const ctx = await startServer({ now: () => clock.t });
   const { client, setup, csrf } = await bootAdmin(ctx, { now: () => clock.t });
   try {
-    const payload = validPublish();
+    const payload = validPublish({
+      fields: { githubUrl: 'https://github.com/asumi/tab-notes/', license: 'MIT' }
+    });
     const submit = await postMultipart(client, '/publish', payload);
     assert.equal(submit.status, 200);
     assert.ok(submit.text.includes('Extension submitted'));
@@ -587,6 +589,8 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.equal(sub.status, 'pending');
     assert.equal(sub.data.name, 'Tab Notes');
     assert.equal(sub.data.email, 'asumi@example.com');
+    assert.equal(sub.data.githubUrl, 'https://github.com/asumi/tab-notes');
+    assert.equal(sub.data.license, 'MIT');
     assert.equal(sub.data.size, payload.zip.length);
     assert.equal(sub.data.screenshots.length, 2);
     assert.ok(fs.existsSync(path.join(ctx.dataDir, 'uploads', sub.data.zipFile)));
@@ -613,6 +617,8 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.equal(ext.status, 'published');
     assert.equal(ext.category, 'Productivity');
     assert.equal(ext.version, '1.2.0');
+    assert.equal(ext.githubUrl, 'https://github.com/asumi/tab-notes');
+    assert.equal(ext.license, 'MIT');
 
     // Browse and search.
     const browse = await client.req({ path: '/extensions' });
@@ -639,6 +645,8 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.ok(detail.text.includes('Quick notes in every tab'));
     assert.ok(detail.text.includes('A small extension that keeps notes in every browser tab you open.'));
     assert.ok(detail.text.includes('Productivity'));
+    assert.ok(detail.text.includes('MIT'));
+    assert.ok(detail.text.includes('href="https://github.com/asumi/tab-notes"'));
     assert.ok(detail.text.includes('The install button works in Napture.'));
     assert.ok(detail.text.includes(`href="https://shop.napture.xyz/extensions/tab-notes/install"`));
     assert.ok(detail.text.includes('href="/api/extensions/tab-notes/zip"'));
@@ -814,6 +822,14 @@ test('publish rejects spam, bad uploads, missing rights and too many screenshots
     assert.equal(badEmail.status, 400);
     assert.ok(badEmail.text.includes('valid email'));
 
+    // Bad GitHub URL and unknown license.
+    const badGithub = await postMultipart(client, '/publish', validPublish({ fields: { githubUrl: 'https://example.com/repo' } }));
+    assert.equal(badGithub.status, 400);
+    assert.ok(badGithub.text.includes('GitHub repository URL'));
+    const badLicense = await postMultipart(client, '/publish', validPublish({ fields: { license: 'Not-A-License' } }));
+    assert.equal(badLicense.status, 400);
+    assert.ok(badLicense.text.includes('Choose a license'));
+
     // Zip over 25 MB.
     const hugeZip = Buffer.alloc(25 * 1024 * 1024 + 1, 0x50);
     const huge = await postMultipart(client, '/publish', validPublish({
@@ -918,6 +934,8 @@ test('manual publish, edit (fields, photos, zip), unpublish and delete in admin'
     const ext = ctx.store.data.extensions[0];
     assert.equal(ext.status, 'published');
     assert.equal(ext.slug, 'napture-own');
+    assert.equal(ext.githubUrl, '');
+    assert.equal(ext.license, 'NONE');
     const oldZip = ext.zipFile;
     const oldShot = ext.screenshots[0].file;
     assert.ok(fs.existsSync(path.join(ctx.dataDir, 'uploads', oldZip)));

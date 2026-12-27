@@ -11,7 +11,7 @@ const {
   layout,
   CHECK_ICON
 } = require('./html');
-const { CATEGORIES } = require('./config');
+const { CATEGORIES, LICENSES } = require('./config');
 
 function extCard(ext) {
   const cover = ext.screenshots && ext.screenshots.length
@@ -216,6 +216,8 @@ function renderExtension({ ext, shotIndex, config }) {
     '      <dl class="ext-meta">',
     `        <div><dt>Version</dt><dd>${escapeHtml(ext.version)}</dd></div>`,
     `        <div><dt>Category</dt><dd>${escapeHtml(ext.category)}</dd></div>`,
+    `        <div><dt>License</dt><dd>${escapeHtml(ext.license || 'NONE')}</dd></div>`,
+    ext.githubUrl ? `        <div><dt>Source</dt><dd><a href="${escapeHtml(ext.githubUrl)}" target="_blank" rel="noopener">GitHub repository</a></dd></div>` : '',
     `        <div><dt>Size</dt><dd>${formatBytes(ext.size)}</dd></div>`,
     `        <div><dt>Last updated</dt><dd>${formatDate(ext.updatedAt)}</dd></div>`,
     `        <div><dt>Installs</dt><dd>${formatNumber(ext.downloads.total)}</dd></div>`,
@@ -275,6 +277,8 @@ function publishFormFields({ values = {}, errors = {}, requireEmail = true, admi
     `<option value="">Choose a category</option>`,
     ...CATEGORIES.map((item) => `<option value="${escapeHtml(item)}"${item === category ? ' selected' : ''}>${escapeHtml(item)}</option>`)
   ].join('\n');
+  const license = values.license || 'NONE';
+  const licenseOptions = LICENSES.map((item) => `<option value="${escapeHtml(item)}"${item === license ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('\n');
   return [
     '<div class="form-grid">',
     '  <div class="nb-field">',
@@ -312,6 +316,20 @@ function publishFormFields({ values = {}, errors = {}, requireEmail = true, admi
     `    <input class="nb-input${errors.bio ? ' is-invalid' : ''}" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(values.bio || '')}" placeholder="One line about what it does">`,
     '    <p class="nb-hint">One line, 140 characters or less.</p>',
     fieldError(errors, 'bio'),
+    '  </div>',
+    '</div>',
+    '<div class="form-grid">',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="githubUrl">GitHub repository <span class="field-optional">(optional)</span></label>',
+    `    <input class="nb-input${errors.githubUrl ? ' is-invalid' : ''}" id="githubUrl" name="githubUrl" type="url" maxlength="300" value="${escapeHtml(values.githubUrl || '')}" placeholder="https://github.com/owner/repo">`,
+    '    <p class="nb-hint">Link to the source code if the extension is open source. Leave empty if it is not.</p>',
+    fieldError(errors, 'githubUrl'),
+    '  </div>',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="license">License</label>',
+    `    <select class="nb-select${errors.license ? ' is-invalid' : ''}" id="license" name="license">${licenseOptions}</select>`,
+    '    <p class="nb-hint">Choose NONE if the extension is not open source.</p>',
+    fieldError(errors, 'license'),
     '  </div>',
     '</div>',
     '  <div class="nb-field">',

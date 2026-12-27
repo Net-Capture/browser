@@ -44,6 +44,13 @@ function normalizeData(raw) {
     if (!Number.isFinite(ext.downloads.total)) ext.downloads.total = 0;
     if (!ext.downloads.daily || typeof ext.downloads.daily !== 'object') ext.downloads.daily = {};
     if (!Array.isArray(ext.screenshots)) ext.screenshots = [];
+    if (typeof ext.githubUrl !== 'string') ext.githubUrl = '';
+    if (typeof ext.license !== 'string' || !ext.license) ext.license = 'NONE';
+  }
+  for (const sub of data.submissions) {
+    if (!sub.data || typeof sub.data !== 'object') continue;
+    if (typeof sub.data.githubUrl !== 'string') sub.data.githubUrl = '';
+    if (typeof sub.data.license !== 'string' || !sub.data.license) sub.data.license = 'NONE';
   }
   return data;
 }
