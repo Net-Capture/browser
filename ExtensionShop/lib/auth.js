@@ -1,8 +1,9 @@
 'use strict';
 
-// Admin credentials: scrypt password hashes, TOTP secrets and single-use
-// backup codes. The plain backup codes are shown once during setup and only
-// their scrypt hashes are kept.
+// Admin credentials: scrypt password hashes, TOTP secrets, single-use backup
+// codes and one long single-use recovery code. The plain codes are shown once
+// during setup (or when a recovery code is made) and only their scrypt hashes
+// are kept.
 
 const crypto = require('node:crypto');
 const { generateSecret, verifyTotp } = require('./totp');
@@ -11,6 +12,8 @@ const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const SCRYPT_KEYLEN = 64;
 const BACKUP_CODE_COUNT = 8;
 const BACKUP_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const RECOVERY_CODE_DIGITS = 20;
+const RECOVERY_CODE_GROUP = 4;
 
 function scryptHash(secret, saltHex) {
   const salt = Buffer.from(saltHex, 'hex');
@@ -84,13 +87,64 @@ function consumeBackupCode(admin, code, nowMs = Date.now()) {
   return false;
 }
 
-function createAdminAccount({ username, email, password }) {
+// 20 random digits, shown as 5 groups of 4: "1234 5678 9012 3456 7890".
+function generateRecoveryCode() {
+  let digits = '';
+  for (let i = 0; i < RECOVERY_CODE_DIGITS; i++) digits += String(crypto.randomInt(10));
+  const groups = [];
+  for (let i = 0; i < digits.length; i += RECOVERY_CODE_GROUP) {
+    groups.push(digits.slice(i, i + RECOVERY_CODE_GROUP));
+  }
+  return groups.join(' ');
+}
+
+// Accepts spaces, dashes and other separators; returns 20 digits or null.
+function normalizeRecoveryCode(code) {
+  const clean = String(code || '').replace(/[\s-]/g, '');
+  if (!/^\d{20}$/.test(clean)) return null;
+  return clean;
+}
+
+function createRecoveryCode() {
+  const plain = generateRecoveryCode();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const stored = {
+    salt,
+    hash: scryptHash(normalizeRecoveryCode(plain), salt),
+    usedAt: null
+  };
+  return { plain, stored };
+}
+
+function hasActiveRecoveryCode(admin) {
+  return Boolean(admin && admin.recoveryCode && admin.recoveryCode.hash && admin.recoveryCode.salt && !admin.recoveryCode.usedAt);
+}
+
+// Checks a recovery code without using it up. Used by the first recovery step.
+function verifyRecoveryCode(admin, code) {
+  const normalized = normalizeRecoveryCode(code);
+  if (!hasActiveRecoveryCode(admin) || !normalized) return false;
+  const actual = scryptHash(normalized, admin.recoveryCode.salt);
+  return timingSafeHexEqual(actual, admin.recoveryCode.hash);
+}
+
+// Checks a recovery code and marks it used in the same call. Returns true once.
+function consumeRecoveryCode(admin, code, nowMs = Date.now()) {
+  const normalized = normalizeRecoveryCode(code);
+  if (!hasActiveRecoveryCode(admin) || !normalized) return false;
+  const actual = scryptHash(normalized, admin.recoveryCode.salt);
+  if (!timingSafeHexEqual(actual, admin.recoveryCode.hash)) return false;
+  admin.recoveryCode.usedAt = nowMs;
+  return true;
+}
+
+function createAdminAccount({ email, password }) {
   const { salt, hash } = hashPassword(password);
   const { plain, stored } = createBackupCodes();
+  const recovery = createRecoveryCode();
   return {
     account: {
       id: crypto.randomBytes(8).toString('hex'),
-      username,
       email,
       passwordSalt: salt,
       passwordHash: hash,
@@ -98,9 +152,12 @@ function createAdminAccount({ username, email, password }) {
       totpConfirmed: false,
       backupCodes: stored,
       backupCodesShown: false,
+      recoveryCode: recovery.stored,
+      recoveryCodeShown: false,
       createdAt: new Date().toISOString()
     },
-    backupCodesPlain: plain
+    backupCodesPlain: plain,
+    recoveryCodePlain: recovery.plain
   };
 }
 
@@ -125,9 +182,16 @@ module.exports = {
   normalizeBackupCode,
   createBackupCodes,
   consumeBackupCode,
+  generateRecoveryCode,
+  normalizeRecoveryCode,
+  createRecoveryCode,
+  hasActiveRecoveryCode,
+  verifyRecoveryCode,
+  consumeRecoveryCode,
   createAdminAccount,
   verifyAdminTotp,
   setupTokenMatches,
   scryptHash,
-  BACKUP_CODE_COUNT
+  BACKUP_CODE_COUNT,
+  RECOVERY_CODE_DIGITS
 };

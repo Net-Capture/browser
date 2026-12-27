@@ -52,16 +52,39 @@ class Store {
   constructor(options = {}) {
     if (!options.file) throw new Error('Store needs a file path');
     this.file = options.file;
+    this.stamp = null;
     this.data = this.load();
   }
 
+  fileStamp() {
+    try {
+      const stat = fs.statSync(this.file);
+      return `${stat.mtimeMs}:${stat.size}`;
+    } catch (error) {
+      return null;
+    }
+  }
+
   load() {
+    const stamp = this.fileStamp();
     try {
       const text = fs.readFileSync(this.file, 'utf8');
-      return normalizeData(JSON.parse(text));
+      const data = normalizeData(JSON.parse(text));
+      this.stamp = stamp;
+      return data;
     } catch (error) {
+      this.stamp = null;
       return emptyData();
     }
+  }
+
+  // Picks up changes written by another process (for example the local
+  // `node server.js reset-admin` command) before this process reads or saves.
+  reloadIfChanged() {
+    const stamp = this.fileStamp();
+    if (stamp === this.stamp) return false;
+    this.data = this.load();
+    return true;
   }
 
   save() {
@@ -71,9 +94,11 @@ class Store {
     const text = JSON.stringify(this.data);
     fs.writeFileSync(tmp, text, { mode: 0o600 });
     fs.renameSync(tmp, this.file);
+    this.stamp = this.fileStamp();
   }
 
   mutate(fn) {
+    this.reloadIfChanged();
     const result = fn(this.data);
     this.save();
     return result;

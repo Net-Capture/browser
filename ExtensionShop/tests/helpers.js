@@ -259,6 +259,11 @@ function extractBackupCodes(html) {
   return codes;
 }
 
+function extractRecoveryCode(html) {
+  const match = /class="secret-code recovery-code">([^<]+)</.exec(html);
+  return match ? match[1].trim() : '';
+}
+
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'napture-extshop-'));
 }
@@ -294,7 +299,6 @@ async function startServer(options = {}) {
 }
 
 const ADMIN = {
-  username: 'asumi',
   email: 'asumi@example.com',
   password: 'correct-horse-battery'
 };
@@ -308,7 +312,6 @@ async function completeSetup(client, options = {}) {
     _csrf: csrf,
     stage: 'account',
     setupToken,
-    username: admin.username,
     email: admin.email,
     password: admin.password,
     confirmPassword: admin.password
@@ -328,7 +331,8 @@ async function completeSetup(client, options = {}) {
     created,
     step2,
     confirmed,
-    codes: extractBackupCodes(confirmed.text)
+    codes: extractBackupCodes(confirmed.text),
+    recoveryCode: extractRecoveryCode(confirmed.text)
   };
 }
 
@@ -338,9 +342,8 @@ async function loginAdmin(client, options = {}) {
   const csrf = extractCsrf(page.text);
   const res = await postForm(client, '/admin/login', {
     _csrf: csrf,
-    username: admin.username,
-    email: admin.email,
-    password: admin.password,
+    email: options.email !== undefined ? options.email : admin.email,
+    password: options.password !== undefined ? options.password : admin.password,
     code: options.code
   });
   let dashboard = null;
@@ -367,6 +370,7 @@ module.exports = {
   extractCsrf,
   extractSecret,
   extractBackupCodes,
+  extractRecoveryCode,
   startServer,
   completeSetup,
   loginAdmin,

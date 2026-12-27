@@ -54,27 +54,31 @@ function validateExtensionFields(input, options = {}) {
   return { ok: Object.keys(errors).length === 0, errors, values };
 }
 
+function validateAdminPassword(password, confirmPassword) {
+  const errors = {};
+  const value = typeof password === 'string' ? password : '';
+  if (value.length < 12) {
+    errors.password = 'Use a password of at least 12 characters.';
+  } else if (value.length > 512) {
+    errors.password = 'The password is too long.';
+  }
+  if (typeof confirmPassword === 'string' && confirmPassword !== value) {
+    errors.confirmPassword = 'The passwords do not match.';
+  }
+  return { ok: Object.keys(errors).length === 0, errors, value };
+}
+
+// Email is the account identifier. There is no username.
 function validateAdminAccount(input) {
   const errors = {};
   const values = {
-    username: cleanText(input.username),
     email: cleanText(input.email).toLowerCase(),
     password: typeof input.password === 'string' ? input.password : ''
   };
-  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(values.username)) {
-    errors.username = 'Use 3 to 32 letters, numbers, dots, dashes or underscores.';
-  }
   if (!EMAIL_PATTERN.test(values.email) || values.email.length > 160) {
     errors.email = 'Enter a valid email address.';
   }
-  if (values.password.length < 12) {
-    errors.password = 'Use a password of at least 12 characters.';
-  } else if (values.password.length > 512) {
-    errors.password = 'The password is too long.';
-  }
-  if (typeof input.confirmPassword === 'string' && input.confirmPassword !== values.password) {
-    errors.confirmPassword = 'The passwords do not match.';
-  }
+  Object.assign(errors, validateAdminPassword(input.password, input.confirmPassword).errors);
   return { ok: Object.keys(errors).length === 0, errors, values };
 }
 
@@ -82,4 +86,4 @@ function isValidSlug(value) {
   return typeof value === 'string' && SLUG_PATTERN.test(value);
 }
 
-module.exports = { validateExtensionFields, validateAdminAccount, isValidSlug, cleanText };
+module.exports = { validateExtensionFields, validateAdminAccount, validateAdminPassword, isValidSlug, cleanText };
