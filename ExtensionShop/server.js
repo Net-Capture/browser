@@ -28,7 +28,8 @@ const {
   validateDeveloperAccount,
   validateDeveloperEmail,
   isValidSlug,
-  cleanText
+  cleanText,
+  composeAuthorList
 } = require('./lib/validation');
 const { validateScreenshot, validateExtensionZip, safeDownloadName, extForScreenshot } = require('./lib/uploads');
 const { parseMultipart, getBoundary, MultipartError } = require('./lib/multipart');
@@ -707,7 +708,7 @@ function createExtensionShopServer(options = {}) {
 
   function ownedExtensionCount(developerId) {
     const owned = store.data.extensions.filter((ext) => ext.ownerId === developerId).length;
-    const waiting = store.data.submissions.filter((sub) => sub.developerId === developerId && (sub.kind || 'new') === 'new' && sub.status === 'pending').length;
+    const waiting = store.data.submissions.filter((sub) => sub.developerId === developerId && (sub.kind || 'new') === 'new' && (sub.status === 'pending' || sub.status === 'draft')).length;
     return owned + waiting;
   }
 
@@ -811,6 +812,7 @@ function createExtensionShopServer(options = {}) {
       const base = {
         config,
         csrf: session.csrf,
+        developerUsername: developer.username,
         values: payload.values || {},
         errors: payload.errors || {},
         errorMessage: payload.errorMessage || ''
@@ -846,6 +848,7 @@ function createExtensionShopServer(options = {}) {
       developerForbiddenPage(res, config);
       return;
     }
+    const saveAsDraft = fieldValue(fields, 'intent') === 'draft';
     const values = formValues(fields);
 
     // Honeypot: real people never see or fill this field.
@@ -893,6 +896,7 @@ function createExtensionShopServer(options = {}) {
     const saved = saveUploads(uploads.zip, uploads.screenshots);
     const record = {
       ...validation.values,
+      author: composeAuthorList(developer.username, validation.values.author),
       size: uploads.zip.buffer.length,
       zipFile: saved.zipFile,
       zipSha256: saved.zipSha256,
@@ -901,14 +905,27 @@ function createExtensionShopServer(options = {}) {
       manifestVersion: uploads.zip.manifest.version,
       slug: store.nextSlug(validation.values.name)
     };
+    let submission;
     try {
-      store.addSubmission({ data: record, submittedAt: isoNow(), developerId: developer.id, kind: 'new' });
+      submission = store.addSubmission({
+        data: record,
+        submittedAt: isoNow(),
+        developerId: developer.id,
+        kind: 'new',
+        status: saveAsDraft ? 'draft' : 'pending'
+      });
     } catch (error) {
       removeUploadIfUnused(saved.zipFile);
       for (const shot of saved.screenshots) removeUploadIfUnused(shot.file);
       throw error;
     }
     touchDeveloper(developer);
+
+    if (saveAsDraft) {
+      setDevFlash(req, 'success', 'Saved as a draft. Only you can see it until you submit it for review.');
+      redirect(res, `/developer/extensions/${submission.id}`);
+      return;
+    }
 
     if (mode === 'publish') {
       sendHtml(res, 200, pages.renderPublishSuccess({ email: validation.values.email, config, developer: true }), method);
@@ -1490,7 +1507,7 @@ function createExtensionShopServer(options = {}) {
         csrf: ctx.session.csrf,
         admin: ctx.admin,
         pendingCount: pendingCount(),
-        submissions: store.data.submissions,
+        submissions: store.data.submissions.filter((sub) => sub.status !== 'draft'),
         developers: store.data.developers,
         notice: flash.notice,
         errorMessage: flash.errorMessage
@@ -2706,11 +2723,13 @@ function createExtensionShopServer(options = {}) {
         kind: 'submission',
         id: sub.id,
         name: record.name || 'Untitled',
-        statusLabel: sub.status === 'rejected' ? 'rejected' : 'pending',
+        statusLabel: sub.status === 'rejected' ? 'rejected' : sub.status === 'draft' ? 'draft' : 'pending',
         version: record.version || '',
         downloads: null,
         updatedAt: sub.reviewedAt || sub.submittedAt,
-        note: sub.status === 'rejected' && sub.note ? `Admin note: ${sub.note}` : ''
+        note: sub.status === 'rejected' && sub.note
+          ? `Admin note: ${sub.note}`
+          : sub.status === 'draft' ? 'Draft. Open it to submit for review.' : ''
       });
     }
     for (const ext of store.data.extensions) {
@@ -2888,7 +2907,7 @@ function createExtensionShopServer(options = {}) {
       }
       const after = {
         name: validation.values.name,
-        author: validation.values.author,
+        author: composeAuthorList(ctx.developer.username, validation.values.author),
         bio: validation.values.bio,
         description: validation.values.description,
         category: validation.values.category,
@@ -2965,22 +2984,31 @@ function createExtensionShopServer(options = {}) {
       return;
     }
     const saved = saveUploads(null, shots.newShots);
+    const oldStatus = sub.status;
+    const wantsSubmit = oldStatus === 'draft' && fieldValue(fields, 'intent') === 'submit';
+    let nextStatus = oldStatus;
+    if (oldStatus === 'rejected' || wantsSubmit) nextStatus = 'pending';
     store.mutate(() => {
       sub.data = {
         ...record,
         ...validation.values,
+        author: composeAuthorList(ctx.developer.username, validation.values.author),
         email: record.email || '',
         screenshots: shots.kept.concat(saved.screenshots)
       };
-      if (sub.status === 'rejected') {
-        sub.status = 'pending';
+      if (nextStatus !== oldStatus) {
+        sub.status = nextStatus;
         sub.reviewedAt = null;
         sub.note = '';
+        if (oldStatus === 'draft') sub.submittedAt = isoNow();
       }
     });
     for (const shot of shots.removed) removeUploadIfUnused(shot.file);
     touchDeveloper(ctx.developer);
-    setDevFlash(req, 'success', sub.status === 'pending' ? 'Saved. This extension is waiting for admin review.' : 'Saved.');
+    let message = 'Saved.';
+    if (nextStatus === 'pending') message = 'Saved. This extension is waiting for admin review.';
+    else if (oldStatus === 'draft') message = 'Draft saved. Only you can see it until you submit it for review.';
+    setDevFlash(req, 'success', message);
     redirect(res, `/developer/extensions/${sub.id}`);
   }
 
@@ -3400,7 +3428,7 @@ function createExtensionShopServer(options = {}) {
         const { session } = readDevSession(req);
         const developer = session && session.userId ? store.findDeveloperById(session.userId) : null;
         if (developer && developer.status === 'active') {
-          return sendHtml(res, 200, pages.renderPublish({ config, csrf: session.csrf, values: { email: developer.email || '' } }), method);
+          return sendHtml(res, 200, pages.renderPublish({ config, csrf: session.csrf, developerUsername: developer.username, values: { email: developer.email || '' } }), method);
         }
         return sendHtml(res, 200, pages.renderPublishGate({ config }), method);
       }
@@ -3449,6 +3477,7 @@ function createExtensionShopServer(options = {}) {
         ext,
         shotIndex,
         config,
+        store,
         policyAccepted: hasAcceptedPolicy(req.headers.cookie, config)
       }), method);
     }
@@ -3506,7 +3535,7 @@ function createExtensionShopServer(options = {}) {
       const ctx = requireAdmin(req, res);
       if (!ctx) return;
       const sub = store.findSubmissionById(submissionZipMatch[1]);
-      if (!sub || !sub.data || !sub.data.zipFile) return sendText(res, 404, 'Not found', 'text/plain; charset=utf-8', method);
+      if (!sub || sub.status === 'draft' || !sub.data || !sub.data.zipFile) return sendText(res, 404, 'Not found', 'text/plain; charset=utf-8', method);
       const served = await serveAttachment(
         res,
         uploadPath(dataDir, sub.data.zipFile),
@@ -3524,7 +3553,7 @@ function createExtensionShopServer(options = {}) {
       const ctx = requireAdmin(req, res);
       if (!ctx) return;
       const sub = store.findSubmissionById(submissionActionMatch[1]);
-      if (!sub) {
+      if (!sub || sub.status === 'draft') {
         sendHtml(res, 404, adminPages.adminMessagePage({ config, title: 'Not found', heading: 'Submission not found', message: 'That submission does not exist.', linkHref: '/admin/submissions', linkLabel: 'Back to submissions' }), method);
         return;
       }
@@ -3547,7 +3576,7 @@ function createExtensionShopServer(options = {}) {
       const ctx = requireAdmin(req, res);
       if (!ctx) return;
       const sub = store.findSubmissionById(submissionMatch[1]);
-      if (!sub) {
+      if (!sub || sub.status === 'draft') {
         sendHtml(res, 404, adminPages.adminMessagePage({ config, title: 'Not found', heading: 'Submission not found', message: 'That submission does not exist.', linkHref: '/admin/submissions', linkLabel: 'Back to submissions' }), method);
         return;
       }

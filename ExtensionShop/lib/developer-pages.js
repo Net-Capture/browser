@@ -274,7 +274,7 @@ function renderNewExtension({ config, csrf, developer, values = {}, errors = {},
     noticeHtml('', errorMessage),
     '  <form class="nb-card shop-form admin-form" action="/developer/new" method="post" enctype="multipart/form-data" novalidate>',
     `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-    publishFormFields({ values, errors }),
+    publishFormFields({ values, errors, developerUsername: developer.username }),
     uploadFields({ errors, config }),
     '    <div class="hp-field" aria-hidden="true">',
     '      <label for="website">Website</label>',
@@ -289,7 +289,7 @@ function renderNewExtension({ config, csrf, developer, values = {}, errors = {},
     config.turnstileEnabled
       ? `    <div class="turnstile-wrap"><div class="cf-turnstile" data-sitekey="${escapeHtml(config.turnstileSiteKey)}"></div><p class="nb-hint">Protected by Cloudflare Turnstile to keep spam out.</p></div>`
       : '',
-    '    <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button><a class="nb-btn nb-btn--secondary nb-btn--lg" href="/developer">Cancel</a></div>',
+    '    <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button><button type="submit" name="intent" value="draft" class="nb-btn nb-btn--secondary nb-btn--lg">Save as draft</button><a class="nb-btn nb-btn--secondary nb-btn--lg" href="/developer">Cancel</a></div>',
     '  </form>',
     '</div>'
   ].filter(Boolean).join('\n');
@@ -307,7 +307,7 @@ function licenseOptions(selected) {
   return LICENSES.map((item) => `<option value="${escapeHtml(item)}"${item === current ? ' selected' : ''}>${escapeHtml(item)}</option>`).join('');
 }
 
-function pageFields({ values, errors, shots, config, action, csrf, includeVersion }) {
+function pageFields({ values, errors, shots, config, action, csrf, includeVersion, draft = false }) {
   const list = Array.isArray(shots) ? shots : [];
   return [
     '<form class="nb-card shop-form admin-form" method="post" action="' + escapeHtml(action) + '" enctype="multipart/form-data" novalidate>',
@@ -316,8 +316,11 @@ function pageFields({ values, errors, shots, config, action, csrf, includeVersio
     '  <div class="form-grid">',
     '    <div class="nb-field"><label class="nb-label" for="name">Title</label>',
     `      <input class="nb-input${errors.name ? ' is-invalid' : ''}" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(values.name || '')}">${fieldError(errors, 'name')}</div>`,
-    '    <div class="nb-field"><label class="nb-label" for="author">Author</label>',
-    `      <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(values.author || '')}">${fieldError(errors, 'author')}</div>`,
+    '    <div class="nb-field"><label class="nb-label" for="author">Authors <span class="field-optional">(optional)</span></label>',
+    `      <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="200" value="${escapeHtml(values.author || '')}">`,
+    '      <p class="nb-hint">Your username is always the first author. Separate co-authors with commas.</p>',
+    fieldError(errors, 'author'),
+    '    </div>',
     '  </div>',
     '  <div class="form-grid">',
     '    <div class="nb-field"><label class="nb-label" for="category">Category</label>',
@@ -350,7 +353,9 @@ function pageFields({ values, errors, shots, config, action, csrf, includeVersio
     '  <div class="nb-field"><label class="nb-label" for="newScreenshots">Add images</label>',
     `    <input class="nb-input${errors.screenshots ? ' is-invalid' : ''} file-input" id="newScreenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple>`,
     `    <p class="nb-hint">Up to ${config.maxScreenshots} images in total. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p>${fieldError(errors, 'screenshots')}</div>`,
-    '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Save page changes</button></div>',
+    draft
+      ? '  <div class="form-actions"><button type="submit" name="intent" value="save" class="nb-btn nb-btn--secondary nb-btn--lg">Save draft</button><button type="submit" name="intent" value="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button></div>'
+      : '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Save page changes</button></div>',
     '</form>'
   ].filter(Boolean).join('\n');
 }
@@ -359,19 +364,25 @@ function renderSubmissionDetail({
   config, csrf, developer, submission, errors = {}, errorMessage = '', notice = ''
 }) {
   const record = submission.data || {};
+  const draft = submission.status === 'draft';
   const rejected = submission.status === 'rejected';
+  const statusLabel = draft ? 'draft' : rejected ? 'rejected' : 'pending';
   const content = [
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
     '  <div class="page-head admin-head">',
-    `    <div class="badge-row">${statusBadge(rejected ? 'rejected' : 'pending')}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
+    `    <div class="badge-row">${statusBadge(statusLabel)}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
     `    <h1 class="page-title">${escapeHtml(record.name || 'Submission')}</h1>`,
-    `    <p class="shop-lede">Submitted ${formatDate(submission.submittedAt)} · v${escapeHtml(record.version || '')} · not live yet</p>`,
+    draft
+      ? `    <p class="shop-lede">Saved as a draft ${formatDate(submission.submittedAt)} · v${escapeHtml(record.version || '')} · not published</p>`
+      : `    <p class="shop-lede">Submitted ${formatDate(submission.submittedAt)} · v${escapeHtml(record.version || '')} · not live yet</p>`,
     '  </div>',
     noticeHtml(notice, errorMessage),
-    rejected && submission.note
-      ? `  <div class="nb-card admin-card"><div class="admin-card-head"><h2 class="section-title">Admin note</h2></div><p>${escapeHtml(submission.note)}</p><p class="nb-hint">Save the page fields below to send this extension for review again.</p></div>`
-      : '  <p class="nb-hint">An admin checks this extension before it goes live. You can edit the page fields below while it waits.</p>',
+    draft
+      ? '  <p class="nb-hint">This is a draft. Only you can see it. Edit the fields below, then submit it for review when you are ready.</p>'
+      : rejected && submission.note
+        ? `  <div class="nb-card admin-card"><div class="admin-card-head"><h2 class="section-title">Admin note</h2></div><p>${escapeHtml(submission.note)}</p><p class="nb-hint">Save the page fields below to send this extension for review again.</p></div>`
+        : '  <p class="nb-hint">An admin checks this extension before it goes live. You can edit the page fields below while it waits.</p>',
     pageFields({
       values: { ...record },
       errors,
@@ -379,7 +390,8 @@ function renderSubmissionDetail({
       config,
       action: `/developer/extensions/${submission.id}/page`,
       csrf,
-      includeVersion: true
+      includeVersion: true,
+      draft
     }),
     '</div>'
   ].filter(Boolean).join('\n');

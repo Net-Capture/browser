@@ -440,6 +440,27 @@ a.nb-chip:hover {
   color: var(--nb-text-muted);
 }
 
+.author-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.author-verified {
+  display: inline-flex;
+  align-items: center;
+  color: var(--nb-accent);
+}
+
+.author-verified svg {
+  display: block;
+}
+
+.ext-card-author .author-verified svg {
+  width: 13px;
+  height: 13px;
+}
+
 .empty-state {
   align-items: center;
   text-align: center;

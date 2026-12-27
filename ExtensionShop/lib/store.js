@@ -176,12 +176,12 @@ class Store {
     return uniqueSlug(name, taken);
   }
 
-  addSubmission({ data: record, submittedAt, developerId = null, kind = 'new', extensionId = null }) {
+  addSubmission({ data: record, submittedAt, developerId = null, kind = 'new', extensionId = null, status = 'pending' }) {
     return this.mutate((data) => {
       const submission = {
         id: randomId(),
         kind,
-        status: 'pending',
+        status: status === 'draft' ? 'draft' : 'pending',
         note: '',
         submittedAt,
         reviewedAt: null,

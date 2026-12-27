@@ -12,6 +12,29 @@ function cleanText(value) {
   return typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : '';
 }
 
+// Authors are a comma-separated list. Split, tidy spacing and drop duplicates
+// (names are compared without case).
+function splitAuthors(value) {
+  if (typeof value !== 'string') return [];
+  const seen = new Set();
+  const names = [];
+  for (const part of value.split(',')) {
+    const name = part.replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+// The developer username is always the first author. Any names in the author
+// field are co-authors and follow it.
+function composeAuthorList(primary, coauthors) {
+  return splitAuthors([primary, coauthors].filter((part) => typeof part === 'string' && part.trim()).join(', ')).join(', ');
+}
+
 function validateExtensionFields(input, options = {}) {
   const requireEmail = options.requireEmail !== false;
   const errors = {};
@@ -22,9 +45,13 @@ function validateExtensionFields(input, options = {}) {
   else if (name.length > 80) errors.name = 'Keep the name under 80 characters.';
   values.name = name;
 
-  const author = cleanText(input.author);
-  if (author.length < 2) errors.author = 'Enter an author name of at least 2 characters.';
-  else if (author.length > 60) errors.author = 'Keep the author name under 60 characters.';
+  const authorParts = splitAuthors(cleanText(input.author));
+  const author = authorParts.join(', ');
+  if (authorParts.some((name) => name.length > 60)) {
+    errors.author = 'Keep each author name under 60 characters.';
+  } else if (author.length > 200) {
+    errors.author = 'Keep the author list under 200 characters.';
+  }
   values.author = author;
 
   const email = cleanText(input.email);
@@ -144,5 +171,7 @@ module.exports = {
   validateDeveloperAccount,
   validateDeveloperEmail,
   isValidSlug,
-  cleanText
+  cleanText,
+  splitAuthors,
+  composeAuthorList
 };

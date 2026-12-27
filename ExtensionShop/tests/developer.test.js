@@ -688,6 +688,102 @@ test('developers can turn on TOTP 2FA and manage their optional email and subscr
   }
 });
 
+test('extensions use the username as first author, support co-authors and verified checkmarks, and can be saved as drafts', async () => {
+  const ctx = await startServer();
+  const dev = createClient(ctx.port);
+  try {
+    await signupDeveloper(dev, { email: 'dev@example.com' });
+    const newPage = await dev.req({ path: '/developer/new' });
+    assert.equal(newPage.status, 200);
+    assert.ok(newPage.text.includes('Co-authors'));
+    assert.ok(newPage.text.includes('Your username (asuidev) is the first author.'));
+    assert.ok(newPage.text.includes('name="intent" value="draft"'));
+    const csrf = extractCsrf(newPage.text);
+
+    // The author field is optional. Saving as a draft keeps it out of the admin queue.
+    const draft = await postMultipart(dev, '/developer/new', {
+      fields: {
+        _csrf: csrf,
+        intent: 'draft',
+        name: 'Draft Tool',
+        author: '',
+        email: 'dev@example.com',
+        bio: 'Draft bio line',
+        description: 'A draft extension description that is long enough to pass validation checks.',
+        category: 'Tools',
+        version: '1.0.0',
+        rights: 'yes',
+        website: ''
+      },
+      files: [{ field: 'zip', filename: 'draft.zip', data: makeExtensionZip(), contentType: 'application/zip' }]
+    });
+    assert.equal(draft.status, 303);
+    assert.match(draft.headers.location, /^\/developer\/extensions\/[a-f0-9]+$/);
+    const draftId = draft.headers.location.split('/').pop();
+    const draftSub = ctx.store.data.submissions[0];
+    assert.equal(draftSub.status, 'draft');
+    assert.equal(draftSub.data.author, 'asuidev');
+
+    const { client: admin, csrf: adminCsrf } = await bootAdmin(ctx);
+    const adminList = await admin.req({ path: '/admin/submissions' });
+    assert.equal(adminList.text.includes('Draft Tool'), false);
+    assert.equal((await admin.req({ path: `/admin/submissions/${draftId}` })).status, 404);
+
+    const dash = await dev.req({ path: '/developer' });
+    assert.ok(dash.text.includes('Draft Tool'));
+    assert.ok(dash.text.includes('draft'));
+    const draftDetail = await dev.req({ path: `/developer/extensions/${draftId}` });
+    assert.equal(draftDetail.status, 200);
+    assert.ok(draftDetail.text.includes('Submit for review'));
+
+    // Edit the draft, add co-authors separated by commas and submit it for review.
+    const devCsrf = extractCsrf(draftDetail.text);
+    const submitted = await postMultipart(dev, `/developer/extensions/${draftId}/page`, {
+      fields: {
+        _csrf: devCsrf,
+        intent: 'submit',
+        name: 'Draft Tool',
+        author: 'Asumi Chan, asuidev, Bob',
+        bio: 'Draft bio line',
+        description: 'A draft extension description that is long enough to pass validation checks.',
+        category: 'Tools',
+        version: '1.0.0',
+        githubUrl: '',
+        license: 'MIT'
+      },
+      files: []
+    });
+    assert.equal(submitted.status, 303);
+    assert.equal(draftSub.status, 'pending');
+    assert.equal(draftSub.data.author, 'asuidev, Asumi Chan, Bob');
+
+    const approve = await approveSubmission(admin, adminCsrf, draftId);
+    assert.equal(approve.status, 303);
+    const ext = ctx.store.data.extensions[0];
+    assert.equal(ext.author, 'asuidev, Asumi Chan, Bob');
+
+    // No checkmark before verification.
+    const publicPage = await admin.req({ path: '/extensions/draft-tool' });
+    assert.equal(publicPage.status, 200);
+    assert.ok(publicPage.text.includes('asuidev'));
+    assert.ok(publicPage.text.includes('Asumi Chan'));
+    assert.ok(publicPage.text.includes('Bob'));
+    assert.equal(publicPage.text.includes('author-verified'), false);
+
+    // A verified developer gets a checkmark beside their author name on the page and cards.
+    const account = ctx.store.data.developers[0];
+    const verify = await postForm(admin, `/admin/developers/${account.id}/verify`, { _csrf: adminCsrf });
+    assert.equal(verify.status, 303);
+    assert.equal(account.verified, true);
+    const verifiedPage = await admin.req({ path: '/extensions/draft-tool' });
+    assert.match(verifiedPage.text, /asuidev<\/strong><span class="author-verified"/);
+    const browse = await admin.req({ path: '/extensions' });
+    assert.match(browse.text, /asuidev<\/strong><span class="author-verified"/);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('auth ID helpers make, normalize and verify random auth IDs', () => {
   const id = developersLib.generateAuthId();
   assert.match(id, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
