@@ -5,6 +5,7 @@
 
   var COOKIE_NAME = 'shop_policy';
   var MAX_AGE = 31536000;
+  var pendingInstallLink = null;
 
   function readCookie(name) {
     var parts = (document.cookie || '').split(';');
@@ -86,8 +87,10 @@
           if (firstField) firstField.focus();
         } else if (mode === 'install') {
           writeCookie(COOKIE_NAME, version);
-          var target = dialog.getAttribute('data-policy-target') || '';
-          if (target) window.location.href = target;
+          var link = pendingInstallLink;
+          pendingInstallLink = null;
+          // Clicking the original link again lets the browser follow its href.
+          if (link) link.click();
         }
       });
     }
@@ -121,7 +124,7 @@
       var version = dialog.getAttribute('data-policy-version') || '';
       if (readCookie(COOKIE_NAME) === version) return;
       event.preventDefault();
-      dialog.setAttribute('data-policy-target', link.href || link.getAttribute('href') || '');
+      pendingInstallLink = link;
       openDialog(dialog);
       var checkbox = dialog.querySelector('[data-policy-agree]');
       if (checkbox) checkbox.focus();
