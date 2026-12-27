@@ -23,6 +23,7 @@ function emptyData() {
     extensions: [],
     submissions: [],
     pageEdits: [],
+    deletedDevelopers: [],
     email: { secret: '', queue: [], sent: [] },
     downloads: { total: 0, daily: {} }
   };
@@ -40,6 +41,7 @@ function normalizeData(raw) {
   if (Array.isArray(raw.extensions)) data.extensions = raw.extensions.filter((e) => e && typeof e === 'object');
   if (Array.isArray(raw.submissions)) data.submissions = raw.submissions.filter((s) => s && typeof s === 'object');
   if (Array.isArray(raw.pageEdits)) data.pageEdits = raw.pageEdits.filter((e) => e && typeof e === 'object');
+  if (Array.isArray(raw.deletedDevelopers)) data.deletedDevelopers = raw.deletedDevelopers.filter((d) => d && typeof d === 'object');
   if (raw.email && typeof raw.email === 'object') {
     data.email.secret = typeof raw.email.secret === 'string' ? raw.email.secret : '';
     data.email.queue = Array.isArray(raw.email.queue) ? raw.email.queue.filter((e) => e && typeof e === 'object') : [];
@@ -54,6 +56,8 @@ function normalizeData(raw) {
     if (!dev.totp || typeof dev.totp !== 'object') dev.totp = { secret: '', confirmed: false };
     if (typeof dev.status !== 'string' || !dev.status) dev.status = 'active';
     if (typeof dev.lastActiveAt !== 'string') dev.lastActiveAt = dev.createdAt || '';
+    if (typeof dev.warningSentAt !== 'string') dev.warningSentAt = '';
+    if (typeof dev.deactivatedAt !== 'string') dev.deactivatedAt = '';
     if (typeof dev.usernameLower !== 'string') dev.usernameLower = String(dev.username || '').toLowerCase();
   }
   if (raw.downloads && typeof raw.downloads === 'object') {
@@ -68,6 +72,7 @@ function normalizeData(raw) {
     if (typeof ext.githubUrl !== 'string') ext.githubUrl = '';
     if (typeof ext.license !== 'string' || !ext.license) ext.license = 'NONE';
     if (typeof ext.ownerId !== 'string' || !ext.ownerId) ext.ownerId = null;
+    if (typeof ext.draftReason !== 'string') ext.draftReason = '';
     if (!Array.isArray(ext.milestonesSent)) ext.milestonesSent = [];
     else ext.milestonesSent = ext.milestonesSent.filter((value) => Number.isFinite(value));
   }
@@ -192,6 +197,7 @@ class Store {
       const extension = {
         id: randomId(),
         status: 'published',
+        draftReason: '',
         downloads: { total: 0, daily: {} },
         createdAt: record.createdAt,
         updatedAt: record.createdAt,

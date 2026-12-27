@@ -45,6 +45,8 @@ const { createEmailService } = require('./lib/emails');
 const webauthn = require('./lib/webauthn');
 
 const MAX_FORM_BYTES = 64 * 1024;
+const LIFECYCLE_DAY_MS = 24 * 60 * 60 * 1000;
+const DEVELOPER_LIFECYCLE_INTERVAL_MS = LIFECYCLE_DAY_MS;
 const UPLOAD_NAME_PATTERN = /^[a-f0-9]{32}\.(zip|png|jpg|webp)$/;
 const MEDIA_NAME_PATTERN = /^[a-f0-9]{32}\.(png|jpg|webp)$/;
 const ROBOTS_TXT = 'User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /admin/\nDisallow: /developer\nDisallow: /developer/\nDisallow: /api/\n';
@@ -362,6 +364,7 @@ function extensionRecord(record, slug, nowIso, ownerId = null) {
     manifestName: record.manifestName || '',
     manifestVersion: record.manifestVersion || '',
     status: 'published',
+    draftReason: '',
     downloads: { total: 0, daily: {} },
     milestonesSent: [],
     createdAt: nowIso,
@@ -691,12 +694,14 @@ function createExtensionShopServer(options = {}) {
 
   function touchDeveloper(developer) {
     const last = Date.parse(developer.lastActiveAt || '');
-    if (!Number.isFinite(last) || now() - last > 60 * 60 * 1000) {
-      store.mutate((data) => {
-        const target = data.developers.find((item) => item.id === developer.id);
-        if (target) target.lastActiveAt = isoNow();
-      });
-    }
+    const current = now();
+    if (Number.isFinite(last) && current - last < 1000) return;
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === developer.id);
+      if (!target) return;
+      target.lastActiveAt = isoNow();
+      target.updatedAt = isoNow();
+    });
   }
 
   function ownedExtensionCount(developerId) {
@@ -729,6 +734,7 @@ function createExtensionShopServer(options = {}) {
       redirect(res, '/developer/login');
       return null;
     }
+    touchDeveloper(developer);
     return { developer, session };
   }
 
@@ -1888,6 +1894,8 @@ function createExtensionShopServer(options = {}) {
     }
     store.mutate(() => {
       ext.status = ext.status === 'published' ? 'unpublished' : 'published';
+      ext.draftReason = '';
+      ext.updatedAt = isoNow();
     });
     setFlash(req, 'success', ext.status === 'published' ? 'Extension published.' : 'Extension unpublished.');
     redirect(res, '/admin/published');
@@ -1923,9 +1931,42 @@ function createExtensionShopServer(options = {}) {
       pendingCount: pendingCount(),
       developers: store.data.developers,
       counts,
+      extensions: store.data.extensions,
+      deletedDevelopers: store.data.deletedDevelopers || [],
       notice: flash.notice,
       errorMessage: flash.errorMessage
     }), method);
+  }
+
+  async function handleAdminDeveloperReactivatePost(req, res, ctx, dev, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (dev.status === 'active') {
+      setFlash(req, 'success', `${dev.username} is already active.`);
+      redirect(res, '/admin/developers');
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === dev.id);
+      if (!target) return;
+      target.status = 'active';
+      target.lastActiveAt = isoNow();
+      target.warningSentAt = '';
+      target.deactivatedAt = '';
+      target.updatedAt = isoNow();
+    });
+    logger.log(`Developer account reactivated by admin: ${dev.username}`);
+    setFlash(req, 'success', `${dev.username} is active again. Their extensions are still drafts until the developer publishes them.`);
+    redirect(res, '/admin/developers');
   }
 
   // ---------------------------------------------------------------------
@@ -2010,6 +2051,199 @@ function createExtensionShopServer(options = {}) {
     });
     const developer = store.findDeveloperById(found.developer.id);
     sendHtml(res, 200, developerPages.renderUnsubscribe({ config, developer, done: true }), method);
+  }
+
+  // ---------------------------------------------------------------------
+  // Developer account lifecycle: idle check and reactivate by email link
+  // ---------------------------------------------------------------------
+  function findReactivateDeveloper(token) {
+    const developerId = emailService.verifyToken(token, 'reactivate');
+    if (!developerId) return null;
+    return store.findDeveloperById(developerId);
+  }
+
+  function reactivateErrorPage(res, config, method, status = 400) {
+    const html = developerPages.messagePage({
+      config,
+      title: 'Reactivate account',
+      heading: 'This reactivate link is not valid or has expired',
+      message: 'Open the newest email about your account and use its reactivate link, or log in to reactivate your account.',
+      linkHref: '/developer/login',
+      linkLabel: 'Log in'
+    });
+    sendHtml(res, status, html, method);
+  }
+
+  function alreadyActivePage(res, config, method) {
+    const html = developerPages.messagePage({
+      config,
+      title: 'Reactivate account',
+      heading: 'Your account is already active',
+      message: 'Log in to open your developer dashboard.',
+      linkHref: '/developer/login',
+      linkLabel: 'Log in'
+    });
+    sendHtml(res, 200, html, method);
+  }
+
+  function handleDeveloperReactivateGet(req, res, method, token) {
+    const developer = findReactivateDeveloper(token);
+    if (!developer) return reactivateErrorPage(res, config, method, 400);
+    if (developer.status === 'active') return alreadyActivePage(res, config, method);
+    sendHtml(res, 200, developerPages.renderReactivate({ config, developer, token }), method);
+  }
+
+  async function handleDeveloperReactivatePost(req, res, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      return reactivateErrorPage(res, config, method, 400);
+    }
+    const token = fieldValue(parsed.fields, 'token');
+    const developer = findReactivateDeveloper(token);
+    if (!developer) return reactivateErrorPage(res, config, method, 400);
+    if (developer.status === 'active') return alreadyActivePage(res, config, method);
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === developer.id);
+      if (!target) return;
+      target.status = 'active';
+      target.lastActiveAt = isoNow();
+      target.warningSentAt = '';
+      target.deactivatedAt = '';
+      target.updatedAt = isoNow();
+    });
+    logger.log(`Developer account reactivated by email link: ${developer.username}`);
+    const updated = store.findDeveloperById(developer.id) || developer;
+    const { session } = readDevSession(req);
+    const fresh = session ? devSessions.rotate(session.id, { userId: developer.id }) : devSessions.create({ userId: developer.id });
+    fresh.flash = { type: 'success', message: 'Your account is active again. Your extensions are still drafts; publish each one from its page when you are ready.' };
+    sendHtml(res, 200, developerPages.renderReactivated({ config, developer: updated }), method, { 'Set-Cookie': devSessionCookie(fresh.id) });
+  }
+
+  function idleDeveloperMs(developer) {
+    const last = Date.parse(developer.lastActiveAt || developer.createdAt || '');
+    return Number.isFinite(last) ? now() - last : null;
+  }
+
+  async function warnIdleDeveloper(dev) {
+    let marked = false;
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === dev.id);
+      if (!target || target.status !== 'active' || target.warningSentAt) return;
+      target.warningSentAt = isoNow();
+      target.updatedAt = isoNow();
+      marked = true;
+    });
+    if (!marked) return;
+    logger.log(`Developer closing warning saved: ${dev.username}`);
+    const updated = store.findDeveloperById(dev.id);
+    if (!updated) return;
+    const lastMs = Date.parse(updated.lastActiveAt || updated.createdAt || '');
+    const deactivationAt = Number.isFinite(lastMs)
+      ? new Date(lastMs + config.developerDeactivateDays * LIFECYCLE_DAY_MS).toISOString()
+      : '';
+    await emailService.sendToDeveloper(updated, 'closing_warning', {
+      lastActiveAt: updated.lastActiveAt || updated.createdAt || '',
+      deactivationAt
+    });
+  }
+
+  async function deactivateIdleDeveloper(dev) {
+    let changed = false;
+    const moved = [];
+    store.mutate((data) => {
+      const target = data.developers.find((item) => item.id === dev.id);
+      if (!target || target.status !== 'active') return;
+      target.status = 'deactivated';
+      target.deactivatedAt = isoNow();
+      target.updatedAt = isoNow();
+      changed = true;
+      for (const ext of data.extensions) {
+        if (ext.ownerId !== dev.id) continue;
+        if (ext.status === 'published') {
+          ext.status = 'unpublished';
+          ext.draftReason = 'deactivation';
+          ext.updatedAt = isoNow();
+          moved.push(ext.name);
+        }
+      }
+    });
+    if (!changed) return;
+    logger.log(`Developer account deactivated after ${config.developerDeactivateDays} days idle: ${dev.username}; ${moved.length} extension(s) moved to draft`);
+    const updated = store.findDeveloperById(dev.id);
+    if (updated) await emailService.sendToDeveloper(updated, 'deactivated', {});
+  }
+
+  async function deleteIdleDeveloper(dev) {
+    const snapshot = { ...dev };
+    // Send the deleted email first, while the account data is still here.
+    await emailService.sendToDeveloper(snapshot, 'deleted', {});
+    let removed = false;
+    store.mutate((data) => {
+      const index = data.developers.findIndex((item) => item.id === dev.id);
+      if (index < 0) return;
+      data.developers.splice(index, 1);
+      removed = true;
+      for (const ext of data.extensions) {
+        if (ext.ownerId !== dev.id) continue;
+        if (ext.status === 'published') {
+          ext.status = 'unpublished';
+          ext.draftReason = 'deactivation';
+          ext.updatedAt = isoNow();
+        }
+        ext.ownerId = null;
+      }
+      if (!Array.isArray(data.deletedDevelopers)) data.deletedDevelopers = [];
+      data.deletedDevelopers.push({
+        id: dev.id,
+        username: dev.username,
+        status: 'deleted',
+        lastActiveAt: dev.lastActiveAt || dev.createdAt || '',
+        deletedAt: isoNow()
+      });
+      while (data.deletedDevelopers.length > 500) data.deletedDevelopers.shift();
+    });
+    if (!removed) return;
+    for (const [sessionId, session] of devSessions.sessions) {
+      if (session.userId === dev.id) devSessions.destroy(sessionId);
+    }
+    logger.log(`Developer account deleted after ${config.developerDeleteDays} days idle: ${dev.username}; extensions kept in draft with owner cleared`);
+  }
+
+  async function runDeveloperLifecycleOnce() {
+    const warningMs = config.developerWarningDays * LIFECYCLE_DAY_MS;
+    const deactivateMs = config.developerDeactivateDays * LIFECYCLE_DAY_MS;
+    const deleteMs = config.developerDeleteDays * LIFECYCLE_DAY_MS;
+    const developers = store.data.developers.slice();
+    for (const dev of developers) {
+      const idleMs = idleDeveloperMs(dev);
+      if (idleMs === null || idleMs < warningMs) continue;
+      // Deepest rule first: past the delete window the account is deleted,
+      // past the deactivate window it is deactivated, otherwise it gets one warning.
+      if (idleMs >= deleteMs) {
+        await deleteIdleDeveloper(dev);
+        continue;
+      }
+      if (dev.status === 'deactivated') continue;
+      if (dev.status !== 'active') continue;
+      if (idleMs >= deactivateMs) {
+        await deactivateIdleDeveloper(dev);
+        continue;
+      }
+      if (!dev.warningSentAt) await warnIdleDeveloper(dev);
+    }
+  }
+
+  let lifecycleInFlight = null;
+  function runDeveloperLifecycle() {
+    if (lifecycleInFlight) return lifecycleInFlight;
+    lifecycleInFlight = runDeveloperLifecycleOnce()
+      .catch((error) => {
+        logger.error(`Developer lifecycle check failed: ${error && error.message ? error.message : 'unknown error'}`);
+      })
+      .finally(() => { lifecycleInFlight = null; });
+    return lifecycleInFlight;
   }
 
   async function handleAdminDeveloperVerifyPost(req, res, ctx, dev, method) {
@@ -2151,7 +2385,8 @@ function createExtensionShopServer(options = {}) {
     const { account, authIdPlain } = developersLib.createDeveloperAccount({
       username: validation.values.username,
       password: validation.values.password,
-      email: validation.values.email
+      email: validation.values.email,
+      nowIso: isoNow()
     });
     account.emailSubscribed = validation.emailSubscribed;
     store.mutate((data) => { data.developers.push(account); });
@@ -2218,7 +2453,8 @@ function createExtensionShopServer(options = {}) {
       return;
     }
     const developer = store.findDeveloperByUsername(username);
-    const ok = developer && developer.status === 'active' && developersLib.verifyDeveloperLogin(developer, {
+    const canLogIn = developer && (developer.status === 'active' || developer.status === 'deactivated');
+    const ok = canLogIn && developersLib.verifyDeveloperLogin(developer, {
       password,
       authId,
       code,
@@ -2235,11 +2471,23 @@ function createExtensionShopServer(options = {}) {
       return;
     }
     for (const key of keys) loginFailures.delete(key);
+    const wasDeactivated = developer.status === 'deactivated';
     store.mutate((data) => {
       const target = data.developers.find((item) => item.id === developer.id);
-      if (target) target.lastActiveAt = isoNow();
+      if (!target) return;
+      target.lastActiveAt = isoNow();
+      if (target.status === 'deactivated') {
+        target.status = 'active';
+        target.warningSentAt = '';
+        target.deactivatedAt = '';
+      }
+      target.updatedAt = isoNow();
     });
+    if (wasDeactivated) logger.log(`Developer account reactivated by login: ${developer.username}`);
     const fresh = devSessions.rotate(session.id, { userId: developer.id });
+    if (wasDeactivated) {
+      fresh.flash = { type: 'success', message: 'Your account is active again. Your extensions are still drafts; publish each one from its page when you are ready.' };
+    }
     redirect(res, '/developer', { 'Set-Cookie': devSessionCookie(fresh.id) });
   }
 
@@ -2354,7 +2602,7 @@ function createExtensionShopServer(options = {}) {
     session.webauthn = {
       type: 'login',
       challenge,
-      developerId: developer && developer.status === 'active' ? developer.id : null,
+      developerId: developer && (developer.status === 'active' || developer.status === 'deactivated') ? developer.id : null,
       expiresAt: now() + 5 * 60 * 1000
     };
     const passkeys = developer ? (developer.passkeys || []) : [];
@@ -2391,7 +2639,7 @@ function createExtensionShopServer(options = {}) {
     const developer = store.findDeveloperById(pending.developerId);
     const credential = body.response || {};
     const rawId = typeof credential.id === 'string' ? credential.id : '';
-    const passkey = developer && developer.status === 'active'
+    const passkey = developer && (developer.status === 'active' || developer.status === 'deactivated')
       ? (developer.passkeys || []).find((item) => item.id === rawId)
       : null;
     const { origin, rpId } = webauthnSettings();
@@ -2414,14 +2662,25 @@ function createExtensionShopServer(options = {}) {
       return sendJson(res, 401, { ok: false, message: 'That passkey could not log you in. Try again or use your password.' });
     }
     for (const key of keys) loginFailures.delete(key);
+    const wasDeactivated = developer.status === 'deactivated';
     store.mutate((data) => {
       const target = data.developers.find((item) => item.id === developer.id);
       if (!target) return;
       const stored = (target.passkeys || []).find((item) => item.id === passkey.id);
       if (stored) stored.counter = verified.signCount;
       target.lastActiveAt = isoNow();
+      if (target.status === 'deactivated') {
+        target.status = 'active';
+        target.warningSentAt = '';
+        target.deactivatedAt = '';
+      }
+      target.updatedAt = isoNow();
     });
+    if (wasDeactivated) logger.log(`Developer account reactivated by login: ${developer.username}`);
     const fresh = devSessions.rotate(session.id, { userId: developer.id });
+    if (wasDeactivated) {
+      fresh.flash = { type: 'success', message: 'Your account is active again. Your extensions are still drafts; publish each one from its page when you are ready.' };
+    }
     sendJson(res, 200, { ok: true, redirect: '/developer' }, { 'Set-Cookie': devSessionCookie(fresh.id) });
   }
 
@@ -2458,7 +2717,7 @@ function createExtensionShopServer(options = {}) {
         version: ext.version,
         downloads: ext.downloads.total,
         updatedAt: ext.updatedAt,
-        note: '',
+        note: ext.status !== 'published' && ext.draftReason === 'deactivation' ? 'Draft after account deactivation. Open it to publish again.' : '',
         versionNote: pendingVersion ? 'New version waiting for review' : ''
       });
     }
@@ -2815,6 +3074,45 @@ function createExtensionShopServer(options = {}) {
     }
     touchDeveloper(ctx.developer);
     setDevFlash(req, 'success', `Version ${newVersion} was sent to the admin review queue.`);
+    redirect(res, `/developer/extensions/${ext.id}`);
+  }
+
+  async function handleDeveloperPublishPost(req, res, ctx, id, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      developerForbiddenPage(res, config);
+      return;
+    }
+    const ext = findOwnedExtension(ctx.developer.id, id);
+    if (!ext) {
+      developerNotFoundPage(res, config, method);
+      return;
+    }
+    if (ext.status === 'published') {
+      setDevFlash(req, 'success', 'This extension is already live.');
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+    if (ext.draftReason !== 'deactivation') {
+      setDevFlash(req, 'error', 'This extension is hidden by the admin and cannot be published from here.');
+      redirect(res, `/developer/extensions/${ext.id}`);
+      return;
+    }
+    store.mutate((data) => {
+      const target = data.extensions.find((item) => item.id === ext.id && item.ownerId === ctx.developer.id);
+      if (!target) return;
+      target.status = 'published';
+      target.draftReason = '';
+      target.updatedAt = isoNow();
+    });
+    touchDeveloper(ctx.developer);
+    setDevFlash(req, 'success', 'Extension published again.');
     redirect(res, `/developer/extensions/${ext.id}`);
   }
 
@@ -3326,6 +3624,19 @@ function createExtensionShopServer(options = {}) {
       return handleAdminDeveloperVerifyPost(req, res, ctx, dev, method);
     }
 
+    const adminDeveloperReactivateMatch = /^\/admin\/developers\/([a-f0-9]+)\/reactivate$/.exec(pathname);
+    if (adminDeveloperReactivateMatch) {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      const dev = store.findDeveloperById(adminDeveloperReactivateMatch[1]);
+      if (!dev) {
+        sendHtml(res, 404, adminPages.adminMessagePage({ config, title: 'Not found', heading: 'Developer not found', message: 'That developer account does not exist.', linkHref: '/admin/developers', linkLabel: 'Back to developers' }), method);
+        return;
+      }
+      return handleAdminDeveloperReactivatePost(req, res, ctx, dev, method);
+    }
+
     if (pathname === '/admin/page-edits') {
       if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
       const ctx = requireAdmin(req, res);
@@ -3359,7 +3670,13 @@ function createExtensionShopServer(options = {}) {
       });
       return sendHtml(res, 404, html, method);
     }
-    // Unsubscribe links work without a login: the signed token is the proof.
+    // Reactivate and unsubscribe links work without a login: the signed token is the proof.
+    if (pathname === '/developer/reactivate') {
+      if (method === 'GET' || method === 'HEAD') return handleDeveloperReactivateGet(req, res, method, url.searchParams.get('token') || '');
+      if (method === 'POST') return handleDeveloperReactivatePost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
     if (pathname === '/developer/unsubscribe') {
       if (method === 'GET' || method === 'HEAD') return handleDeveloperUnsubscribeGet(req, res, method, url.searchParams.get('token') || '');
       if (method === 'POST') return handleDeveloperUnsubscribePost(req, res, method);
@@ -3469,7 +3786,7 @@ function createExtensionShopServer(options = {}) {
       return handleDeveloperPasskeyDeletePost(req, res, ctx, method);
     }
 
-    const devExtMatch = /^\/developer\/extensions\/([a-f0-9]+)(?:\/(page|version))?$/.exec(pathname);
+    const devExtMatch = /^\/developer\/extensions\/([a-f0-9]+)(?:\/(page|version|publish))?$/.exec(pathname);
     if (devExtMatch) {
       const id = devExtMatch[1];
       const action = devExtMatch[2] || '';
@@ -3485,6 +3802,7 @@ function createExtensionShopServer(options = {}) {
       const ctx = requireDeveloper(req, res);
       if (!ctx) return;
       if (action === 'page') return handleDeveloperPageEditPost(req, res, ctx, id, method);
+      if (action === 'publish') return handleDeveloperPublishPost(req, res, ctx, id, method);
       return handleDeveloperVersionPost(req, res, ctx, id, method);
     }
 
@@ -3537,6 +3855,19 @@ function createExtensionShopServer(options = {}) {
 
   // Start clean: drop upload files that no record points to (for example after
   // a crash between writing a file and saving the store).
+  // Developer account lifecycle: one check when the server starts and then
+  // about once a day. The timer is cleared when the server closes.
+  const developerLifecycleTimer = setInterval(() => {
+    runDeveloperLifecycle();
+  }, DEVELOPER_LIFECYCLE_INTERVAL_MS);
+  if (typeof developerLifecycleTimer.unref === 'function') developerLifecycleTimer.unref();
+  server.on('close', () => clearInterval(developerLifecycleTimer));
+  server.runDeveloperLifecycle = runDeveloperLifecycle;
+  server.lifecycleReady = Promise.resolve();
+  server.once('listening', () => {
+    server.lifecycleReady = runDeveloperLifecycle();
+  });
+
   cleanupOrphanUploads();
 
   server.store = store;

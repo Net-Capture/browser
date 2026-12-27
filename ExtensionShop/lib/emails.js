@@ -16,6 +16,7 @@ const MAX_QUEUE = 1000;
 
 const PURPOSE_UNSUBSCRIBE = 'unsubscribe';
 const PURPOSE_REACTIVATE = 'reactivate';
+const REACTIVATE_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 const COLORS = {
   page: '#0b0c11',
@@ -225,19 +226,29 @@ function createEmailService({ config, store, fetchImpl, logger = console, now = 
     return store.data.email.secret;
   }
 
-  function sign(developerId, purpose) {
-    return crypto.createHmac('sha256', secret()).update(`${purpose}:${developerId}`).digest('base64url');
+  function sign(developerId, purpose, expiresAt = '') {
+    const payload = expiresAt ? `${purpose}:${developerId}:${expiresAt}` : `${purpose}:${developerId}`;
+    return crypto.createHmac('sha256', secret()).update(payload).digest('base64url');
   }
 
-  function signToken(developerId, purpose = PURPOSE_UNSUBSCRIBE) {
+  // Tokens are `<id>.<signature>` or, with an expiry, `<id>.<expiresAtMs>.<signature>`.
+  function signToken(developerId, purpose = PURPOSE_UNSUBSCRIBE, options = {}) {
     if (!developerId) return '';
     const encodedId = Buffer.from(String(developerId), 'utf8').toString('base64url');
+    const expiresAt = Number.isFinite(options.expiresAt) && options.expiresAt > 0 ? Math.floor(options.expiresAt) : 0;
+    if (expiresAt) return `${encodedId}.${expiresAt}.${sign(developerId, purpose, expiresAt)}`;
     return `${encodedId}.${sign(developerId, purpose)}`;
   }
 
   function verifyToken(token, purpose = PURPOSE_UNSUBSCRIBE) {
-    if (typeof token !== 'string' || !token.includes('.')) return null;
-    const [encodedId, signature] = token.split('.');
+    if (typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length !== 2 && parts.length !== 3) return null;
+    const encodedId = parts[0];
+    const hasExpiry = parts.length === 3;
+    const expiresAt = hasExpiry ? Number(parts[1]) : 0;
+    const signature = hasExpiry ? parts[2] : parts[1];
+    if (hasExpiry && (!Number.isFinite(expiresAt) || expiresAt <= 0)) return null;
     if (!encodedId || !signature) return null;
     let developerId;
     try {
@@ -246,10 +257,11 @@ function createEmailService({ config, store, fetchImpl, logger = console, now = 
       return null;
     }
     if (!developerId) return null;
-    const expected = sign(developerId, purpose);
+    const expected = sign(developerId, purpose, hasExpiry ? expiresAt : '');
     const given = Buffer.from(signature);
     const wanted = Buffer.from(expected);
     if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return null;
+    if (hasExpiry && now() > expiresAt) return null;
     return developerId;
   }
 
@@ -258,7 +270,8 @@ function createEmailService({ config, store, fetchImpl, logger = console, now = 
   }
 
   function reactivateUrl(developerId) {
-    return `${config.siteUrl}/developer/reactivate?token=${encodeURIComponent(signToken(developerId, PURPOSE_REACTIVATE))}`;
+    const token = signToken(developerId, PURPOSE_REACTIVATE, { expiresAt: now() + REACTIVATE_TOKEN_TTL_MS });
+    return `${config.siteUrl}/developer/reactivate?token=${encodeURIComponent(token)}`;
   }
 
   function isSubscribed(developer) {

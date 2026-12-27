@@ -400,7 +400,10 @@ function statusBadge(status) {
     approved: 'nb-badge--success',
     rejected: 'nb-badge--danger',
     published: 'nb-badge--success',
-    unpublished: 'nb-badge--warning'
+    unpublished: 'nb-badge--warning',
+    active: 'nb-badge--success',
+    deactivated: 'nb-badge--warning',
+    deleted: ''
   };
   return `<span class="nb-badge ${map[status] || ''}">${escapeHtml(status)}</span>`;
 }
@@ -714,7 +717,7 @@ function renderPublishedList({ config, csrf, admin, extensions, pendingCount, no
         `<td>${escapeHtml(ext.category)}</td>`,
         `<td>${owner ? escapeHtml(owner) : '—'}</td>`,
         `<td>${escapeHtml(ext.version)}</td>`,
-        `<td>${statusBadge(ext.status)}</td>`,
+        `<td>${statusBadge(ext.status)}${ext.status !== 'published' && ext.draftReason === 'deactivation' ? ' <span class="nb-badge nb-badge--warning">draft from deactivation</span>' : ''}</td>`,
         `<td class="cell-num">${formatNumber(ext.downloads.total)}</td>`,
         `<td>${formatDate(ext.updatedAt)}</td>`,
         `<td class="cell-actions">`,
@@ -936,36 +939,60 @@ function renderPageEdits({ config, csrf, admin, pendingCount, edits, extensions 
   return adminLayout({ title: 'Page edits', admin, active: 'page-edits', pendingCount, csrf, config, content });
 }
 
-function renderDevelopers({ config, csrf, admin, pendingCount, developers = [], counts = {}, notice, errorMessage }) {
+function renderDevelopers({ config, csrf, admin, pendingCount, developers = [], counts = {}, extensions = [], deletedDevelopers = [], notice, errorMessage }) {
   const ordered = developers.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  const rows = ordered.length
-    ? ordered.map((dev) => {
-      const count = counts[dev.id] || 0;
-      const security = [
-        `auth ID ${dev.authIdEnabled ? 'on' : 'off'}`,
-        `2FA ${dev.totp && dev.totp.confirmed ? 'on' : 'off'}`,
-        `${Array.isArray(dev.passkeys) ? dev.passkeys.length : 0} passkey${(dev.passkeys || []).length === 1 ? '' : 's'}`
-      ].join(' · ');
-      return [
-        '<tr>',
-        `<td><strong>${escapeHtml(dev.username)}</strong><p class="nb-hint">${escapeHtml(security)}</p></td>`,
-        `<td>${dev.email ? `${escapeHtml(dev.email)}<p class="nb-hint">${dev.emailSubscribed ? 'subscribed' : 'not subscribed'}</p>` : '—'}</td>`,
-        `<td>${escapeHtml(dev.status || 'active')}</td>`,
-        `<td>${dev.verified ? '<span class="nb-badge nb-badge--success">verified</span>' : '<span class="nb-badge">standard</span>'}</td>`,
-        `<td class="cell-num">${count} / 5</td>`,
-        `<td>${formatDate(dev.lastActiveAt || dev.createdAt)}</td>`,
-        `<td><form method="post" action="/admin/developers/${escapeHtml(dev.id)}/verify"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn ${dev.verified ? 'nb-btn--secondary' : 'nb-btn--success'} nb-btn--sm">${dev.verified ? 'Unverify' : 'Verify developer'}</button></form></td>`,
-        '</tr>'
-      ].join('');
-    }).join('\n')
-    : '<tr><td colspan="7" class="table-empty">No developer accounts yet.</td></tr>';
+  const activeRows = ordered.map((dev) => {
+    const count = counts[dev.id] || 0;
+    const security = [
+      `auth ID ${dev.authIdEnabled ? 'on' : 'off'}`,
+      `2FA ${dev.totp && dev.totp.confirmed ? 'on' : 'off'}`,
+      `${Array.isArray(dev.passkeys) ? dev.passkeys.length : 0} passkey${(dev.passkeys || []).length === 1 ? '' : 's'}`
+    ].join(' · ');
+    const deactivationDrafts = extensions
+      .filter((ext) => ext.ownerId === dev.id && ext.status !== 'published' && ext.draftReason === 'deactivation')
+      .map((ext) => ext.name);
+    const draftHint = deactivationDrafts.length
+      ? `<p class="nb-hint">In draft from deactivation: ${escapeHtml(deactivationDrafts.join(', '))}</p>`
+      : '';
+    const reactivate = dev.status === 'deactivated'
+      ? `<form method="post" action="/admin/developers/${escapeHtml(dev.id)}/reactivate"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--primary nb-btn--sm">Reactivate</button></form>`
+      : '';
+    return [
+      '<tr>',
+      `<td><strong>${escapeHtml(dev.username)}</strong><p class="nb-hint">${escapeHtml(security)}</p></td>`,
+      `<td>${dev.email ? `${escapeHtml(dev.email)}<p class="nb-hint">${dev.emailSubscribed ? 'subscribed' : 'not subscribed'}</p>` : '—'}</td>`,
+      `<td>${statusBadge(dev.status || 'active')}</td>`,
+      `<td>${dev.verified ? '<span class="nb-badge nb-badge--success">verified</span>' : '<span class="nb-badge">standard</span>'}</td>`,
+      `<td class="cell-num">${count} / 5${draftHint}</td>`,
+      `<td>${formatDate(dev.lastActiveAt || dev.createdAt)}</td>`,
+      `<td class="cell-actions"><form method="post" action="/admin/developers/${escapeHtml(dev.id)}/verify"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn ${dev.verified ? 'nb-btn--secondary' : 'nb-btn--success'} nb-btn--sm">${dev.verified ? 'Unverify' : 'Verify developer'}</button></form>${reactivate}</td>`,
+      '</tr>'
+    ].join('');
+  });
+
+  const deletedRows = deletedDevelopers.slice()
+    .sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)))
+    .map((dev) => [
+      '<tr>',
+      `<td><strong>${escapeHtml(dev.username || 'Deleted developer')}</strong><p class="nb-hint">deleted ${escapeHtml(formatDate(dev.deletedAt))}</p></td>`,
+      '<td>—</td>',
+      `<td>${statusBadge('deleted')}</td>`,
+      '<td>—</td>',
+      '<td class="cell-num">—</td>',
+      `<td>${escapeHtml(formatDate(dev.lastActiveAt))}</td>`,
+      '<td></td>',
+      '</tr>'
+    ].join(''));
+
+  const allRows = activeRows.concat(deletedRows).join('\n');
+  const rows = allRows || '<tr><td colspan="7" class="table-empty">No developer accounts yet.</td></tr>';
 
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
     '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
     '    <h1 class="page-title">Developer accounts</h1>',
-    '    <p class="shop-lede">Verified developers can publish new versions without approval. New extensions always need approval.</p>',
+    '    <p class="shop-lede">Verified developers can publish new versions without approval. New extensions always need approval. Deactivated accounts keep their extensions in draft.</p>',
     '  </div>',
     noticeHtml(notice, errorMessage),
     '  <div class="nb-card admin-card">',

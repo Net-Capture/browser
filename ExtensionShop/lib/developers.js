@@ -66,10 +66,10 @@ function totpEnabled(developer) {
   return Boolean(developer && developer.totp && developer.totp.confirmed && developer.totp.secret);
 }
 
-function createDeveloperAccount({ username, password, email = '' }) {
+function createDeveloperAccount({ username, password, email = '', nowIso = '' }) {
   const { salt, hash } = hashPassword(password);
   const auth = createAuthId();
-  const iso = new Date().toISOString();
+  const iso = nowIso || new Date().toISOString();
   return {
     account: {
       id: randomId(),
@@ -85,6 +85,8 @@ function createDeveloperAccount({ username, password, email = '' }) {
       emailSubscribed: Boolean(email),
       status: 'active',
       verified: false,
+      warningSentAt: '',
+      deactivatedAt: '',
       lastActiveAt: iso,
       createdAt: iso,
       updatedAt: iso

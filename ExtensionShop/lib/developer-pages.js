@@ -428,7 +428,15 @@ function renderExtensionDetail({
     noticeHtml(notice, errorMessage),
     ext.status === 'published'
       ? `  <p class="admin-help"><a class="section-link" href="/extensions/${escapeHtml(ext.slug)}" target="_blank" rel="noopener">View public page →</a></p>`
-      : '  <div class="form-status is-info" role="note">This extension is hidden by the admin. Page edits are saved, but it stays hidden until the admin publishes it again.</div>',
+      : ext.draftReason === 'deactivation'
+        ? [
+          '  <div class="form-status is-info" role="note">This extension is in draft because your account was deactivated. Publish it again when you are ready.</div>',
+          `  <form method="post" action="/developer/extensions/${escapeHtml(ext.id)}/publish" class="form-actions">`,
+          `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+          '    <button type="submit" class="nb-btn nb-btn--primary">Publish extension again</button>',
+          '  </form>'
+        ].join('\n')
+        : '  <div class="form-status is-info" role="note">This extension is hidden by the admin. Page edits are saved, but it stays hidden until the admin publishes it again.</div>',
     pageFields({
       values: { ...ext },
       errors,
@@ -629,6 +637,38 @@ function renderUnsubscribe({ config, token = '', developer = null, done = false,
   return developerLayout({ title: 'Unsubscribe', developer: null, active: '', csrf: '', content, config });
 }
 
+function renderReactivate({ config, developer, token }) {
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Account</span>',
+    '    <h1 class="page-title">Reactivate your developer account</h1>',
+    `    <p class="shop-lede install-lede">Reactivate <strong>${escapeHtml(developer.username)}</strong>? Your extensions stay in draft until you publish them again.</p>`,
+    '    <form method="post" action="/developer/reactivate" class="shop-form">',
+    `      <input type="hidden" name="token" value="${escapeHtml(token)}">`,
+    '      <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Reactivate account</button></div>',
+    '    </form>',
+    '    <p class="nb-hint">No login is needed for this link. You will be logged in after reactivating.</p>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+  return developerLayout({ title: 'Reactivate account', developer: null, active: '', csrf: '', content, config });
+}
+
+function renderReactivated({ config, developer }) {
+  const content = [
+    '<div class="install-wrap">',
+    '  <div class="nb-card install-card">',
+    '    <span class="nb-badge nb-badge--success shop-eyebrow">Account</span>',
+    '    <h1 class="page-title">Your account is active again</h1>',
+    `    <p class="shop-lede install-lede">Welcome back, ${escapeHtml(developer.username)}. Your extensions are still drafts. Open each extension from your dashboard and publish it again when you are ready.</p>`,
+    '    <div class="install-actions"><a class="nb-btn nb-btn--primary nb-btn--lg" href="/developer">Go to your dashboard</a></div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+  return developerLayout({ title: 'Account reactivated', developer: null, active: '', csrf: '', content, config });
+}
+
 module.exports = {
   developerHeader,
   developerLayout,
@@ -642,5 +682,7 @@ module.exports = {
   renderExtensionDetail,
   renderSettings,
   renderUnsubscribe,
+  renderReactivate,
+  renderReactivated,
   statusBadge
 };
