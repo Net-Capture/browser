@@ -28,8 +28,14 @@ Data (the `shop.json` store plus uploaded zips and screenshots) lives in the
 Local run without Docker (from the repo root):
 
 ```sh
-node ExtensionShop/server.js          # http://127.0.0.1:8791/
+npm run extensions                    # http://127.0.0.1:8791/
+npm run extensions -- 9000            # use another port
 ```
+
+`npm run extensions` serves the shop on `127.0.0.1:8791` and sets `SITE_URL`
+to the local address unless you set it yourself. Local data goes to
+`ExtensionShop/data` unless `DATA_DIR` is set. You can also run
+`node ExtensionShop/server.js` directly (it listens on `0.0.0.0:8791`).
 
 `server.js` loads `ExtensionShop/.env` when it exists. Real environment
 variables win over the file. Tests use `node --test`:

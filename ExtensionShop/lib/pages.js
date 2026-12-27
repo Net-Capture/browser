@@ -96,23 +96,12 @@ function renderHome({ store, nowMs, config }) {
     '<div class="shop-wrap">',
     '  <section class="shop-hero">',
     '    <div class="shop-hero-copy">',
-    '      <span class="nb-badge nb-badge--accent shop-eyebrow">Napture Extension Shop</span>',
     '      <h1 class="shop-title">Extensions for Napture.</h1>',
     '      <p class="shop-lede">Add tools, themes and small helpers to your browser. Install straight from Napture, or share your own extension with everyone.</p>',
     '      <div class="shop-actions">',
     '        <a class="nb-btn nb-btn--primary nb-btn--lg" href="/extensions">Browse extensions</a>',
     '        <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/publish">Publish your extension</a>',
     '      </div>',
-    '    </div>',
-    '    <div class="shop-hero-panel nb-card nb-card--glass" aria-hidden="true">',
-    '      <div class="hero-panel-head">',
-    '        <span class="hero-panel-dot"></span>',
-    '        <span>Napture Extension Shop</span>',
-    '        <span class="hero-panel-state">Open</span>',
-    '      </div>',
-    '      <div class="hero-panel-row"><span>Manifest V3 extensions</span><span class="hero-panel-meta">Checked by hand</span></div>',
-    '      <div class="hero-panel-row"><span>Install in Napture</span><span class="hero-panel-meta">One click</span></div>',
-    '      <div class="hero-panel-row"><span>Manual download</span><span class="hero-panel-meta">.zip</span></div>',
     '    </div>',
     '  </section>',
 
@@ -171,7 +160,6 @@ function renderBrowse({ store, config, query, category }) {
   const content = [
     '<div class="shop-wrap">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Browse</span>',
     '    <h1 class="page-title">All extensions</h1>',
     '    <p class="shop-lede">Search the shop or pick a category.</p>',
     '  </div>',
@@ -216,7 +204,6 @@ function renderExtension({ ext, shotIndex, config }) {
     `    <div class="ext-gallery-col">${gallery}</div>`,
     '    <aside class="ext-side">',
     '      <div class="ext-side-head">',
-    '        <span class="nb-badge nb-badge--accent shop-eyebrow">Extension</span>',
     `        <h1 class="page-title ext-title">${escapeHtml(ext.name)}</h1>`,
     `        <p class="ext-author">by <strong>${escapeHtml(ext.author)}</strong></p>`,
     '      </div>',
@@ -256,7 +243,6 @@ function renderInstall({ ext, config }) {
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Extension install</span>',
     '    <h1 class="page-title">This installs in Napture</h1>',
     `    <p class="shop-lede install-lede"><strong>${escapeHtml(ext.name)}</strong> installs directly in Napture. Open this page in Napture and press Install.</p>`,
     '    <div class="install-actions">',
@@ -359,7 +345,6 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
   const content = [
     '<div class="shop-wrap shop-wrap--narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Publish</span>',
     '    <h1 class="page-title">Publish your extension</h1>',
     '    <p class="shop-lede">Send your extension to the shop. Every submission is checked by hand before it is published.</p>',
     '  </div>',
@@ -383,7 +368,6 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '' }) 
     '      <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button>',
     '      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="/extensions">Cancel</a>',
     '    </div>',
-    '    <p class="nb-hint">No analytics and no tracking. We send only what you enter here.</p>',
     '  </form>',
     '</div>'
   ].filter(Boolean).join('\n');
@@ -424,7 +408,6 @@ function renderNotFound({ config, message = 'This page does not exist.' }) {
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">404</span>',
     '    <h1 class="page-title">Not found</h1>',
     `    <p class="shop-lede install-lede">${escapeHtml(message)}</p>`,
     '    <div class="install-actions">',
