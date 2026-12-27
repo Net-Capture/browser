@@ -2252,7 +2252,8 @@ const { buildSettingsPage, DEFAULT_TOOLBAR_LAYOUT } = require('./settings-ui');
 const extensionHost = require('./extensions');
 // Installs an extension from a Napture Extension Shop link. The download, the
 // confirm dialog and the existing installFromZip path live in main/shop-install.
-const shopInstaller = require('./main/shop-install')({
+const { createShopInstaller } = require('./main/shop-install');
+const shopInstaller = createShopInstaller({
   dialog,
   extensionHost,
   t,
