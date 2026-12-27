@@ -17,6 +17,7 @@ const {
 
 const DEDUPE_WINDOW_MS = 100;
 
+<<<<<<< Updated upstream
 // True when a load failure must not replace the page with an internal screen.
 function isIgnoredFailure(errorCode, validatedURL, isMainFrame, contents) {
   if (Number(errorCode) === -3) return true; // ERR_ABORTED
@@ -25,12 +26,23 @@ function isIgnoredFailure(errorCode, validatedURL, isMainFrame, contents) {
     if (contents._isWarmingUp) return true;
     try {
       if (typeof contents.isDestroyed === 'function' && contents.isDestroyed()) return true;
+=======
+function isIgnoredFailure(errorCode, validatedURL, isMainFrame, options) {
+  if (Number(errorCode) === -3) return true; // ERR_ABORTED
+  if (isMainFrame === false) return true;
+  if (options === true) return true;
+  if (options && typeof options === 'object') {
+    if (options._isWarmingUp || options.warming) return true;
+    try {
+      if (typeof options.isDestroyed === 'function' && options.isDestroyed()) return true;
+>>>>>>> Stashed changes
     } catch (e) {
       return true;
     }
   }
   const url = typeof validatedURL === 'string' ? validatedURL.trim() : '';
   if (!url) return true;
+<<<<<<< Updated upstream
   const lower = url.toLowerCase();
   if (lower === 'about:blank') return true;
   if (parseErrorPageUrl(url)) return true;
@@ -48,11 +60,28 @@ function recordCertificateFailure(certificateExceptions, contentsOrId, url) {
       : (contentsOrId && typeof contentsOrId.id === 'number' ? contentsOrId.id : null);
     if (id === null || typeof url !== 'string' || !url) return false;
     return !!certificateExceptions.recordFailure(id, url);
+=======
+  if (url.toLowerCase() === 'about:blank') return true;
+  // A failure while loading a system page must not loop into another one.
+  if (parseErrorPageUrl(url) || parseNetWatchPageUrl(url)) return true;
+  return false;
+}
+
+function recordCertificateFailure(certificateExceptions, contentsOrId, validatedURL) {
+  if (!certificateExceptions || typeof certificateExceptions.recordFailure !== 'function') return false;
+  try {
+    const webContentsId = typeof contentsOrId === 'number'
+      ? contentsOrId
+      : (contentsOrId && typeof contentsOrId.id === 'number' ? contentsOrId.id : null);
+    if (webContentsId === null || typeof validatedURL !== 'string' || !validatedURL) return false;
+    return !!certificateExceptions.recordFailure(webContentsId, validatedURL);
+>>>>>>> Stashed changes
   } catch (e) {
     return false;
   }
 }
 
+<<<<<<< Updated upstream
 // Watches one WebContents for main-frame failures. A failed web page loads the
 // Napture error screen, or the NetWatch warning when the request was blocked.
 // Paired did-fail-provisional-load/did-fail-load events for one failure load
@@ -68,6 +97,17 @@ function attachLoadFailureHandler(contents, options) {
   const checkCertificateError = typeof deps.isCertificateErrorCode === 'function' ? deps.isCertificateErrorCode : isCertificateErrorCode;
   const schedule = typeof deps.schedule === 'function' ? deps.schedule : (fn) => setImmediate(fn);
   const now = typeof deps.now === 'function' ? deps.now : () => Date.now();
+=======
+function attachLoadFailureHandler(contents, options = {}) {
+  if (!contents || typeof contents.on !== 'function') return null;
+  const opts = options && typeof options === 'object' ? options : {};
+  const schedule = typeof opts.schedule === 'function'
+    ? opts.schedule
+    : (typeof opts.defer === 'function' ? opts.defer : (fn) => setImmediate(fn));
+  const clock = typeof opts.now === 'function' ? opts.now : () => Date.now();
+  let lastKey = '';
+  let lastAt = 0;
+>>>>>>> Stashed changes
 
   let lastFailureKey = '';
   let lastFailureAt = 0;
@@ -81,6 +121,7 @@ function attachLoadFailureHandler(contents, options) {
         const pending = contents.loadURL(targetUrl);
         if (pending && typeof pending.catch === 'function') pending.catch(() => {});
       } catch (e) {}
+<<<<<<< Updated upstream
     });
   };
 
@@ -94,6 +135,24 @@ function attachLoadFailureHandler(contents, options) {
     if (key === lastFailureKey && current - lastFailureAt < DEDUPE_WINDOW_MS) return;
     lastFailureKey = key;
     lastFailureAt = current;
+=======
+    };
+    schedule(run);
+  };
+
+  const handler = (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    const warming = typeof opts.isWarmingUp === 'function' ? !!opts.isWarmingUp() : false;
+    if (isIgnoredFailure(errorCode, validatedURL, isMainFrame, warming ? true : contents)) return false;
+    if (typeof opts.isClosed === 'function' && opts.isClosed()) return false;
+
+    // Electron can report the same failed load through both did-fail-provisional-load
+    // and did-fail-load. Show the system page once for that failure.
+    const now = clock();
+    const key = `${validatedURL}|${errorCode}`;
+    if (key === lastKey && now - lastAt < DEDUPE_WINDOW_MS) return false;
+    lastKey = key;
+    lastAt = now;
+>>>>>>> Stashed changes
 
     if (consumeBlockedLoad) {
       let blocked = null;
