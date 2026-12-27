@@ -813,6 +813,53 @@ describe('glance overlay controller', () => {
     expect(controller.open({ url: 'file:///etc/passwd', openerContents: opener })).toBeNull();
     expect(createdViews).toHaveLength(0);
   });
+
+  it('shows the Napture error page inside the glance when a page cannot be reached', async () => {
+    const { controller, opener, createdViews } = makeHarness();
+    const record = controller.open({ url: 'https://offline.example/page', openerContents: opener });
+    const page = pageOf(createdViews);
+    const overlay = overlayOf(createdViews);
+    const loadURL = page.webContents.loadURL;
+    loadURL.mockClear();
+
+    page.webContents.emit('did-fail-provisional-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://offline.example/page', true);
+    page.webContents.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://offline.example/page', true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(loadURL).toHaveBeenCalledTimes(1);
+    const errorUrl = loadURL.mock.calls[0][0];
+    expect(errorUrl).toContain('napture://error/network?');
+    expect(decodeURIComponent(errorUrl)).toContain('url=https://offline.example/page');
+    expect(decodeURIComponent(errorUrl)).toContain('code=-105');
+
+    page.webContents.getURL = () => errorUrl;
+    page.webContents.emit('did-navigate', {}, errorUrl);
+    expect(record.url).toBe('https://offline.example/page');
+    const state = messagesOf(overlay).filter((message) => message.type === 'state').pop();
+    expect(state.state.address.siteName).toBe('offline.example');
+    expect(state.state.address.path).toBe('/page');
+  });
+
+  it('shows the NetWatch warning page inside the glance when a load is blocked', async () => {
+    const consumeBlockedLoad = jest.fn(() => ({
+      first: true,
+      decision: { suspicious: true, reason: 'blocklist', domain: 'paypa1.com' }
+    }));
+    const { controller, opener, createdViews } = makeHarness({ consumeBlockedLoad });
+    controller.open({ url: 'https://paypa1.com/login', openerContents: opener });
+    const page = pageOf(createdViews);
+    page.webContents.loadURL.mockClear();
+
+    page.webContents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', 'https://paypa1.com/login', true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(page.webContents.loadURL).not.toHaveBeenCalled();
+
+    page.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', 'https://paypa1.com/login', true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(page.webContents.loadURL).toHaveBeenCalledTimes(1);
+    expect(page.webContents.loadURL.mock.calls[0][0]).toContain('napture://netwatch?');
+    expect(page.webContents.loadURL.mock.calls[0][0]).toContain('paypa1.com');
+  });
 });
 
 describe('glance opener handshake', () => {

@@ -1,6 +1,8 @@
 'use strict';
 
 const { isAuthOrSensitiveUrl, unwrapRedirectUrl } = require('../shared-utils');
+const { getDisplayUrl } = require('./error-pages');
+const { attachLoadFailureHandler } = require('./load-failure');
 
 // Glance: a Zen-style preview overlay drawn inside the browser window.
 //
@@ -610,7 +612,7 @@ function createGlanceController(deps) {
     if (!contentsAlive(contents)) return;
     let url = record.url;
     let title = record.title;
-    try { url = contents.getURL() || record.url; } catch (e) {}
+    try { url = getDisplayUrl(contents.getURL()) || record.url; } catch (e) {}
     try { title = contents.getTitle() || ''; } catch (e) {}
     record.url = url;
     record.title = title;
@@ -1039,7 +1041,7 @@ function createGlanceController(deps) {
     let url = record.url || '';
     try {
       const current = record.pageView && contentsAlive(record.pageView.webContents)
-        ? record.pageView.webContents.getURL()
+        ? getDisplayUrl(record.pageView.webContents.getURL())
         : '';
       if (current) url = current;
     } catch (e) {}
@@ -1476,6 +1478,25 @@ function createGlanceController(deps) {
       if (input && input.type === 'keyDown' && input.key === 'Escape') handleEscape(record);
     });
     contents.once('destroyed', () => finalize(record, { keepFocus: true }));
+    attachLoadFailureHandler(contents, {
+      consumeBlockedLoad: (contentsId, url) => {
+        try {
+          return typeof options.consumeBlockedLoad === 'function'
+            ? options.consumeBlockedLoad(contentsId, url)
+            : null;
+        } catch (e) {
+          return null;
+        }
+      },
+      recordCertificateFailure: (contentsId, url) => {
+        try {
+          if (typeof options.recordCertificateFailure === 'function') {
+            options.recordCertificateFailure(contentsId, url);
+          }
+        } catch (e) {}
+      },
+      isClosed: () => record.closed || record.closing
+    });
 
     if (openerContents && typeof openerContents.once === 'function') {
       record.openerDestroyedHandler = () => finalize(record, { keepFocus: true });
