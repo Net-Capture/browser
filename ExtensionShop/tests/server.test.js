@@ -665,6 +665,15 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.ok(!detail.text.includes('asumi@example.com'), 'contact email must stay private');
     const shotTwo = await client.req({ path: '/extensions/tab-notes?shot=1' });
     assert.ok(shotTwo.text.includes('screenshot 2'));
+    // Gallery switches screenshots on the page without a full reload.
+    assert.ok(detail.text.includes('/gallery.js'));
+    assert.ok(detail.text.includes('data-gallery-main'));
+    assert.ok(detail.text.includes('data-gallery-prev'));
+    assert.ok(detail.text.includes('data-gallery-next'));
+    assert.ok(detail.text.includes('data-gallery-thumb="1"'));
+    assert.ok(detail.text.includes(`href="/extensions/tab-notes?shot=1#gallery"`));
+    const shotTwoMain = /<img src="([^"]+)"[^>]*data-gallery-main/.exec(shotTwo.text);
+    assert.ok(shotTwoMain && shotTwoMain[1].includes(ext.screenshots[1].file));
 
     // Install page for non-Napture browsers (after accepting the privacy policy).
     const install = await client.req({ path: '/extensions/tab-notes/install', headers: { Cookie: 'shop_policy=1' } });

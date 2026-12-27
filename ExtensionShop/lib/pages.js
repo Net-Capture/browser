@@ -20,7 +20,7 @@ const {
 } = require('./policy');
 
 const VERIFIED_ICON =
-  '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.6 10.2l3 3 5.8-6" fill="none" stroke="#0b0c11" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.6 10.2l3 3 5.8-6" fill="none" stroke="#0b0c11" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function verifiedAuthorSet(store) {
   const verified = new Set();
@@ -221,10 +221,12 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false, store
 
   const gallery = mainShot
     ? [
-      '<div class="gallery" id="gallery">',
-      `  <div class="gallery-main nb-card"><img src="/media/${escapeHtml(mainShot.file)}" alt="${escapeHtml(ext.name)} screenshot ${index + 1}"></div>`,
+      `<div class="gallery" id="gallery" data-gallery data-gallery-name="${escapeHtml(ext.name)}" tabindex="-1">`,
+      `  <div class="gallery-main nb-card"><img src="/media/${escapeHtml(mainShot.file)}" alt="${escapeHtml(ext.name)} screenshot ${index + 1}" data-gallery-main>${shots.length > 1
+        ? `<button type="button" class="gallery-nav gallery-nav--prev" data-gallery-prev aria-label="Previous screenshot">&#8249;</button><button type="button" class="gallery-nav gallery-nav--next" data-gallery-next aria-label="Next screenshot">&#8250;</button>`
+        : ''}</div>`,
       shots.length > 1
-        ? `  <div class="gallery-thumbs">${shots.map((shot, i) => `<a class="gallery-thumb${i === index ? ' is-active' : ''}" href="/extensions/${escapeHtml(ext.slug)}?shot=${i}#gallery" aria-label="Screenshot ${i + 1}"><img src="/media/${escapeHtml(shot.file)}" alt="" loading="lazy"></a>`).join('')}</div>`
+        ? `  <div class="gallery-thumbs">${shots.map((shot, i) => `<a class="gallery-thumb${i === index ? ' is-active' : ''}" href="/extensions/${escapeHtml(ext.slug)}?shot=${i}#gallery" aria-label="Screenshot ${i + 1}"${i === index ? ' aria-current="true"' : ''} data-gallery-thumb="${i}"><img src="/media/${escapeHtml(shot.file)}" alt="" loading="lazy"></a>`).join('')}</div>`
         : '',
       '</div>'
     ].join('\n')
@@ -273,7 +275,7 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false, store
     description: ext.bio,
     canonicalPath: `/extensions/${ext.slug}`,
     siteUrl: config.siteUrl,
-    scripts: policyAccepted ? [] : ['/policy.js'],
+    scripts: policyAccepted ? ['/gallery.js'] : ['/policy.js', '/gallery.js'],
     content
   });
 }

@@ -813,6 +813,12 @@ test('extensions use the username as first author, support co-authors and verifi
     assert.match(verifiedPage.text, /asuidev<\/strong><span class="author-verified"/);
     const browse = await admin.req({ path: '/extensions' });
     assert.match(browse.text, /asuidev<\/strong><span class="author-verified"/);
+    assert.ok(verifiedPage.text.includes('/gallery.js'));
+
+    // The dashboard shows an Unpublish control for live extensions.
+    const dashLive = await dev.req({ path: '/developer' });
+    assert.ok(dashLive.text.includes(`/developer/extensions/${ext.id}/unpublish`));
+    assert.ok(dashLive.text.includes('>Unpublish</button>'));
 
     // The developer can unpublish the extension and publish it again.
     const unpublish = await postForm(dev, `/developer/extensions/${ext.id}/unpublish`, { _csrf: extCsrf });
@@ -822,6 +828,8 @@ test('extensions use the username as first author, support co-authors and verifi
     assert.equal((await admin.req({ path: '/extensions/draft-tool' })).status, 404);
     const dashUnpublished = await dev.req({ path: '/developer' });
     assert.ok(dashUnpublished.text.includes('Unpublished by you. Open it to publish again.'));
+    assert.ok(dashUnpublished.text.includes(`/developer/extensions/${ext.id}/publish`));
+    assert.ok(dashUnpublished.text.includes('>Publish again</button>'));
     const devUnpublishedPage = await dev.req({ path: `/developer/extensions/${ext.id}` });
     assert.ok(devUnpublishedPage.text.includes('Publish extension again'));
     const republish = await postForm(dev, `/developer/extensions/${ext.id}/publish`, { _csrf: extractCsrf(devUnpublishedPage.text) });

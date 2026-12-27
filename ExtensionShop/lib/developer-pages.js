@@ -226,7 +226,11 @@ function renderDashboard({ config, csrf, developer, items, used, limit, notice, 
         `<td>${escapeHtml(item.version || '')}</td>`,
         `<td class="cell-num">${item.downloads === null ? '—' : formatNumber(item.downloads)}</td>`,
         `<td>${formatDate(item.updatedAt)}</td>`,
-        `<td><a class="nb-btn nb-btn--secondary nb-btn--sm" href="${href}">Edit</a></td>`,
+        `<td class="cell-actions"><a class="nb-btn nb-btn--secondary nb-btn--sm" href="${href}">Edit</a>${item.canUnpublish
+          ? `<form method="post" action="/developer/extensions/${escapeHtml(item.id)}/unpublish" data-confirm="Unpublish this extension? It will be hidden from the shop until you publish it again."><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--secondary nb-btn--sm">Unpublish</button></form>`
+          : ''}${item.canPublish
+          ? `<form method="post" action="/developer/extensions/${escapeHtml(item.id)}/publish"><input type="hidden" name="_csrf" value="${escapeHtml(csrf)}"><button type="submit" class="nb-btn nb-btn--primary nb-btn--sm">Publish again</button></form>`
+          : ''}</td>`,
         '</tr>'
       ].join('');
     }).join('\n')

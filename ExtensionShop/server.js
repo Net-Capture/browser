@@ -2782,6 +2782,8 @@ function createExtensionShopServer(options = {}) {
         slug: ext.slug,
         name: ext.name,
         statusLabel: ext.status === 'published' ? 'live' : 'draft',
+        canUnpublish: ext.status === 'published',
+        canPublish: ext.status !== 'published' && (ext.draftReason === 'deactivation' || ext.draftReason === 'developer'),
         version: ext.version,
         downloads: ext.downloads.total,
         updatedAt: ext.updatedAt,
