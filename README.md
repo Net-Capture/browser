@@ -141,7 +141,7 @@ Install from https://napture.xyz/
 
 Report bugs or Request Features by filling out https://report.napture.xyz/
 
-Check out the new Sync Feature of Napture, Available on 0.28.19 Beta and Higher! https://sync.napture.xyz/
+Check out the new Sync Feature of Napture, Available now for **Free Forever** https://sync.napture.xyz/
 
 ## License & Legal
 
