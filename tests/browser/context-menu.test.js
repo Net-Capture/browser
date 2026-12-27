@@ -515,4 +515,116 @@ describe('Context Menu Handling', () => {
     expect(i18n.t('save_video_frame_as', 'en-US')).toBe('Save video frame as...');
     expect(i18n.t('copy_video_address', 'en-US')).toBe('Copy video address');
   });
+
+  it('opens an anchored menu to the left of a right panel and above a bottom bar', () => {
+    const {
+      MENU_GEOMETRY, menuOuterHeight, menuOuterWidth, menuDepth, menuChainWidth
+    } = require('../../napture/styles/design-tokens');
+    const createOverlays = require('../../napture/main/overlays');
+
+    let bounds = null;
+    const actions = new Map();
+    const view = {
+      setBounds: (next) => { bounds = next; },
+      getBounds: () => bounds,
+      setIgnoreMouseEvents: jest.fn(),
+      webContents: {
+        isDestroyed: () => false,
+        executeJavaScript: jest.fn().mockResolvedValue(),
+        invalidate: jest.fn()
+      }
+    };
+    const state = {
+      contextMenuView: view,
+      isContextMenuViewLoaded: true,
+      isContextMenuVisible: false,
+      isContextMenuFolderMenu: false,
+      isContextMenuHovered: false,
+      pendingContextMenu: null,
+      activeTabId: null,
+      _overlayTeardownTimers: {}
+    };
+    const win = {
+      isDestroyed: () => false,
+      getContentBounds: () => ({ x: 0, y: 0, width: 1000, height: 700 }),
+      contentView: { children: [view], addChildView: jest.fn(), removeChildView: jest.fn() }
+    };
+    const overlays = createOverlays({
+      WebContentsView: class {},
+      ipcMain: { on: jest.fn() },
+      path: require('path'),
+      MENU_GEOMETRY,
+      menuOuterHeight,
+      menuOuterWidth,
+      menuDepth,
+      menuChainWidth,
+      browserWindows: new Set([win]),
+      nativeTheme: { shouldUseDarkColors: true },
+      searchHistory: {},
+      sitePalette: { POPUP_TOKENS: [], buildSitePalette: () => null },
+      siteData: {},
+      permissionPrompts: {},
+      getDesignSystemCss: () => '',
+      escapeHtml: (value) => String(value == null ? '' : value),
+      t: (key) => key,
+      getAppLang: () => 'en-US',
+      getDownloadHistory: () => [],
+      getMainWindow: () => win,
+      getWindowFromWebContents: () => win,
+      getWindowState: () => state,
+      getActiveView: () => null,
+      bringGlanceToFront: () => {},
+      isGlanceContents: () => false,
+      hideExtensionPopup: () => {},
+      resolveStoredThemeColor: () => null,
+      isWelcomeUrl: () => false,
+      recordSitePermission: () => {},
+      storedPermissionDecision: () => null,
+      grantEphemeralPermission: () => {},
+      hasEphemeralPermission: () => false,
+      getContextMenuActions: () => actions,
+      setContextMenuTarget: () => {}
+    });
+    const target = { isDestroyed: () => false };
+    const flat = [{ label: 'One', click() {} }, { label: 'Two', click() {} }];
+
+    // A right-docked vertical panel anchors its folder menu on the left.
+    overlays.showCustomContextMenu(flat, 0, 0, target, {
+      placement: 'left',
+      anchor: { left: 820, right: 990, top: 110, bottom: 136 },
+      folderMenu: true,
+      containerSide: 'right'
+    });
+    expect(bounds).toEqual({
+      x: 820 - MENU_GEOMETRY.width - 4,
+      y: 110,
+      width: MENU_GEOMETRY.width,
+      height: menuOuterHeight(2, 0)
+    });
+
+    // Nested folders open further left when room allows it.
+    const nested = [{ label: 'Nested', submenu: [{ label: 'Child', click() {} }] }];
+    overlays.showCustomContextMenu(nested, 0, 0, target, {
+      placement: 'left',
+      anchor: { left: 820, right: 990, top: 110, bottom: 136 },
+      folderMenu: true
+    });
+    expect(bounds.x).toBe(820 - MENU_GEOMETRY.width - 4 - (MENU_GEOMETRY.width + MENU_GEOMETRY.submenuGap));
+    expect(bounds.width).toBe(menuOuterWidth(true));
+    const nestedScript = view.webContents.executeJavaScript.mock.calls.at(-1)[0];
+    expect(nestedScript).toContain('"left",1,');
+
+    // A bottom horizontal panel opens its folder menu above the bar.
+    overlays.showCustomContextMenu(flat, 140, 620, target, {
+      placement: 'above',
+      anchor: { left: 0, right: 1000, top: 620, bottom: 700 },
+      folderMenu: true
+    });
+    expect(bounds).toEqual({
+      x: 140,
+      y: 620 - menuOuterHeight(2, 0) - 8,
+      width: MENU_GEOMETRY.width,
+      height: menuOuterHeight(2, 0)
+    });
+  });
 });

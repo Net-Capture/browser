@@ -17,6 +17,11 @@ function escapeMenuAttribute(value) {
     .replace(/>/g, '&gt;');
 }
 
+function safeMenuColor(value) {
+  const color = typeof value === 'string' ? value.trim() : '';
+  return /^#[0-9a-fA-F]{6}$/.test(color) ? color : '';
+}
+
 function bookmarkMenuIcon(favicon) {
   const url = safeFaviconUrl(favicon);
   if (url) return '<img src="' + escapeMenuAttribute(url) + '" alt="">';
@@ -99,6 +104,8 @@ module.exports = function registerContextMenuIpc(deps) {
         // Folder rows keep their id too, so they can be dragged and can take a
         // bookmark dropped into them.
         if (child.bookmarkId) entry.bookmarkId = String(child.bookmarkId);
+        const containerColor = safeMenuColor(child.containerColor);
+        if (containerColor) entry.containerColor = containerColor;
         if (Array.isArray(child.submenu) && child.submenu.length > 0) {
           entry.submenu = buildFolderTemplate(child.submenu);
           return entry;
@@ -120,8 +127,10 @@ module.exports = function registerContextMenuIpc(deps) {
 
       showCustomContextMenu(template, data.x, data.y, event.sender, {
         hoverClose: !!data.hoverClose,
+        folderMenu: true,
         placement: data.placement,
-        anchor: data.anchor
+        anchor: data.anchor,
+        containerSide: data.containerSide === 'right' ? 'right' : 'left'
       });
     } catch (err) {
       console.error('[ContextMenu] show-toolbar-folder-menu error:', err);
@@ -141,10 +150,40 @@ module.exports = function registerContextMenuIpc(deps) {
       const win = getWindowFromWebContents(event.sender) || getMainWindow();
       if (!win || win.isDestroyed()) return;
       const state = getWindowState(win);
-      if (state && state.isContextMenuHovered) return;
+      // The menu may now be a bookmark context menu that replaced the folder
+      // menu; a late folder leave must not close it.
+      if (state && (state.isContextMenuHovered || !state.isContextMenuFolderMenu)) return;
       hideContextMenu(win);
     } catch (err) {
       console.error('[ContextMenu] hide-toolbar-folder-menu error:', err);
+    }
+  });
+
+  // Right-clicking a bookmark in an open folder menu asks the chrome window
+  // for the same bookmark context menu as a right-click on the bookmarks bar.
+  // The overlay is its own view, so the pointer is mapped into chrome coords.
+  ipcMain.on('bookmark-menu-context', (event, data) => {
+    try {
+      const win = getWindowFromWebContents(event.sender) || getMainWindow();
+      if (!win || win.isDestroyed() || !data) return;
+      if (!win.webContents || win.webContents.isDestroyed()) return;
+      const bookmarkId = typeof data.id === 'string' || typeof data.id === 'number'
+        ? String(data.id).trim()
+        : '';
+      if (!bookmarkId) return;
+      // The next menu is a bookmark context menu, not a folder menu: stop a
+      // pending folder hover-leave from closing it during the IPC round trip.
+      const menuState = getWindowState(win);
+      if (menuState) menuState.isContextMenuFolderMenu = false;
+      const bounds = win.getContentBounds ? win.getContentBounds() : win.getBounds();
+      const hasPoint = Number.isFinite(data.screenX) && Number.isFinite(data.screenY);
+      win.webContents.send('toolbar-folder-item-context-menu', {
+        bookmarkId: bookmarkId,
+        x: hasPoint ? Math.round(data.screenX - bounds.x) : null,
+        y: hasPoint ? Math.round(data.screenY - bounds.y) : null
+      });
+    } catch (err) {
+      console.error('[ContextMenu] bookmark-menu-context error:', err);
     }
   });
 

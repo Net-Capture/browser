@@ -191,12 +191,19 @@ function folderMenuItems(children) {
     // The stored favicon is refreshed from matching tabs and from sync. Use a
     // matching live tab only when no favicon is stored.
     const liveTab = getBookmarkLiveTabForIcon(child);
-    items.push({
+    const item = {
       name: child.title || child.url || t('bookmark'),
       bookmarkId: child.id,
       url: child.url || '',
       favicon: child.favicon || (liveTab && liveTab.favicon) || null
-    });
+    };
+    // A menu row draws the same container stripe as the bookmark row.
+    const bookmarkContainer = getBookmarkContainer(child);
+    if (bookmarkContainer) {
+      item.containerId = bookmarkContainer.id;
+      item.containerColor = bookmarkContainer.color;
+    }
+    items.push(item);
   });
   return items;
 }
@@ -214,18 +221,24 @@ function openBookmarkFolderMenu(folder, anchor) {
   activeFolderMenuId = folder && folder.id ? folder.id : null;
   const rect = anchor.getBoundingClientRect();
   // A folder docked in a top or bottom bar opens its menu off the bar edge:
-  // below a top bar, above a bottom bar, instead of over the bar itself.
+  // below a top bar, above a bottom bar, instead of over the bar itself. A
+  // folder in a right-side vertical panel opens its menu to the left, away
+  // from the panel, with its nested folders opening further left.
   const panelEl = anchor.closest ? anchor.closest('.chrome-panel') : null;
   const edge = panelEl && panelEl.dataset ? panelEl.dataset.edge : '';
   const horizontalPanel = panelEl && (edge === 'top' || edge === 'bottom') && panelEl.getBoundingClientRect
     ? panelEl.getBoundingClientRect()
     : null;
+  const rightPanel = !horizontalPanel && edge === 'right';
   const payload = {
     items: items,
-    x: Math.round(horizontalPanel ? rect.left : rect.right + 4),
+    x: Math.round(horizontalPanel ? rect.left : (rightPanel ? rect.left - 4 : rect.right + 4)),
     y: Math.round(horizontalPanel
       ? (edge === 'bottom' ? horizontalPanel.top : horizontalPanel.bottom)
       : rect.top),
+    // A menu from a right-docked vertical panel mirrors its container stripes
+    // to the right side. Horizontal bars keep them on the left.
+    containerSide: rightPanel ? 'right' : 'left',
     // Hover-opened menus follow the pointer: leaving the folder or the menu
     // closes them again. Click-opened menus keep the usual dismiss rules.
     hoverClose: isFolderHoverEnabled()
@@ -237,6 +250,14 @@ function openBookmarkFolderMenu(folder, anchor) {
       bottom: horizontalPanel.bottom,
       left: horizontalPanel.left,
       right: horizontalPanel.right
+    };
+  } else if (rightPanel) {
+    payload.placement = 'left';
+    payload.anchor = {
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right
     };
   }
   api.showToolbarFolderMenu(payload);
@@ -267,6 +288,28 @@ function openBookmarkFolderMenuItem(child) {
   if (typeof updateActiveBookmark === 'function') updateActiveBookmark();
 }
 
+// Right-clicking a bookmark row in an open folder menu opens the same context
+// menu as right-clicking that bookmark row in the bar. The menu overlay sends
+// the bookmark id and the pointer in chrome window coordinates.
+function openBookmarkFolderContextMenu(data) {
+  if (!data || !data.bookmarkId) return false;
+  const list = (typeof window !== 'undefined' && Array.isArray(window.customBookmarks)) ? window.customBookmarks : customBookmarks;
+  const found = findBookmark(list, data.bookmarkId);
+  if (!found || !found.item) return false;
+  // The bookmark context menu replaces the folder menu. Drop the folder's
+  // hover state so its leave timer cannot close the new menu.
+  clearFolderMenuState();
+  const x = Number.isFinite(data.x) ? data.x : 100;
+  const y = Number.isFinite(data.y) ? data.y : 100;
+  showTabContextMenu(
+    { clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} },
+    found.item.type === 'folder' || Array.isArray(found.item.children) ? 'bookmark-folder' : 'bookmark-link',
+    found.item.id,
+    found.item
+  );
+  return true;
+}
+
 function clearFolderMenuState() {
   activeFolderMenuId = null;
   if (typeof document === 'undefined') return;
@@ -279,6 +322,10 @@ function clearFolderMenuState() {
 
 if (typeof window !== 'undefined') {
   window.openBookmarkFolderMenuItem = openBookmarkFolderMenuItem;
+  window.openBookmarkFolderContextMenu = openBookmarkFolderContextMenu;
+  if (window.naptureAPI && typeof window.naptureAPI.onToolbarFolderItemContextMenu === 'function') {
+    window.naptureAPI.onToolbarFolderItemContextMenu(openBookmarkFolderContextMenu);
+  }
   if (window.naptureAPI && window.naptureAPI.onContextMenuClosed) {
     // A menu closed by the overlay (pointer left it) must allow hovering the
     // folder to open it again.
@@ -2635,6 +2682,7 @@ if (typeof module !== 'undefined' && module.exports) {
     saveBookmarks,
     renderCustomBookmarks,
     openBookmarkFolderMenuItem,
+    openBookmarkFolderContextMenu,
     updateActiveBookmark,
     showTabContextMenu,
     hideContextMenu,
