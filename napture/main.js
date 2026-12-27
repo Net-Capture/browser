@@ -1761,10 +1761,7 @@ function createChromePopupWindow(options, details, containerId, tabId) {
     title: 'Napture'
   });
 
-  // Container sessions need the napture:// handler so error and warning pages
-  // can load inside a container popup.
   try { ensureContainerSessionConfigured(containerId); } catch (e) {}
-
   let pageView;
   try {
     pageView = source.webContents
@@ -1809,7 +1806,7 @@ function createChromePopupWindow(options, details, containerId, tabId) {
     toolbarContents,
     containerId,
     tabId,
-    url: details && details.url ? getDisplayUrl(details.url) : '',
+    url: details && details.url ? details.url : '',
     loading: false,
     popoverOpen: false,
     themeColor: null,
@@ -1834,11 +1831,12 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   watchExternalProtocols(pageContents, () => win);
   pageContents.setWindowOpenHandler((details) => routePopupChromeWindowOpen(record, details));
   attachLoadFailureHandler(pageContents, {
-    consumeBlockedLoad: (url) => {
-      if (typeof pageContents.id !== 'number') return null;
-      return netWatch.consumeBlockedLoad(pageContents.id, url);
+    consumeBlockedLoad: (contentsId, url) => {
+      try { return netWatch.consumeBlockedLoad(contentsId, url); } catch (e) { return null; }
     },
-    recordCertificateFailure: (url) => recordCertificateFailure(certificateExceptions, pageContents, url),
+    recordCertificateFailure: (contentsId, url) => {
+      recordCertificateFailure(certificateExceptions, contentsId, url);
+    },
     isClosed: () => record.closed || record.closing
   });
 
@@ -1857,17 +1855,17 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   });
   pageContents.on('did-start-navigation', (event, url, isInPlace, isMainFrame) => {
     if (isMainFrame === false || isInPlace) return;
-    if (typeof url === 'string' && url) record.url = getDisplayUrl(url);
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url) || url;
     record.lastThemeUrl = '';
     sendState();
   });
   pageContents.on('did-navigate', (event, url) => {
-    if (typeof url === 'string' && url) record.url = getDisplayUrl(url);
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url) || url;
     sendState();
   });
   pageContents.on('did-navigate-in-page', (event, url, isMainFrame) => {
     if (isMainFrame === false) return;
-    if (typeof url === 'string' && url) record.url = getDisplayUrl(url);
+    if (typeof url === 'string' && url) record.url = getDisplayUrl(url) || url;
     sendState();
   });
   pageContents.on('page-title-updated', (event, title) => {
@@ -1952,12 +1950,10 @@ ipcMain.on('popup-chrome:action', (event, payload) => {
       page.goForward();
     }
   } else if (action === 'reload') {
-    const retryTarget = getErrorPageRetryTarget(page.getURL());
+    let retryTarget = '';
+    try { retryTarget = getErrorPageRetryTarget(page.getURL()); } catch (e) { retryTarget = ''; }
     if (retryTarget) {
-      try {
-        const pending = page.loadURL(retryTarget);
-        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
-      } catch (e) {}
+      try { page.loadURL(retryTarget).catch(() => {}); } catch (e) {}
     } else if (typeof page.reload === 'function') {
       page.reload();
     }
@@ -2074,6 +2070,12 @@ const glance = createGlanceController({
     win.webContents.send('open-url-in-new-tab', containerId ? { url, containerId } : { url });
     return true;
   },
+  consumeBlockedLoad: (contentsId, url) => {
+    try { return netWatch.consumeBlockedLoad(contentsId, url); } catch (e) { return null; }
+  },
+  recordCertificateFailure: (contentsId, url) => {
+    recordCertificateFailure(certificateExceptions, contentsId, url);
+  },
   flushSession: flushSessionData,
   // A right-click menu opened on the glance page belongs to that view; close
   // it when the glance closes or starts its closing arc.
@@ -2084,12 +2086,6 @@ const glance = createGlanceController({
   },
   // Resolved when a glance opens: the user agent is built further down.
   getUserAgent: () => cleanUserAgent,
-  consumeBlockedLoad: (contents, url) => {
-    const id = contents && typeof contents.id === 'number' ? contents.id : null;
-    if (id === null) return null;
-    return netWatch.consumeBlockedLoad(id, url);
-  },
-  recordCertificateFailure: (contents, url) => recordCertificateFailure(certificateExceptions, contents, url),
   // The page in a glance is untrusted web content. It gets the same preload and
   // sandbox flags a tab page gets; these handlers take back the rights a glance
   // must not have. It cannot open a window, load a non-web document, attach a
