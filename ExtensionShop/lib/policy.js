@@ -81,7 +81,6 @@ function policyDialogHtml({ config, mode = 'signup', action = '', open = false, 
   return [
     `<dialog class="policy-dialog" id="policy-dialog" data-policy-dialog data-policy-mode="${escapeHtml(mode)}" data-policy-version="${version}" data-policy-cookie="${POLICY_COOKIE_NAME}" aria-labelledby="policy-dialog-title" aria-describedby="policy-dialog-desc"${open ? ' open' : ''}>`,
     '  <div class="policy-dialog-body">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Privacy Policy</span>',
     '    <h2 class="section-title" id="policy-dialog-title">Before you continue</h2>',
     '    <p class="nb-hint" id="policy-dialog-desc">Here is a short summary of how the Napture Extension Shop handles data.</p>',
     '    <ul class="policy-points">',

@@ -266,7 +266,7 @@ test('setup wizard needs SETUP_TOKEN, shows a local QR, confirms TOTP and shows 
     // Step 2 shows the secret and an inline SVG QR code (no external request).
     const step2 = await client.req({ path: '/admin/setup' });
     assert.equal(step2.status, 200);
-    assert.ok(step2.text.includes('Step 2 of 2'));
+    assert.ok(step2.text.includes('Add the authenticator'));
     assert.ok(step2.text.includes('<svg xmlns="http://www.w3.org/2000/svg"'));
     assert.ok(step2.text.includes('class="qr-box"'));
     const secret = extractSecret(step2.text);

@@ -202,11 +202,6 @@ a.nb-btn--secondary:hover {
   margin: var(--nb-space-11) 0 var(--nb-space-9);
 }
 
-.shop-eyebrow {
-  height: auto;
-  padding: var(--nb-space-2) var(--nb-space-5);
-}
-
 .page-title {
   font-family: var(--nb-font-display);
   font-size: var(--nb-text-3xl);
@@ -1481,16 +1476,22 @@ a.nb-chip:hover {
   max-height: min(90vh, 720px);
   margin: auto;
   padding: 0;
-  border: 1px solid var(--nb-border-subtle);
+  border: 1px solid var(--nb-border-strong, rgba(255, 255, 255, 0.16));
   border-radius: var(--nb-radius-lg, var(--nb-radius-md));
-  background: var(--nb-bg-input-soft, #171720);
+  background: var(--nb-bg-panel-solid, var(--nb-slate-800, #171720));
   color: var(--nb-text-primary);
   overflow: auto;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--nb-shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.45));
 }
 
 .policy-dialog::backdrop {
-  background: rgba(4, 5, 9, 0.7);
+  background: rgba(4, 5, 9, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.policy-dialog-body .nb-hint {
+  color: var(--nb-text-secondary);
 }
 
 .policy-dialog-body {

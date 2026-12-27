@@ -28,7 +28,6 @@ function extCard(ext) {
     '  <div class="ext-card-body">',
     '    <div class="ext-card-top">',
     `      <h3 class="ext-card-title">${escapeHtml(ext.name)}</h3>`,
-    `      <span class="nb-badge nb-badge--accent">${escapeHtml(ext.category)}</span>`,
     '    </div>',
     `    <p class="ext-card-bio">${escapeHtml(ext.bio)}</p>`,
     '    <div class="ext-card-meta">',
@@ -280,7 +279,6 @@ function renderPrivacy({ config }) {
   const content = [
     '<div class="shop-wrap shop-wrap--narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Legal</span>',
     '    <h1 class="page-title">Privacy Policy</h1>',
     `    <p class="nb-hint">${escapeHtml(policyVersionLabel(config))}</p>`,
     '  </div>',
@@ -420,7 +418,6 @@ function renderPublishGate({ config }) {
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developer account</span>',
     '    <h1 class="page-title">Publish your extension</h1>',
     '    <p class="shop-lede install-lede">Publishing needs a free developer account. Log in or create one to send your extension to the shop. Every new extension is checked by hand before it is published.</p>',
     '    <div class="install-actions">',
