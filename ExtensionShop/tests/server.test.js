@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const {
   makeExtensionZip,
@@ -19,6 +20,7 @@ const {
   extractCsrf,
   extractSecret,
   extractBackupCodes,
+  extractRecoveryCode,
   startServer,
   completeSetup,
   loginAdmin,
@@ -168,10 +170,14 @@ test('setup wizard needs SETUP_TOKEN, shows a local QR, confirms TOTP and shows 
     const page = await client.req({ path: '/admin/setup' });
     assert.equal(page.status, 200);
     const csrf = extractCsrf(page.text);
+    // Setup asks for the token, email and password only. No username field.
+    assert.ok(page.text.includes('name="email"'));
+    assert.ok(!page.text.includes('name="username"'));
+    assert.ok(!page.text.includes('Username'));
+    assert.ok(page.text.includes('autocomplete="username"'));
     const base = {
       _csrf: csrf,
       stage: 'account',
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       confirmPassword: ADMIN.password
@@ -204,11 +210,14 @@ test('setup wizard needs SETUP_TOKEN, shows a local QR, confirms TOTP and shows 
     assert.equal(created.headers.location, '/admin/setup');
     const admin = ctx.store.data.admin;
     assert.ok(admin);
-    assert.equal(admin.username, ADMIN.username);
+    assert.equal(admin.email, ADMIN.email);
+    assert.equal(admin.username, undefined);
     assert.equal(admin.totpConfirmed, false);
     assert.notEqual(admin.passwordHash, ADMIN.password);
     assert.ok(!admin.passwordHash.includes(ADMIN.password));
     assert.equal(admin.backupCodes.length, 8);
+    assert.ok(admin.recoveryCode && admin.recoveryCode.hash);
+    assert.equal(admin.recoveryCode.usedAt, null);
 
     // Step 2 shows the secret and an inline SVG QR code (no external request).
     const step2 = await client.req({ path: '/admin/setup' });
@@ -232,9 +241,17 @@ test('setup wizard needs SETUP_TOKEN, shows a local QR, confirms TOTP and shows 
     assert.equal(codes.length, 8);
     assert.equal(new Set(codes).size, 8);
     assert.ok(confirmed.text.includes('shown once'));
+    // The 20 digit recovery code is shown once next to the backup codes.
+    const recoveryCode = extractRecoveryCode(confirmed.text);
+    assert.match(recoveryCode, /^\d{4} \d{4} \d{4} \d{4} \d{4}$/);
+    assert.ok(confirmed.text.includes('Recovery code'));
+    assert.ok(confirmed.text.includes('/admin/recover'));
     assert.equal(ctx.store.data.admin.totpConfirmed, true);
     assert.ok(ctx.store.data.admin.backupCodes.every((entry) => entry.usedAt === null));
     assert.ok(!JSON.stringify(ctx.store.data.admin).includes(codes[0]));
+    assert.ok(!JSON.stringify(ctx.store.data.admin).includes(recoveryCode));
+    assert.ok(!JSON.stringify(ctx.store.data.admin).includes(recoveryCode.replace(/ /g, '')));
+    assert.equal(ctx.store.data.admin.recoveryCode.usedAt, null);
 
     // The secret and codes are gone from the setup page now.
     const after = await client.req({ path: '/admin/setup' });
@@ -244,6 +261,7 @@ test('setup wizard needs SETUP_TOKEN, shows a local QR, confirms TOTP and shows 
     assert.equal(again.status, 303);
     assert.equal(again.headers.location, '/admin/login');
     assert.ok(!again.text.includes(codes[0]));
+    assert.ok(!again.text.includes(recoveryCode));
   } finally {
     await ctx.close();
   }
@@ -261,7 +279,6 @@ test('setup is disabled when SETUP_TOKEN is not set', async () => {
       _csrf: csrf,
       stage: 'account',
       setupToken: '',
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       confirmPassword: ADMIN.password
@@ -284,12 +301,21 @@ test('login needs every field, sets a strict session cookie, rotates it and logs
 
     const loginPage = await client.req({ path: '/admin/login' });
     assert.equal(loginPage.status, 200);
+    // One form, no username, proper autocomplete attributes for password managers.
+    assert.ok(!loginPage.text.includes('name="username"'));
+    assert.ok(!loginPage.text.includes('Username'));
+    assert.equal((loginPage.text.match(/<form /g) || []).length, 1);
+    assert.match(loginPage.text, /<input[^>]*id="email"[^>]*name="email"[^>]*type="email"[^>]*autocomplete="username"/);
+    assert.match(loginPage.text, /<input[^>]*id="password"[^>]*name="password"[^>]*type="password"[^>]*autocomplete="current-password"/);
+    assert.match(loginPage.text, /<input[^>]*id="code"[^>]*name="code"[^>]*autocomplete="one-time-code"/);
+    assert.ok(!/action="\/admin\/login"[^>]*autocomplete="off"/.test(loginPage.text));
+    assert.ok(loginPage.text.includes('href="/admin/recover"'));
+    assert.ok(loginPage.text.includes('Lost access?'));
     const csrf = extractCsrf(loginPage.text);
     const code = totpCode(setup.secret, clock.t);
 
     const missing = await postForm(client, '/admin/login', {
       _csrf: csrf,
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       code: ''
@@ -298,7 +324,6 @@ test('login needs every field, sets a strict session cookie, rotates it and logs
 
     const badPassword = await postForm(client, '/admin/login', {
       _csrf: csrf,
-      username: ADMIN.username,
       email: ADMIN.email,
       password: 'not-the-password',
       code
@@ -308,7 +333,6 @@ test('login needs every field, sets a strict session cookie, rotates it and logs
 
     const badEmail = await postForm(client, '/admin/login', {
       _csrf: csrf,
-      username: ADMIN.username,
       email: 'someone@example.com',
       password: ADMIN.password,
       code
@@ -317,7 +341,6 @@ test('login needs every field, sets a strict session cookie, rotates it and logs
 
     const ok = await postForm(client, '/admin/login', {
       _csrf: csrf,
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       code
@@ -371,7 +394,6 @@ test('login POST and admin POSTs without a valid CSRF token get 403', async () =
     const code = totpCode(setup.secret, Date.now());
 
     const noToken = await postForm(client, '/admin/login', {
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       code
@@ -380,14 +402,13 @@ test('login POST and admin POSTs without a valid CSRF token get 403', async () =
 
     const wrongToken = await postForm(client, '/admin/login', {
       _csrf: 'f'.repeat(64),
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       code
     });
     assert.equal(wrongToken.status, 403);
 
-    const login = await postForm(client, '/admin/login', { _csrf: csrf, username: ADMIN.username, email: ADMIN.email, password: ADMIN.password, code });
+    const login = await postForm(client, '/admin/login', { _csrf: csrf, email: ADMIN.email, password: ADMIN.password, code });
     assert.equal(login.status, 303);
     const dashboard = await client.req({ path: '/admin' });
     assert.equal(dashboard.status, 200);
@@ -455,7 +476,6 @@ test('repeated login failures lock the account, and the lockout expires', async 
     const code = totpCode(setup.secret, clock.t);
     const attempt = (password, codeValue) => postForm(client, '/admin/login', {
       _csrf: csrf,
-      username: ADMIN.username,
       email: ADMIN.email,
       password,
       code: codeValue
@@ -477,7 +497,6 @@ test('repeated login failures lock the account, and the lockout expires', async 
     const freshCsrf = extractCsrf(freshPage.text);
     const success = await postForm(client, '/admin/login', {
       _csrf: freshCsrf,
-      username: ADMIN.username,
       email: ADMIN.email,
       password: ADMIN.password,
       code: totpCode(setup.secret, clock.t)
@@ -501,7 +520,6 @@ test('login is rate limited per IP', async () => {
     const csrf = extractCsrf(page.text);
     const post = (password) => postForm(client, '/admin/login', {
       _csrf: csrf,
-      username: ADMIN.username,
       email: ADMIN.email,
       password,
       code: totpCode(setup.secret, clock.t)
@@ -1031,6 +1049,362 @@ test('admin edit form for a submission cannot change the zip (only published edi
     assert.equal(ctx.store.data.submissions[0].data.size, originalZip.length);
     // No stray upload from the ignored part.
     assert.deepEqual(uploadsIn(ctx.dataDir), [originalZipFile, ...sub.data.screenshots.map((shot) => shot.file)].sort());
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('login needs only email, password and code, and old accounts with a username still work', async () => {
+  const clock = { t: Date.parse('2026-12-27T12:00:00Z') };
+  const ctx = await startServer({ now: () => clock.t });
+  const client = createClient(ctx.port);
+  try {
+    const setup = await completeSetup(client, { now: () => clock.t });
+    // Simulate an account made before usernames were removed.
+    ctx.store.data.admin.username = 'asumi';
+    ctx.store.save();
+
+    const page = await client.req({ path: '/admin/login' });
+    const csrf = extractCsrf(page.text);
+    const res = await postForm(client, '/admin/login', {
+      _csrf: csrf,
+      email: ADMIN.email,
+      password: ADMIN.password,
+      code: totpCode(setup.secret, clock.t),
+      // Even if a username field is sent, it is not checked.
+      username: 'not-the-right-name'
+    });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/admin');
+    const dashboard = await client.req({ path: '/admin' });
+    assert.equal(dashboard.status, 200);
+    assert.ok(dashboard.text.includes('Shop dashboard'));
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('recovery code resets password, authenticator and backup codes, and is used up', async () => {
+  const clock = { t: Date.parse('2026-12-27T12:00:00Z') };
+  const ctx = await startServer({ now: () => clock.t, env: { ADMIN_MAX_FAILURES: '10' } });
+  const client = createClient(ctx.port);
+  const rc = createClient(ctx.port);
+  try {
+    const setup = await completeSetup(client, { now: () => clock.t });
+    const recoveryCode = setup.recoveryCode;
+    assert.match(recoveryCode, /^\d{4} \d{4} \d{4} \d{4} \d{4}$/);
+    const oldSecret = setup.secret;
+    const oldBackup = setup.codes[0];
+    const oldAdmin = { ...ctx.store.data.admin };
+
+    // Keep a logged-in admin session around to prove recovery ends it.
+    const adminClient = createClient(ctx.port);
+    const oldLogin = await loginAdmin(adminClient, { code: totpCode(oldSecret, clock.t) });
+    assert.equal(oldLogin.res.status, 303);
+
+    // Step 1: the page and a wrong recovery code.
+    const page = await rc.req({ path: '/admin/recover' });
+    assert.equal(page.status, 200);
+    assert.ok(page.text.includes('Recover admin access'));
+    assert.ok(page.text.includes('name="recoveryCode"'));
+    const csrf = extractCsrf(page.text);
+    const wrongCode = '0000 0000 0000 0000 0000';
+    assert.notEqual(recoveryCode, wrongCode);
+    const bad = await postForm(rc, '/admin/recover', { _csrf: csrf, stage: 'verify', recoveryCode: wrongCode });
+    assert.equal(bad.status, 401);
+    assert.ok(bad.text.includes('not correct'));
+    assert.equal(ctx.store.data.admin.recoveryCode.usedAt, null);
+
+    // Correct code, entered without spaces, opens the new password step.
+    const ok = await postForm(rc, '/admin/recover', {
+      _csrf: csrf,
+      stage: 'verify',
+      recoveryCode: recoveryCode.replace(/ /g, '')
+    });
+    assert.equal(ok.status, 303);
+    assert.equal(ok.headers.location, '/admin/recover');
+    const step2 = await rc.req({ path: '/admin/recover' });
+    assert.equal(step2.status, 200);
+    assert.ok(step2.text.includes('Set a new password'));
+    assert.match(step2.text, /autocomplete="new-password"/);
+
+    // A short password is refused and changes nothing.
+    const short = await postForm(rc, '/admin/recover', {
+      _csrf: csrf,
+      stage: 'password',
+      password: 'short',
+      confirmPassword: 'short'
+    });
+    assert.equal(short.status, 400);
+    assert.equal(ctx.store.data.admin.passwordHash, oldAdmin.passwordHash);
+
+    // Step 2: set a new password. Old authenticator and codes are replaced.
+    const newPassword = 'new-correct-horse-battery';
+    const setPass = await postForm(rc, '/admin/recover', {
+      _csrf: csrf,
+      stage: 'password',
+      password: newPassword,
+      confirmPassword: newPassword
+    });
+    assert.equal(setPass.status, 303);
+    assert.equal(setPass.headers.location, '/admin/recover');
+    let admin = ctx.store.data.admin;
+    assert.equal(admin.recoveryCode.usedAt, clock.t);
+    assert.notEqual(admin.totpSecret, oldSecret);
+    assert.equal(admin.totpConfirmed, false);
+    assert.notEqual(admin.passwordHash, oldAdmin.passwordHash);
+    assert.notEqual(admin.backupCodes[0].hash, oldAdmin.backupCodes[0].hash);
+    assert.ok(admin.backupCodes.every((entry) => entry.usedAt === null));
+
+    // The old logged-in session no longer works.
+    const stale = await adminClient.req({ path: '/admin' });
+    assert.equal(stale.status, 303);
+    assert.notEqual(stale.headers.location, '/admin');
+
+    // Step 3: a fresh QR code and secret are shown. Old TOTP does not confirm.
+    const step3 = await rc.req({ path: '/admin/recover' });
+    assert.equal(step3.status, 200);
+    assert.ok(step3.text.includes('Add the new authenticator'));
+    assert.ok(step3.text.includes('class="qr-box"'));
+    assert.ok(step3.text.includes('<svg xmlns="http://www.w3.org/2000/svg"'));
+    const newSecret = extractSecret(step3.text);
+    assert.notEqual(newSecret, oldSecret);
+    assert.equal(newSecret, admin.totpSecret);
+    const oldTotp = totpCode(oldSecret, clock.t);
+    const newTotp = totpCode(newSecret, clock.t);
+    if (oldTotp !== newTotp) {
+      const oldTry = await postForm(rc, '/admin/recover', { _csrf: csrf, stage: 'confirm', totpCode: oldTotp });
+      assert.equal(oldTry.status, 400);
+      assert.equal(ctx.store.data.admin.totpConfirmed, false);
+    }
+
+    const done = await postForm(rc, '/admin/recover', { _csrf: csrf, stage: 'confirm', totpCode: newTotp });
+    assert.equal(done.status, 200);
+    assert.ok(done.text.includes('Recovery complete'));
+    assert.ok(done.text.includes('Save these new backup codes now'));
+    assert.ok(done.text.includes('They will not be shown again'));
+    assert.ok(done.text.includes('Save these codes now'));
+    const newCodes = extractBackupCodes(done.text);
+    assert.equal(newCodes.length, 8);
+    assert.equal(new Set(newCodes).size, 8);
+    assert.equal(extractRecoveryCode(done.text), '');
+    assert.ok(!done.text.includes(recoveryCode));
+    admin = ctx.store.data.admin;
+    assert.equal(admin.totpConfirmed, true);
+    assert.equal(admin.backupCodesShown, true);
+    assert.ok(!JSON.stringify(admin).includes(newCodes[0]));
+    assert.match(String(done.headers['set-cookie']), /es_session=;.*Max-Age=0/);
+
+    // Recovery ends logged out.
+    const after = await rc.req({ path: '/admin' });
+    assert.equal(after.status, 303);
+    assert.equal(after.headers.location, '/admin/login');
+
+    // Old password, old authenticator and old backup code all fail.
+    const oldPasswordTry = await loginAdmin(rc, { code: newTotp });
+    assert.equal(oldPasswordTry.res.status, 401);
+    const oldBackupTry = await loginAdmin(rc, { password: newPassword, code: oldBackup });
+    assert.equal(oldBackupTry.res.status, 401);
+    if (oldTotp !== newTotp) {
+      const oldTotpLogin = await loginAdmin(rc, { password: newPassword, code: oldTotp });
+      assert.equal(oldTotpLogin.res.status, 401);
+    }
+
+    // The old recovery code is used up.
+    const rc2 = createClient(ctx.port);
+    const page2 = await rc2.req({ path: '/admin/recover' });
+    const csrf2 = extractCsrf(page2.text);
+    const reuse = await postForm(rc2, '/admin/recover', { _csrf: csrf2, stage: 'verify', recoveryCode });
+    assert.equal(reuse.status, 400);
+    assert.ok(reuse.text.includes('no active recovery code'));
+
+    // New password and new authenticator work, and so does a new backup code.
+    const loginNew = await loginAdmin(rc, { password: newPassword, code: newTotp });
+    assert.equal(loginNew.res.status, 303);
+    const dash = await rc.req({ path: '/admin' });
+    assert.equal(dash.status, 200);
+    assert.ok(dash.text.includes('Generate recovery code'));
+    const dashCsrf = extractCsrf(dash.text);
+    const logout = await postForm(rc, '/admin/logout', { _csrf: dashCsrf });
+    assert.equal(logout.status, 303);
+    const loginBackup = await loginAdmin(rc, { password: newPassword, code: newCodes[0] });
+    assert.equal(loginBackup.res.status, 303);
+    assert.ok(ctx.store.data.admin.backupCodes[0].usedAt);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('wrong recovery codes lock the account like login and the lockout expires', async () => {
+  const clock = { t: Date.parse('2026-12-27T12:00:00Z') };
+  const ctx = await startServer({ now: () => clock.t, env: { ADMIN_MAX_FAILURES: '3', ADMIN_LOCKOUT_MS: '60000' } });
+  const client = createClient(ctx.port);
+  try {
+    const setup = await completeSetup(client, { now: () => clock.t });
+    const page = await client.req({ path: '/admin/recover' });
+    const csrf = extractCsrf(page.text);
+    const wrongCode = '0000 0000 0000 0000 0000';
+    const attempt = (code) => postForm(client, '/admin/recover', { _csrf: csrf, stage: 'verify', recoveryCode: code });
+
+    for (let i = 0; i < 3; i++) {
+      const res = await attempt(wrongCode);
+      assert.equal(res.status, 401);
+    }
+    // The correct code is refused while locked out.
+    const locked = await attempt(setup.recoveryCode);
+    assert.equal(locked.status, 429);
+    assert.ok(locked.headers['retry-after']);
+    assert.ok(locked.text.includes('Too many failed attempts'));
+    assert.equal(ctx.store.data.admin.recoveryCode.usedAt, null);
+
+    // After the lockout time passes the correct code works.
+    clock.t += 61 * 1000;
+    const freshPage = await client.req({ path: '/admin/recover' });
+    const freshCsrf = extractCsrf(freshPage.text);
+    const ok = await postForm(client, '/admin/recover', { _csrf: freshCsrf, stage: 'verify', recoveryCode: setup.recoveryCode });
+    assert.equal(ok.status, 303);
+    assert.equal(ok.headers.location, '/admin/recover');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('recovery is rate limited per IP', async () => {
+  const clock = { t: Date.parse('2026-12-27T12:00:00Z') };
+  const ctx = await startServer({
+    now: () => clock.t,
+    env: { LOGIN_RATE_MAX: '2', LOGIN_RATE_WINDOW_MS: '60000', ADMIN_MAX_FAILURES: '10' }
+  });
+  const client = createClient(ctx.port);
+  try {
+    const setup = await completeSetup(client, { now: () => clock.t });
+    const page = await client.req({ path: '/admin/recover' });
+    const csrf = extractCsrf(page.text);
+    const post = (code) => postForm(client, '/admin/recover', { _csrf: csrf, stage: 'verify', recoveryCode: code });
+    assert.equal((await post('0000 0000 0000 0000 0000')).status, 401);
+    assert.equal((await post('0000 0000 0000 0000 0000')).status, 401);
+    const limited = await post(setup.recoveryCode);
+    assert.equal(limited.status, 429);
+    assert.ok(limited.headers['retry-after']);
+    assert.ok(limited.text.includes('Too many recovery attempts'));
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('dashboard makes a recovery code once for an account without one', async () => {
+  const ctx = await startServer();
+  const { client, csrf } = await bootAdmin(ctx, {});
+  try {
+    // Simulate an account made before recovery codes existed.
+    ctx.store.data.admin.recoveryCode = undefined;
+    ctx.store.save();
+
+    const dash = await client.req({ path: '/admin' });
+    assert.equal(dash.status, 200);
+    assert.ok(dash.text.includes('Generate recovery code'));
+    assert.ok(dash.text.includes('action="/admin/recovery-code"'));
+    assert.ok(!dash.text.includes('A recovery code is active'));
+
+    // Needs the CSRF token and an admin session.
+    const noCsrf = await postForm(client, '/admin/recovery-code', {});
+    assert.equal(noCsrf.status, 403);
+    assert.ok(!ctx.store.data.admin.recoveryCode);
+    const anon = createClient(ctx.port);
+    const anonPage = await anon.req({ path: '/admin/login' });
+    const anonCsrf = extractCsrf(anonPage.text);
+    const anonTry = await postForm(anon, '/admin/recovery-code', { _csrf: anonCsrf });
+    assert.equal(anonTry.status, 303);
+    assert.ok(!ctx.store.data.admin.recoveryCode);
+
+    const gen = await postForm(client, '/admin/recovery-code', { _csrf: csrf });
+    assert.equal(gen.status, 200);
+    assert.ok(gen.text.includes('Save your recovery code'));
+    assert.ok(gen.text.includes('shown once'));
+    const code = extractRecoveryCode(gen.text);
+    assert.match(code, /^\d{4} \d{4} \d{4} \d{4} \d{4}$/);
+    const stored = ctx.store.data.admin.recoveryCode;
+    assert.ok(stored && stored.hash && stored.salt);
+    assert.equal(stored.usedAt, null);
+    assert.ok(!JSON.stringify(ctx.store.data.admin).includes(code));
+    assert.ok(!JSON.stringify(ctx.store.data.admin).includes(code.replace(/ /g, '')));
+
+    // The button is gone while the code is active.
+    const dash2 = await client.req({ path: '/admin' });
+    assert.ok(dash2.text.includes('A recovery code is active'));
+    assert.ok(!dash2.text.includes('Generate recovery code'));
+
+    // The generated code works on the recovery page.
+    const rc = createClient(ctx.port);
+    const rcPage = await rc.req({ path: '/admin/recover' });
+    const rcCsrf = extractCsrf(rcPage.text);
+    const ok = await postForm(rc, '/admin/recover', { _csrf: rcCsrf, stage: 'verify', recoveryCode: code });
+    assert.equal(ok.status, 303);
+    assert.equal(ok.headers.location, '/admin/recover');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('reset-admin clears the account from the server CLI and has no web route', async () => {
+  const ctx = await startServer();
+  const client = createClient(ctx.port);
+  try {
+    await completeSetup(client, {});
+    const oldCookie = client.cookie;
+    assert.ok(oldCookie.startsWith('es_session='));
+
+    // There is no web route for the reset.
+    const webAdmin = await client.req({ path: '/admin/reset-admin' });
+    assert.equal(webAdmin.status, 404);
+    const webAdminPost = await postForm(client, '/admin/reset-admin', {});
+    assert.equal(webAdminPost.status, 404);
+    const webRoot = await client.req({ path: '/reset-admin' });
+    assert.equal(webRoot.status, 404);
+    assert.ok(ctx.store.data.admin, 'the account must still exist after web attempts');
+
+    // `node server.js reset-admin` with the same data folder.
+    const serverFile = path.join(__dirname, '..', 'server.js');
+    const output = execFileSync(process.execPath, [serverFile, 'reset-admin'], {
+      env: { ...process.env, DATA_DIR: ctx.dataDir, SETUP_TOKEN: 'test-setup-token' },
+      encoding: 'utf8'
+    });
+    assert.match(output, /cleared/i);
+    assert.ok(!output.includes('test-setup-token'));
+
+    // The running server picks up the change, and the old session and login stop working.
+    const admin = await client.req({ path: '/admin' });
+    assert.equal(admin.status, 303);
+    assert.equal(admin.headers.location, '/admin/setup');
+    const login = await client.req({ path: '/admin/login' });
+    assert.equal(login.status, 303);
+    assert.equal(login.headers.location, '/admin/setup');
+    assert.equal(ctx.store.data.admin, null);
+
+    // Setup works again with SETUP_TOKEN.
+    const setupPage = await client.req({ path: '/admin/setup' });
+    assert.equal(setupPage.status, 200);
+    assert.ok(setupPage.text.includes('Set up the admin account'));
+    const again = await completeSetup(client, {});
+    assert.equal(again.confirmed.status, 200);
+    assert.equal(ctx.store.data.admin.email, ADMIN.email);
+    assert.equal(ctx.store.data.admin.totpConfirmed, true);
+
+    // The reset only runs as a CLI command.
+    const extraArg = (() => {
+      try {
+        execFileSync(process.execPath, [serverFile, 'reset-admin', 'extra'], {
+          env: { ...process.env, DATA_DIR: ctx.dataDir },
+          encoding: 'utf8',
+          stdio: 'pipe'
+        });
+        return 0;
+      } catch (error) {
+        return error.status;
+      }
+    })();
+    assert.equal(extraArg, 2);
+    assert.ok(ctx.store.data.admin, 'bad usage must not reset the account');
   } finally {
     await ctx.close();
   }

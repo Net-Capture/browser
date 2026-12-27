@@ -19,7 +19,7 @@ const {
   safeEqual,
   COOKIE_NAME
 } = require('./lib/sessions');
-const { validateExtensionFields, validateAdminAccount, isValidSlug, cleanText } = require('./lib/validation');
+const { validateExtensionFields, validateAdminAccount, validateAdminPassword, isValidSlug, cleanText } = require('./lib/validation');
 const { validateScreenshot, validateExtensionZip, safeDownloadName, extForScreenshot } = require('./lib/uploads');
 const { parseMultipart, getBoundary, MultipartError } = require('./lib/multipart');
 const { createRateLimiter } = require('./lib/rate-limit');
@@ -523,13 +523,17 @@ function createExtensionShopServer(options = {}) {
     }
   }
 
-  function lockKeys(ip, username, email) {
+  function accountLockKey(email) {
     const account = crypto
       .createHash('sha256')
-      .update(`${String(username || '').trim().toLowerCase()}|${String(email || '').trim().toLowerCase()}`)
+      .update(String(email || '').trim().toLowerCase())
       .digest('hex')
       .slice(0, 24);
-    return [`ip:${ip}`, `acct:${account}`];
+    return `acct:${account}`;
+  }
+
+  function lockKeys(ip, email) {
+    return [`ip:${ip}`, accountLockKey(email)];
   }
 
   function lockedSeconds(key) {
@@ -706,7 +710,7 @@ function createExtensionShopServer(options = {}) {
       sendHtml(res, 200, html, method);
       return;
     }
-    const otpauth = totp.otpauthUrl(admin.totpSecret, admin.username);
+    const otpauth = totp.otpauthUrl(admin.totpSecret, admin.email);
     sendHtml(
       res,
       200,
@@ -770,7 +774,7 @@ function createExtensionShopServer(options = {}) {
         const html = adminPages.renderSetupStep1({
           config,
           csrf: session.csrf,
-          values: { username: fieldValue(fields, 'username'), email: fieldValue(fields, 'email') },
+          values: { email: fieldValue(fields, 'email') },
           errors: { setupToken: 'The setup token is not correct.' }
         });
         sendHtml(res, 403, html, method);
@@ -784,25 +788,23 @@ function createExtensionShopServer(options = {}) {
       }
 
       const validation = validateAdminAccount({
-        username: fieldValue(fields, 'username'),
         email: fieldValue(fields, 'email'),
         password: fieldValue(fields, 'password'),
         confirmPassword: fieldValue(fields, 'confirmPassword')
       });
-      // The password field can be repeated; use the raw values for the check.
       if (!validation.ok) {
         const html = adminPages.renderSetupStep1({
           config,
           csrf: session.csrf,
-          values: { username: fieldValue(fields, 'username'), email: fieldValue(fields, 'email') },
+          values: { email: fieldValue(fields, 'email') },
           errors: validation.errors
         });
         sendHtml(res, 400, html, method);
         return;
       }
-      const { account, backupCodesPlain } = auth.createAdminAccount(validation.values);
+      const { account, backupCodesPlain, recoveryCodePlain } = auth.createAdminAccount(validation.values);
       store.mutate((data) => { data.admin = account; });
-      pendingBackupCodes.set(account.id, backupCodesPlain);
+      pendingBackupCodes.set(account.id, { codes: backupCodesPlain, recoveryCode: recoveryCodePlain });
       session.setupAdminId = account.id;
       redirect(res, '/admin/setup');
       return;
@@ -818,7 +820,7 @@ function createExtensionShopServer(options = {}) {
         return;
       }
       const code = fieldValue(fields, 'totpCode');
-      const otpauth = totp.otpauthUrl(admin.totpSecret, admin.username);
+      const otpauth = totp.otpauthUrl(admin.totpSecret, admin.email);
       if (!auth.verifyAdminTotp(admin, code, now())) {
         const html = adminPages.renderSetupStep2({
           config,
@@ -832,8 +834,10 @@ function createExtensionShopServer(options = {}) {
         return;
       }
 
-      let codes = pendingBackupCodes.get(admin.id);
-      if (!codes) {
+      const pending = pendingBackupCodes.get(admin.id);
+      let codes;
+      let recoveryCode = '';
+      if (!pending) {
         const fresh = auth.createBackupCodes();
         codes = fresh.plain;
         store.mutate((data) => {
@@ -842,6 +846,8 @@ function createExtensionShopServer(options = {}) {
           data.admin.backupCodesShown = true;
         });
       } else {
+        codes = pending.codes;
+        recoveryCode = pending.recoveryCode || '';
         store.mutate((data) => {
           data.admin.totpConfirmed = true;
           data.admin.backupCodesShown = true;
@@ -849,7 +855,7 @@ function createExtensionShopServer(options = {}) {
       }
       pendingBackupCodes.delete(admin.id);
       session.setupAdminId = null;
-      sendHtml(res, 200, adminPages.renderBackupCodes({ config, codes }), method);
+      sendHtml(res, 200, adminPages.renderBackupCodes({ config, codes, recoveryCode }), method);
       return;
     }
 
@@ -904,11 +910,12 @@ function createExtensionShopServer(options = {}) {
       return;
     }
 
-    const username = fieldValue(fields, 'username');
+    // Email is the account identifier. Old accounts may still carry a
+    // username field, but it is not asked for and not checked.
     const email = fieldValue(fields, 'email');
     const password = fieldValue(fields, 'password');
     const code = fieldValue(fields, 'code').trim();
-    const keys = lockKeys(ip, username, email);
+    const keys = lockKeys(ip, email);
     let locked = 0;
     for (const key of keys) locked = Math.max(locked, lockedSeconds(key));
     if (locked > 0) {
@@ -923,29 +930,28 @@ function createExtensionShopServer(options = {}) {
       const html = adminPages.renderLogin({
         config,
         csrf: session.csrf,
-        values: { username, email },
-        errorMessage: 'The username, email, password or code is not correct.'
+        values: { email },
+        errorMessage: 'The email, password or code is not correct.'
       });
       sendHtml(res, status, html, method);
     };
 
-    if (!username.trim() || !email.trim() || !password || !code) {
+    if (!email.trim() || !password || !code) {
       const html = adminPages.renderLogin({
         config,
         csrf: session.csrf,
-        values: { username, email },
-        errorMessage: 'Enter your username, email, password and 6 digit code (or backup code).'
+        values: { email },
+        errorMessage: 'Enter your email, password and 6 digit code (or backup code).'
       });
       sendHtml(res, 400, html, method);
       return;
     }
 
-    const usernameOk = safeEqual(username.trim(), admin.username);
     const emailOk = safeEqual(email.trim().toLowerCase(), admin.email.toLowerCase());
     const passwordOk = auth.verifyPassword(password, admin);
 
     let codeOk = false;
-    if (usernameOk && emailOk && passwordOk) {
+    if (emailOk && passwordOk) {
       if (/^\d{6}$/.test(code)) {
         codeOk = auth.verifyAdminTotp(admin, code, now());
       } else {
@@ -957,7 +963,7 @@ function createExtensionShopServer(options = {}) {
       }
     }
 
-    if (!(usernameOk && emailOk && passwordOk && codeOk)) {
+    if (!(emailOk && passwordOk && codeOk)) {
       for (const key of keys) recordLoginFailure(key);
       renderError(401);
       return;
@@ -966,6 +972,244 @@ function createExtensionShopServer(options = {}) {
     for (const key of keys) loginFailures.delete(key);
     const fresh = sessions.rotate(session.id, { userId: admin.id });
     redirect(res, '/admin', { 'Set-Cookie': sessionCookie(fresh.id) });
+  }
+
+  // ---------------------------------------------------------------------
+  // Admin: lost-access recovery (/admin/recover)
+  // ---------------------------------------------------------------------
+  const RECOVERY_WINDOW_MS = 10 * 60 * 1000;
+
+  function activeRecovery(session, admin) {
+    const rec = session && session.recovery;
+    if (!rec || !admin || rec.adminId !== admin.id) return null;
+    if (!(rec.expiresAt > now())) {
+      session.recovery = null;
+      return null;
+    }
+    return rec;
+  }
+
+  function sendRecoverStep3(res, session, admin, method, errorMessage = '') {
+    const otpauth = totp.otpauthUrl(admin.totpSecret, admin.email);
+    sendHtml(res, errorMessage ? 400 : 200, adminPages.renderRecoverStep3({
+      config,
+      csrf: session.csrf,
+      secret: admin.totpSecret,
+      qr: qr.qrSvg(otpauth, { label: 'Authenticator QR code' }),
+      errorMessage
+    }), method);
+  }
+
+  function handleAdminRecoverGet(req, res, method) {
+    const admin = store.data.admin;
+    if (!admin) {
+      redirect(res, '/admin/setup');
+      return;
+    }
+    const session = ensureSession(req, res);
+    const rec = activeRecovery(session, admin);
+    if (rec) {
+      // After the password step the old TOTP secret is gone and a new one
+      // waits for confirmation. Before that, show the password step.
+      if (admin.totpConfirmed) {
+        sendHtml(res, 200, adminPages.renderRecoverStep2({ config, csrf: session.csrf }), method);
+      } else {
+        sendRecoverStep3(res, session, admin, method);
+      }
+      return;
+    }
+    if (!admin.totpConfirmed) {
+      redirect(res, '/admin/setup');
+      return;
+    }
+    sendHtml(res, 200, adminPages.renderRecoverStep1({ config, csrf: session.csrf }), method);
+  }
+
+  async function handleAdminRecoverPost(req, res, method) {
+    const admin = store.data.admin;
+    if (!admin) {
+      redirect(res, '/admin/setup');
+      return;
+    }
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      sendHtml(res, 400, adminPages.renderRecoverStep1({ config, csrf: '', errorMessage: 'The form could not be read.' }), method);
+      return;
+    }
+    const { fields } = parsed;
+    const session = verifyCsrf(req, fields);
+    if (!session) {
+      forbiddenPage(res, config);
+      return;
+    }
+    const stage = fieldValue(fields, 'stage') || 'verify';
+    const ip = clientIp(req);
+
+    if (stage === 'verify') {
+      if (!admin.totpConfirmed) {
+        redirect(res, '/admin/setup');
+        return;
+      }
+      const rate = loginLimiter.check(`recover:ip:${ip}`);
+      if (!rate.allowed) {
+        const message = `Too many recovery attempts. Try again in ${formatWait(rate.retryAfterSeconds)}.`;
+        sendHtml(res, 429, adminPages.renderRecoverStep1({ config, csrf: session.csrf, errorMessage: message }), method, {
+          'Retry-After': String(rate.retryAfterSeconds)
+        });
+        return;
+      }
+      const keys = lockKeys(ip, admin.email);
+      let locked = 0;
+      for (const key of keys) locked = Math.max(locked, lockedSeconds(key));
+      if (locked > 0) {
+        const message = `Too many failed attempts. Try again in ${formatWait(locked)}.`;
+        sendHtml(res, 429, adminPages.renderRecoverStep1({ config, csrf: session.csrf, errorMessage: message }), method, {
+          'Retry-After': String(locked)
+        });
+        return;
+      }
+      const code = fieldValue(fields, 'recoveryCode');
+      if (!code.trim()) {
+        sendHtml(res, 400, adminPages.renderRecoverStep1({ config, csrf: session.csrf, errorMessage: 'Enter your 20 digit recovery code.' }), method);
+        return;
+      }
+      if (!auth.hasActiveRecoveryCode(admin)) {
+        const message = 'There is no active recovery code for this account. Log in and make one on the dashboard, or run the reset-admin command on the server.';
+        sendHtml(res, 400, adminPages.renderRecoverStep1({ config, csrf: session.csrf, errorMessage: message }), method);
+        return;
+      }
+      if (!auth.verifyRecoveryCode(admin, code)) {
+        for (const key of keys) recordLoginFailure(key);
+        sendHtml(res, 401, adminPages.renderRecoverStep1({ config, csrf: session.csrf, errorMessage: 'That recovery code is not correct.' }), method);
+        return;
+      }
+      for (const key of keys) loginFailures.delete(key);
+      session.recovery = { adminId: admin.id, verifiedAt: now(), expiresAt: now() + RECOVERY_WINDOW_MS };
+      redirect(res, '/admin/recover');
+      return;
+    }
+
+    const rec = activeRecovery(session, admin);
+    if (!rec) {
+      redirect(res, '/admin/recover');
+      return;
+    }
+
+    if (stage === 'password') {
+      if (!admin.totpConfirmed) {
+        redirect(res, '/admin/recover');
+        return;
+      }
+      const password = fieldValue(fields, 'password');
+      const confirmPassword = fieldValue(fields, 'confirmPassword');
+      const check = validateAdminPassword(password, confirmPassword);
+      if (!check.ok) {
+        sendHtml(res, 400, adminPages.renderRecoverStep2({
+          config,
+          csrf: session.csrf,
+          errors: check.errors,
+          errorMessage: 'Please fix the highlighted fields.'
+        }), method);
+        return;
+      }
+      if (!auth.hasActiveRecoveryCode(admin)) {
+        session.recovery = null;
+        sendHtml(res, 400, adminPages.renderRecoverStep1({ config, csrf: session.csrf, errorMessage: 'That recovery code was already used.' }), method);
+        return;
+      }
+      const freshCodes = auth.createBackupCodes();
+      const { salt, hash } = auth.hashPassword(password);
+      store.mutate((data) => {
+        const target = data.admin;
+        if (!target || target.id !== admin.id) return;
+        // The old recovery code is used up now. The old TOTP secret and old
+        // backup codes are replaced; the new secret waits for step 3.
+        if (target.recoveryCode && !target.recoveryCode.usedAt) target.recoveryCode.usedAt = now();
+        target.passwordSalt = salt;
+        target.passwordHash = hash;
+        target.totpSecret = totp.generateSecret();
+        target.totpConfirmed = false;
+        target.backupCodes = freshCodes.stored;
+        target.backupCodesShown = false;
+      });
+      pendingBackupCodes.set(admin.id, { codes: freshCodes.plain, recoveryCode: '' });
+      // Other logged-in sessions stop working. Keep this one for step 3.
+      sessions.destroyForUser(admin.id, session.id);
+      for (const key of lockKeys(ip, admin.email)) loginFailures.delete(key);
+      redirect(res, '/admin/recover');
+      return;
+    }
+
+    if (stage === 'confirm') {
+      if (admin.totpConfirmed) {
+        redirect(res, '/admin/recover');
+        return;
+      }
+      const code = fieldValue(fields, 'totpCode');
+      if (!auth.verifyAdminTotp(admin, code, now())) {
+        sendRecoverStep3(res, session, admin, method, 'That code is not valid. Check the time on your device and try the current code.');
+        return;
+      }
+      const pending = pendingBackupCodes.get(admin.id);
+      let codes;
+      if (!pending) {
+        const fresh = auth.createBackupCodes();
+        codes = fresh.plain;
+        store.mutate((data) => {
+          if (!data.admin || data.admin.id !== admin.id) return;
+          data.admin.backupCodes = fresh.stored;
+          data.admin.totpConfirmed = true;
+          data.admin.backupCodesShown = true;
+        });
+      } else {
+        codes = pending.codes;
+        store.mutate((data) => {
+          if (!data.admin || data.admin.id !== admin.id) return;
+          data.admin.totpConfirmed = true;
+          data.admin.backupCodesShown = true;
+        });
+      }
+      pendingBackupCodes.delete(admin.id);
+      session.recovery = null;
+      // Recovery ends logged out: log in again with the new password.
+      sessions.destroy(session.id);
+      sendHtml(res, 200, adminPages.renderBackupCodes({ config, codes, recoveryCode: '', recovery: true }), method, {
+        'Set-Cookie': clearSessionCookie()
+      });
+      return;
+    }
+
+    redirect(res, '/admin/recover');
+  }
+
+  async function handleAdminRecoveryCodePost(req, res, ctx, method) {
+    let parsed;
+    try {
+      parsed = await parseRequest(req, MAX_FORM_BYTES);
+    } catch (error) {
+      forbiddenPage(res, config);
+      return;
+    }
+    if (!safeEqual(fieldValue(parsed.fields, '_csrf'), ctx.session.csrf)) {
+      forbiddenPage(res, config);
+      return;
+    }
+    const { plain, stored } = auth.createRecoveryCode();
+    store.mutate((data) => {
+      const target = data.admin;
+      if (!target || target.id !== ctx.admin.id) return;
+      target.recoveryCode = stored;
+      target.recoveryCodeShown = true;
+    });
+    sendHtml(res, 200, adminPages.renderGeneratedRecoveryCode({
+      config,
+      csrf: ctx.session.csrf,
+      admin: ctx.admin,
+      pendingCount: pendingCount(),
+      code: plain
+    }), method);
   }
 
   async function handleAdminLogoutPost(req, res, method) {
@@ -1395,6 +1639,8 @@ function createExtensionShopServer(options = {}) {
       return;
     }
     const pathname = url.pathname;
+    // Pick up outside changes to shop.json, such as `node server.js reset-admin`.
+    store.reloadIfChanged();
 
     if (pathname === '/healthz') {
       if (method !== 'GET' && method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD');
@@ -1518,6 +1764,19 @@ function createExtensionShopServer(options = {}) {
       if (method === 'GET' || method === 'HEAD') return handleAdminLoginGet(req, res, method);
       if (method === 'POST') return handleAdminLoginPost(req, res, method);
       return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    if (pathname === '/admin/recover') {
+      if (method === 'GET' || method === 'HEAD') return handleAdminRecoverGet(req, res, method);
+      if (method === 'POST') return handleAdminRecoverPost(req, res, method);
+      return sendMethodNotAllowed(res, 'GET, HEAD, POST');
+    }
+
+    if (pathname === '/admin/recovery-code') {
+      if (method !== 'POST') return sendMethodNotAllowed(res, 'POST');
+      const ctx = requireAdmin(req, res);
+      if (!ctx) return;
+      return handleAdminRecoveryCodePost(req, res, ctx, method);
     }
 
     if (pathname === '/admin/logout') {
@@ -1730,9 +1989,33 @@ function createExtensionShopServer(options = {}) {
   return server;
 }
 
+// Local-only command: `node server.js reset-admin`. There is no web route for
+// this. It removes the admin account (password, TOTP secret, backup codes and
+// recovery code). Sessions stop working at once because the account is gone,
+// and a running server picks up the change from shop.json on its next request.
+function resetAdminData(dataDir) {
+  const store = new Store({ file: path.join(dataDir, 'shop.json') });
+  store.mutate((data) => { data.admin = null; });
+  return store.file;
+}
+
 if (require.main === module) {
   loadEnvFile(path.join(__dirname, '.env'));
   const config = loadConfig(process.env);
+  if (process.argv[2] === 'reset-admin') {
+    if (process.argv.length > 3) {
+      console.error('Usage: node server.js reset-admin');
+      process.exit(2);
+    }
+    try {
+      resetAdminData(config.dataDir);
+    } catch (error) {
+      console.error(`Could not reset the admin account: ${error && error.message ? error.message : 'unknown error'}`);
+      process.exit(1);
+    }
+    console.log('Admin account, its codes and sessions are cleared. Open /admin/setup and use SETUP_TOKEN to create a new admin account.');
+    process.exit(0);
+  }
   const server = createExtensionShopServer({ config });
   server.listen(config.port, config.host, () => {
     console.log(`Napture Extension Shop listening on http://${config.host}:${config.port}`);
@@ -1748,6 +2031,7 @@ if (require.main === module) {
 
 module.exports = {
   createExtensionShopServer,
+  resetAdminData,
   contentSecurityPolicy,
   resolveStaticPath,
   clientIp,

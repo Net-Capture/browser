@@ -104,7 +104,7 @@ function renderSetupStep1({ config, csrf, values = {}, errors = {}, errorMessage
     '    <p class="shop-lede">There is no admin account yet. Create one with the setup token from the server environment.</p>',
     '  </div>',
     noticeHtml('', errorMessage || (!config.setupToken ? 'SETUP_TOKEN is not set on the server. Add it to the environment and restart before setting up the admin account.' : '')),
-    '<form class="nb-card shop-form" method="post" action="/admin/setup" autocomplete="off">',
+    '<form class="nb-card shop-form" method="post" action="/admin/setup">',
     `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
     '  <input type="hidden" name="stage" value="account">',
     '  <div class="nb-field">',
@@ -113,17 +113,11 @@ function renderSetupStep1({ config, csrf, values = {}, errors = {}, errorMessage
     '    <p class="nb-hint">The value of SETUP_TOKEN in the server environment.</p>',
     fieldError(errors, 'setupToken'),
     '  </div>',
-    '  <div class="form-grid">',
-    '    <div class="nb-field">',
-    '      <label class="nb-label" for="username">Username</label>',
-    `      <input class="nb-input${errors.username ? ' is-invalid' : ''}" id="username" name="username" type="text" maxlength="32" required value="${escapeHtml(values.username || '')}" autocomplete="username">`,
-    fieldError(errors, 'username'),
-    '    </div>',
-    '    <div class="nb-field">',
-    '      <label class="nb-label" for="email">Email</label>',
-    `      <input class="nb-input${errors.email ? ' is-invalid' : ''}" id="email" name="email" type="email" maxlength="160" required value="${escapeHtml(values.email || '')}" autocomplete="email">`,
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="email">Email</label>',
+    `    <input class="nb-input${errors.email ? ' is-invalid' : ''}" id="email" name="email" type="email" maxlength="160" required value="${escapeHtml(values.email || '')}" autocomplete="username" autocapitalize="none" spellcheck="false">`,
+    '    <p class="nb-hint">This email is your admin account name. You will use it to log in.</p>',
     fieldError(errors, 'email'),
-    '    </div>',
     '  </div>',
     '  <div class="form-grid">',
     '    <div class="nb-field">',
@@ -171,7 +165,7 @@ function renderSetupStep2({ config, csrf, secret, otpauthUrl, qr, errorMessage =
     `    <code class="secret-code">${escapeHtml(secret)}</code>`,
     '    <p class="nb-hint">If the QR code does not scan, add this key in the app. Account: Napture Extension Shop.</p>',
     '  </div>',
-    '<form method="post" action="/admin/setup" class="totp-form" autocomplete="off">',
+    '<form method="post" action="/admin/setup" class="totp-form">',
     `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
     '  <input type="hidden" name="stage" value="confirm">',
     '  <div class="nb-field">',
@@ -196,27 +190,41 @@ function renderSetupStep2({ config, csrf, secret, otpauthUrl, qr, errorMessage =
   });
 }
 
-function renderBackupCodes({ config, codes }) {
+function renderBackupCodes({ config, codes, recoveryCode = '', recovery = false }) {
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--success shop-eyebrow">Setup complete</span>',
-    '    <h1 class="page-title">Save your backup codes</h1>',
-    '    <p class="shop-lede">These 8 codes are shown once. Each code can be used one time instead of the 6 digit code if you lose your authenticator. Keep them somewhere safe.</p>',
+    `    <span class="nb-badge nb-badge--success shop-eyebrow">${recovery ? 'Recovery complete' : 'Setup complete'}</span>`,
+    `    <h1 class="page-title">${recovery ? 'Recovery complete: save your new backup codes' : 'Save your backup and recovery codes'}</h1>`,
+    recovery
+      ? '    <p class="shop-lede">Your password is reset and the new authenticator is ready. Save these new backup codes now. Each code works one time instead of the 6 digit code if you lose your authenticator. The old backup codes and the old authenticator no longer work.</p>'
+      : '    <p class="shop-lede">These 8 backup codes are shown once. Each code can be used one time instead of the 6 digit code if you lose your authenticator. Keep them somewhere safe.</p>',
     '  </div>',
     '  <div class="nb-card shop-form">',
     '    <div class="backup-codes">',
     ...codes.map((code) => `      <code class="backup-code">${escapeHtml(code)}</code>`),
     '    </div>',
+    recoveryCode
+      ? [
+        '    <div class="recovery-code-box">',
+        '      <span class="nb-label">Recovery code</span>',
+        `      <code class="secret-code recovery-code">${escapeHtml(recoveryCode)}</code>`,
+        '      <p class="nb-hint">20 digits, shown once. If you lose your password and authenticator, open the “Lost access?” page at /admin/recover and enter this code. It lets you set a new password and a new authenticator. After that it stops working.</p>',
+        '    </div>'
+      ].join('\n')
+      : '',
     '    <div class="form-status is-info" role="note">Save these codes now. They will not be shown again.</div>',
+    recovery
+      ? '    <p class="nb-hint">After you log in with your new password, you can make a new recovery code from the dashboard.</p>'
+      : '',
     '    <div class="form-actions"><a class="nb-btn nb-btn--primary nb-btn--lg" href="/admin/login">Go to login</a></div>',
     '  </div>',
     '</div>'
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   return layout({
-    title: 'Backup codes — Napture Extension Shop Admin',
-    description: 'Napture Extension Shop admin setup.',
+    title: recovery ? 'New backup codes — Napture Extension Shop Admin' : 'Backup codes — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin.',
     noindex: true,
     siteUrl: config.siteUrl,
     bodyClass: 'shop-page admin-page',
@@ -232,39 +240,148 @@ function renderLogin({ config, csrf, values = {}, errorMessage = '' }) {
     '  <div class="page-head">',
     '    <span class="nb-badge nb-badge--accent shop-eyebrow">Admin</span>',
     '    <h1 class="page-title">Log in</h1>',
-    '    <p class="shop-lede">Enter your username, email, password and 6 digit code. A backup code works in place of the 6 digit code.</p>',
+    '    <p class="shop-lede">Enter your email, password and 6 digit code. A backup code works in place of the 6 digit code.</p>',
     '  </div>',
     noticeHtml('', errorMessage),
-    '<form class="nb-card shop-form" method="post" action="/admin/login" autocomplete="off">',
+    '<form class="nb-card shop-form" method="post" action="/admin/login">',
     `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
-    '  <div class="form-grid">',
-    '    <div class="nb-field">',
-    '      <label class="nb-label" for="username">Username</label>',
-    `      <input class="nb-input" id="username" name="username" type="text" maxlength="32" required value="${escapeHtml(values.username || '')}" autocomplete="username">`,
-    '    </div>',
-    '    <div class="nb-field">',
-    '      <label class="nb-label" for="email">Email</label>',
-    `      <input class="nb-input" id="email" name="email" type="email" maxlength="160" required value="${escapeHtml(values.email || '')}" autocomplete="email">`,
-    '    </div>',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="email">Email</label>',
+    `    <input class="nb-input" id="email" name="email" type="email" maxlength="160" required value="${escapeHtml(values.email || '')}" autocomplete="username" autocapitalize="none" spellcheck="false">`,
     '  </div>',
-    '  <div class="form-grid">',
-    '    <div class="nb-field">',
-    '      <label class="nb-label" for="password">Password</label>',
-    '      <input class="nb-input" id="password" name="password" type="password" required autocomplete="current-password">',
-    '    </div>',
-    '    <div class="nb-field">',
-    '      <label class="nb-label" for="code">6 digit code or backup code</label>',
-    '      <input class="nb-input" id="code" name="code" type="text" maxlength="16" required autocomplete="one-time-code" placeholder="123456 or ABCD-EFGH">',
-    '    </div>',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="password">Password</label>',
+    '    <input class="nb-input" id="password" name="password" type="password" required autocomplete="current-password">',
+    '  </div>',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="code">6 digit code or backup code</label>',
+    '    <input class="nb-input" id="code" name="code" type="text" maxlength="16" required autocomplete="one-time-code" placeholder="123456 or ABCD-EFGH">',
     '  </div>',
     '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Log in</button></div>',
     '</form>',
+    '  <p class="admin-help"><a href="/admin/recover">Lost access?</a></p>',
     '</div>'
   ].join('\n');
 
   return layout({
     title: 'Log in — Napture Extension Shop Admin',
     description: 'Napture Extension Shop admin login.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderRecoverStep1({ config, csrf, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Account recovery</span>',
+    '    <h1 class="page-title">Recover admin access</h1>',
+    '    <p class="shop-lede">Enter the 20 digit recovery code you saved at setup or made in the admin panel. It is shown as 5 groups of 4 digits.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage),
+    '<form class="nb-card shop-form" method="post" action="/admin/recover">',
+    `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <input type="hidden" name="stage" value="verify">',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="recoveryCode">Recovery code</label>',
+    '    <input class="nb-input code-input recovery-input" id="recoveryCode" name="recoveryCode" type="text" inputmode="numeric" maxlength="40" required autocomplete="off" placeholder="1234 5678 9012 3456 7890" spellcheck="false">',
+    '    <p class="nb-hint">Spaces and dashes are ignored. After this code is used, it stops working.</p>',
+    '  </div>',
+    '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Continue</button></div>',
+    '</form>',
+    '  <p class="admin-help"><a href="/admin/login">← Back to login</a></p>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Recover admin access — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin recovery.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderRecoverStep2({ config, csrf, errors = {}, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Step 2 of 3</span>',
+    '    <h1 class="page-title">Set a new password</h1>',
+    '    <p class="shop-lede">Your recovery code was accepted. Set a new password. The old authenticator and the old backup codes are removed, and you get a new QR code to scan on the next step.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage),
+    '<form class="nb-card shop-form" method="post" action="/admin/recover">',
+    `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <input type="hidden" name="stage" value="password">',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="password">New password</label>',
+    `    <input class="nb-input${errors.password ? ' is-invalid' : ''}" id="password" name="password" type="password" minlength="12" required autocomplete="new-password">`,
+    '    <p class="nb-hint">At least 12 characters.</p>',
+    fieldError(errors, 'password'),
+    '  </div>',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="confirmPassword">Repeat new password</label>',
+    `    <input class="nb-input${errors.confirmPassword ? ' is-invalid' : ''}" id="confirmPassword" name="confirmPassword" type="password" minlength="12" required autocomplete="new-password">`,
+    fieldError(errors, 'confirmPassword'),
+    '  </div>',
+    '  <div class="form-actions"><button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Set new password</button></div>',
+    '</form>',
+    '</div>'
+  ].filter(Boolean).join('\n');
+
+  return layout({
+    title: 'Set a new password — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin recovery.',
+    noindex: true,
+    siteUrl: config.siteUrl,
+    bodyClass: 'shop-page admin-page',
+    mainClass: 'admin-main',
+    header: adminHeader({}),
+    content
+  });
+}
+
+function renderRecoverStep3({ config, csrf, secret, qr, errorMessage = '' }) {
+  const content = [
+    '<div class="admin-narrow">',
+    '  <div class="page-head">',
+    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Step 3 of 3</span>',
+    '    <h1 class="page-title">Add the new authenticator</h1>',
+    '    <p class="shop-lede">Your password is set and the old authenticator is removed. Scan this new QR code with your password manager or authenticator app, then enter one 6 digit code to confirm.</p>',
+    '  </div>',
+    noticeHtml('', errorMessage),
+    '<div class="nb-card shop-form setup-totp">',
+    '  <div class="qr-box">' + qr + '</div>',
+    '  <div class="totp-secret">',
+    '    <span class="nb-label">Manual setup key</span>',
+    `    <code class="secret-code">${escapeHtml(secret)}</code>`,
+    '    <p class="nb-hint">If the QR code does not scan, add this key in the app. Account: Napture Extension Shop.</p>',
+    '  </div>',
+    '<form method="post" action="/admin/recover" class="totp-form">',
+    `  <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+    '  <input type="hidden" name="stage" value="confirm">',
+    '  <div class="nb-field">',
+    '    <label class="nb-label" for="totpCode">6 digit code</label>',
+    '    <input class="nb-input code-input" id="totpCode" name="totpCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code">',
+    '  </div>',
+    '  <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Confirm and finish recovery</button>',
+    '</form>',
+    '</div>',
+    '</div>'
+  ].join('\n');
+
+  return layout({
+    title: 'Confirm new authenticator — Napture Extension Shop Admin',
+    description: 'Napture Extension Shop admin recovery.',
     noindex: true,
     siteUrl: config.siteUrl,
     bodyClass: 'shop-page admin-page',
@@ -347,6 +464,18 @@ function renderDashboard({ config, csrf, admin, stats }) {
     '      </table>',
     '    </div>',
     '  </section>',
+    '  <section class="nb-card admin-card" aria-labelledby="recovery-title">',
+    '    <div class="admin-card-head"><h2 class="section-title" id="recovery-title">Recovery code</h2></div>',
+    hasActiveRecoveryCode(admin)
+      ? '    <p class="nb-hint">A recovery code is active for this account. Use it on the <a class="section-link" href="/admin/recover">Lost access?</a> page if you lose your password and authenticator.</p>'
+      : [
+        '    <p class="nb-hint">This account has no active recovery code. Make one now and save it somewhere safe. On the <a class="section-link" href="/admin/recover">Lost access?</a> page it lets you set a new password and a new authenticator. The code is shown once.</p>',
+        '    <form method="post" action="/admin/recovery-code" class="review-form">',
+        `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
+        '      <button type="submit" class="nb-btn nb-btn--primary">Generate recovery code</button>',
+        '    </form>'
+      ].join('\n'),
+    '  </section>',
     '</div>'
   ].join('\n');
 
@@ -355,6 +484,39 @@ function renderDashboard({ config, csrf, admin, stats }) {
     admin,
     active: 'dashboard',
     pendingCount: stats.pendingSubmissions,
+    csrf,
+    config,
+    content
+  });
+}
+
+function hasActiveRecoveryCode(admin) {
+  return Boolean(admin && admin.recoveryCode && admin.recoveryCode.hash && admin.recoveryCode.salt && !admin.recoveryCode.usedAt);
+}
+
+function renderGeneratedRecoveryCode({ config, csrf, admin, pendingCount, code }) {
+  const content = [
+    '<div class="admin-wrap">',
+    '  <div class="page-head admin-head">',
+    '    <span class="nb-badge nb-badge--success shop-eyebrow">Recovery code</span>',
+    '    <h1 class="page-title">Save your recovery code</h1>',
+    '    <p class="shop-lede">This 20 digit code is shown once. Use it on the “Lost access?” page at /admin/recover if you lose your password and authenticator. Any older recovery code no longer works.</p>',
+    '  </div>',
+    '  <div class="nb-card admin-card">',
+    '    <div class="recovery-code-box">',
+    `      <code class="secret-code recovery-code">${escapeHtml(code)}</code>`,
+    '    </div>',
+    '    <div class="form-status is-info" role="note">Save this code now. It will not be shown again.</div>',
+    '    <div class="form-actions"><a class="nb-btn nb-btn--primary" href="/admin">Back to dashboard</a></div>',
+    '  </div>',
+    '</div>'
+  ].join('\n');
+
+  return adminLayout({
+    title: 'Recovery code',
+    admin,
+    active: 'dashboard',
+    pendingCount,
     csrf,
     config,
     content
@@ -653,7 +815,11 @@ module.exports = {
   renderSetupStep2,
   renderBackupCodes,
   renderLogin,
+  renderRecoverStep1,
+  renderRecoverStep2,
+  renderRecoverStep3,
   renderDashboard,
+  renderGeneratedRecoveryCode,
   renderSubmissions,
   renderSubmissionDetail,
   renderPublishedList,

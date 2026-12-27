@@ -68,10 +68,11 @@ test('password hashing uses a salted scrypt hash and verifies', () => {
 
 test('backup codes are stored as hashes and work exactly once', () => {
   const { account, backupCodesPlain } = auth.createAdminAccount({
-    username: 'asumi',
     email: 'asumi@example.com',
     password: 'correct-horse-battery'
   });
+  assert.equal(account.username, undefined);
+  assert.equal(account.email, 'asumi@example.com');
   assert.equal(backupCodesPlain.length, 8);
   assert.equal(account.backupCodes.length, 8);
   assert.match(backupCodesPlain[0], /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
@@ -99,6 +100,43 @@ test('backup codes are stored as hashes and work exactly once', () => {
 
   assert.equal(auth.consumeBackupCode(account, 'AAAA-AAAA', 4000), false);
   assert.equal(auth.consumeBackupCode(account, 'short', 4000), false);
+});
+
+test('recovery code is 20 digits in 5 groups of 4, stored hashed and works once', () => {
+  const { account, recoveryCodePlain } = auth.createAdminAccount({
+    email: 'asumi@example.com',
+    password: 'correct-horse-battery'
+  });
+  assert.match(recoveryCodePlain, /^\d{4} \d{4} \d{4} \d{4} \d{4}$/);
+  assert.equal(recoveryCodePlain.replace(/ /g, '').length, 20);
+  assert.equal(account.recoveryCode.usedAt, null);
+  assert.equal(account.recoveryCode.hash.length, 128);
+  assert.ok(!JSON.stringify(account).includes(recoveryCodePlain));
+  assert.ok(!JSON.stringify(account).includes(recoveryCodePlain.replace(/ /g, '')));
+
+  // Spaces and dashes are ignored; a wrong length or digits fail.
+  assert.equal(auth.normalizeRecoveryCode(recoveryCodePlain), recoveryCodePlain.replace(/ /g, ''));
+  assert.equal(auth.normalizeRecoveryCode(recoveryCodePlain.replace(/ /g, '-')), recoveryCodePlain.replace(/ /g, ''));
+  assert.equal(auth.normalizeRecoveryCode('1234'), null);
+  assert.equal(auth.normalizeRecoveryCode('1234 5678 9012 3456 789a'), null);
+
+  // verifyRecoveryCode checks without using the code up.
+  assert.equal(auth.verifyRecoveryCode(account, recoveryCodePlain), true);
+  assert.equal(auth.verifyRecoveryCode(account, '0000 0000 0000 0000 0000'), false);
+  assert.equal(account.recoveryCode.usedAt, null);
+
+  // consumeRecoveryCode marks it used; a second use fails.
+  assert.equal(auth.consumeRecoveryCode(account, recoveryCodePlain, 1000), true);
+  assert.equal(account.recoveryCode.usedAt, 1000);
+  assert.equal(auth.hasActiveRecoveryCode(account), false);
+  assert.equal(auth.consumeRecoveryCode(account, recoveryCodePlain, 2000), false);
+  assert.equal(auth.verifyRecoveryCode(account, recoveryCodePlain), false);
+
+  // Two generated codes are different and not sequential.
+  const a = auth.generateRecoveryCode();
+  const b = auth.generateRecoveryCode();
+  assert.match(a, /^\d{4} \d{4} \d{4} \d{4} \d{4}$/);
+  assert.notEqual(a, b);
 });
 
 test('setup token compare rejects empty and wrong tokens', () => {

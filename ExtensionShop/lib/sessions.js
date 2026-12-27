@@ -48,6 +48,19 @@ class SessionStore {
     if (typeof id === 'string') this.sessions.delete(id);
   }
 
+  // Ends every session for one admin (for example after a recovery reset),
+  // optionally keeping the session that is doing the reset.
+  destroyForUser(userId, exceptId = null) {
+    if (!userId) return;
+    for (const [id, session] of this.sessions) {
+      if (session.userId === userId && id !== exceptId) this.sessions.delete(id);
+    }
+  }
+
+  clear() {
+    this.sessions.clear();
+  }
+
   sweep() {
     const current = this.now();
     for (const [id, session] of this.sessions) {

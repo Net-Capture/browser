@@ -67,18 +67,58 @@ curl -sI https://shop.napture.xyz/healthz
 1. Before the first start, put a long random `SETUP_TOKEN` in `.env`
    (`openssl rand -hex 32`) and start the container.
 2. Open `https://shop.napture.xyz/admin`. It sends you to the setup wizard.
-3. Enter the setup token, a username, an email and a password of at least
-   12 characters.
+3. Enter the setup token, your email and a password of at least 12
+   characters. The email is the admin account name. There is no username.
 4. Scan the QR code (made locally, no external service) with a password
    manager or authenticator app, then enter one 6 digit code to confirm.
-5. Save the 8 backup codes shown once. Each code works one time in place of
-   the 6 digit code.
-6. Log in at `/admin/login` with username, email, password and 6 digit code
-   (or a backup code).
+5. Save the 8 backup codes and the 20 digit recovery code (5 groups of 4)
+   shown once. Each backup code works one time in place of the 6 digit code.
+   The recovery code resets the password and authenticator if you lose both.
+6. Log in at `/admin/login` with email, password and 6 digit code (or a
+   backup code). The login page has a `Lost access?` link to `/admin/recover`.
 
 Sessions are in memory, so a restart logs the admin out. The admin panel is
 marked `noindex`, excluded in `robots.txt`, and every form carries a CSRF
 token.
+
+## Lost access and recovery
+
+- **Lost password or authenticator:** open `/admin/recover` (or click
+  `Lost access?` on the login page). Enter the 20 digit recovery code, set a
+  new password, scan the new QR code and confirm one 6 digit code. Save the
+  new backup codes shown at the end. The old authenticator, old backup codes
+  and old password stop working, all old sessions end, and the recovery code
+  is used up. Log in with the new password and make a new recovery code from
+  the dashboard.
+- **Account made before recovery codes existed:** log in and click
+  `Generate recovery code` on the dashboard. The new code is shown once;
+  save it. The button shows only when the account has no active recovery
+  code.
+- Wrong recovery codes count toward the same lockout as wrong logins
+  (`ADMIN_MAX_FAILURES`, `ADMIN_LOCKOUT_MS`) and `/admin/recover` is rate
+  limited per IP like login (`LOGIN_RATE_MAX`, `LOGIN_RATE_WINDOW_MS`).
+
+## Reset the admin account on the iMac (worst case)
+
+If the recovery code is lost too, run this on the iMac itself. It clears the
+admin account (password, authenticator, backup codes and recovery code) and
+its sessions, so `/admin` goes back to the setup wizard and `SETUP_TOKEN`
+works again:
+
+```sh
+docker exec napture-extension-shop node server.js reset-admin
+```
+
+A running server picks up the change on the next request, so no restart is
+needed. Then open `https://shop.napture.xyz/admin` and set up the account
+again with `SETUP_TOKEN`.
+
+For a local run without Docker, run
+`node ExtensionShop/server.js reset-admin` from the repo root (it uses
+`ExtensionShop/.env` and the local data folder).
+
+This command only works from inside the container or on the server. There is
+no web route for it.
 
 ## Environment variables
 
