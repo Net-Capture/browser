@@ -221,7 +221,8 @@ test('each developer account can own up to 5 extensions', async () => {
     const dashboard = await client.req({ path: '/developer' });
     assert.ok(dashboard.text.includes('5 / 5'));
     assert.ok(dashboard.text.includes('Limit Test 4'));
-    assert.ok(dashboard.text.includes('pending'));
+    assert.ok(dashboard.text.includes('status-text--warning">Pending</span>'));
+    assert.equal(dashboard.text.includes('nb-badge'), false);
 
     // Admin linking also respects the limit.
     const { client: admin, csrf: adminCsrf } = await bootAdmin(ctx);
@@ -658,6 +659,9 @@ test('developers can turn on TOTP 2FA and manage their optional email and subscr
     assert.equal(unsub.status, 303);
     assert.equal(ctx.store.data.developers[0].email, 'dev@example.com');
     assert.equal(ctx.store.data.developers[0].emailSubscribed, false);
+    const settingsAfter = await dev.req({ path: '/developer/settings' });
+    assert.equal(settingsAfter.text.includes('nb-badge'), false);
+    assert.ok(settingsAfter.text.includes('class="status-text'));
 
     // With 2FA on, login needs the 6 digit code as well as the auth ID.
     await postForm(dev, '/developer/logout', { _csrf: csrf });
@@ -819,6 +823,10 @@ test('extensions use the username as first author, support co-authors and verifi
     const dashLive = await dev.req({ path: '/developer' });
     assert.ok(dashLive.text.includes(`/developer/extensions/${ext.id}/unpublish`));
     assert.ok(dashLive.text.includes('>Unpublish</button>'));
+    assert.equal(dashLive.text.includes('nb-badge'), false);
+    const detailLive = await dev.req({ path: `/developer/extensions/${ext.id}` });
+    assert.equal(detailLive.text.includes('nb-badge'), false);
+    assert.ok(detailLive.text.includes('status-text--success">Live</span>'));
 
     // The developer can unpublish the extension and publish it again.
     const unpublish = await postForm(dev, `/developer/extensions/${ext.id}/unpublish`, { _csrf: extCsrf });

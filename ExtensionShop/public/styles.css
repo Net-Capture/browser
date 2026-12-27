@@ -880,6 +880,37 @@ a.nb-chip:hover {
   margin-bottom: var(--nb-space-4);
 }
 
+/* Developer portal status text: a colored dot and a plain label, no pill. */
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nb-space-2);
+  color: var(--nb-text-muted);
+  font-size: var(--nb-text-sm);
+  font-weight: var(--nb-weight-semibold);
+  white-space: nowrap;
+}
+
+.status-text::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--nb-radius-full);
+  background: currentColor;
+}
+
+.status-text--success {
+  color: var(--nb-success);
+}
+
+.status-text--warning {
+  color: var(--nb-warning);
+}
+
+.status-text--danger {
+  color: var(--nb-danger);
+}
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -897,6 +928,12 @@ a.nb-chip:hover {
   letter-spacing: var(--nb-tracking-wide);
   text-transform: uppercase;
   color: var(--nb-text-muted);
+}
+
+.developer-page .stat-label {
+  font-size: var(--nb-text-xs);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .stat-value {

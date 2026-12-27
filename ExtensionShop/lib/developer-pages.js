@@ -202,14 +202,19 @@ function renderLogin({ config, csrf, values = {}, errorMessage = '' }) {
   return developerLayout({ title: 'Log in', developer: null, active: '', csrf: '', content, config });
 }
 
-function statusBadge(label) {
-  const map = {
-    live: 'nb-badge--success',
-    pending: 'nb-badge--warning',
-    rejected: 'nb-badge--danger',
-    draft: ''
-  };
-  return `<span class="nb-badge ${map[label] || ''}">${escapeHtml(label)}</span>`;
+const STATUS_TONES = {
+  live: 'success',
+  on: 'success',
+  subscribed: 'success',
+  pending: 'warning',
+  rejected: 'danger'
+};
+
+function statusText(label) {
+  const text = String(label || '');
+  const shown = text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+  const tone = STATUS_TONES[text.toLowerCase()] || '';
+  return `<span class="status-text${tone ? ` status-text--${tone}` : ''}">${escapeHtml(shown)}</span>`;
 }
 
 function renderDashboard({ config, csrf, developer, items, used, limit, notice, errorMessage }) {
@@ -222,7 +227,7 @@ function renderDashboard({ config, csrf, developer, items, used, limit, notice, 
       return [
         '<tr>',
         `<td><a href="${href}">${escapeHtml(item.name)}</a>${item.note ? `<p class="nb-hint">${escapeHtml(item.note)}</p>` : ''}</td>`,
-        `<td>${statusBadge(item.statusLabel)}${item.versionNote ? `<p class="nb-hint">${escapeHtml(item.versionNote)}</p>` : ''}</td>`,
+        `<td>${statusText(item.statusLabel)}${item.versionNote ? `<p class="nb-hint">${escapeHtml(item.versionNote)}</p>` : ''}</td>`,
         `<td>${escapeHtml(item.version || '')}</td>`,
         `<td class="cell-num">${item.downloads === null ? '—' : formatNumber(item.downloads)}</td>`,
         `<td>${formatDate(item.updatedAt)}</td>`,
@@ -239,7 +244,6 @@ function renderDashboard({ config, csrf, developer, items, used, limit, notice, 
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    developer.verified ? `    <div class="badge-row"><span class="nb-badge nb-badge--success">Verified</span></div>` : '',
     `    <h1 class="page-title">Hi, ${escapeHtml(developer.username)}</h1>`,
     '    <p class="shop-lede">Manage your extensions, page edits and new versions.</p>',
     '  </div>',
@@ -382,11 +386,10 @@ function renderSubmissionDetail({
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
     '  <div class="page-head admin-head">',
-    `    <div class="badge-row">${statusBadge(statusLabel)}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
     `    <h1 class="page-title">${escapeHtml(record.name || 'Submission')}</h1>`,
     draft
-      ? `    <p class="shop-lede">Saved as a draft ${formatDate(submission.submittedAt)} · v${escapeHtml(record.version || '')} · not published</p>`
-      : `    <p class="shop-lede">Submitted ${formatDate(submission.submittedAt)} · v${escapeHtml(record.version || '')} · not live yet</p>`,
+      ? `    <p class="shop-lede">${statusText(statusLabel)} · v${escapeHtml(record.version || '')} · saved ${formatDate(submission.submittedAt)} · not published</p>`
+      : `    <p class="shop-lede">${statusText(statusLabel)} · v${escapeHtml(record.version || '')} · submitted ${formatDate(submission.submittedAt)}${rejected ? '' : ' · not live yet'}</p>`,
     '  </div>',
     noticeHtml(notice, errorMessage),
     draft
@@ -422,7 +425,7 @@ function renderExtensionDetail({
       return [
         '<tr>',
         `<td>v${escapeHtml(record.version || '')}</td>`,
-        `<td>${statusBadge(sub.status === 'approved' ? 'live' : sub.status)}</td>`,
+        `<td>${statusText(sub.status === 'approved' ? 'live' : sub.status)}</td>`,
         `<td>${formatDate(sub.submittedAt)}</td>`,
         `<td>${escapeHtml(sub.note || '')}</td>`,
         '</tr>'
@@ -435,7 +438,7 @@ function renderExtensionDetail({
       '<tr>',
       `<td>${formatDate(edit.createdAt)}</td>`,
       `<td>${Object.keys(edit.changes || {}).map((field) => escapeHtml(field)).join(', ')}</td>`,
-      `<td>${edit.revertedAt ? '<span class="nb-badge">reverted</span>' : '<span class="nb-badge nb-badge--success">live</span>'}</td>`,
+      `<td>${statusText(edit.revertedAt ? 'reverted' : 'live')}</td>`,
       '</tr>'
     ].join('')).join('\n')
     : '<tr><td colspan="3" class="table-empty">No page edits yet.</td></tr>';
@@ -444,9 +447,8 @@ function renderExtensionDetail({
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/developer">← Developer dashboard</a>',
     '  <div class="page-head admin-head">',
-    `    <div class="badge-row">${statusBadge(statusLabel)}<span class="nb-badge">${escapeHtml(ext.category || '')}</span>${developer.verified ? '<span class="nb-badge nb-badge--success">Verified developer</span>' : ''}</div>`,
     `    <h1 class="page-title">${escapeHtml(ext.name)}</h1>`,
-    `    <p class="shop-lede">v${escapeHtml(ext.version)} · ${formatNumber(ext.downloads.total)} downloads · last updated ${formatDate(ext.updatedAt)}</p>`,
+    `    <p class="shop-lede">${statusText(statusLabel)} · v${escapeHtml(ext.version)} · ${formatNumber(ext.downloads.total)} downloads · last updated ${formatDate(ext.updatedAt)}</p>`,
     '  </div>',
     noticeHtml(notice, errorMessage),
     ext.status === 'published'
@@ -549,7 +551,7 @@ function renderSettings({ config, csrf, developer, totpSetup = null, notice = ''
     '  </div>',
     noticeHtml(notice, errorMessage),
     '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Auth ID</h2><span class="nb-badge ' + (developer.authIdEnabled ? 'nb-badge--success' : '') + '">' + (developer.authIdEnabled ? 'on' : 'off') + '</span></div>',
+    '    <div class="admin-card-head"><h2 class="section-title">Auth ID</h2>' + statusText(developer.authIdEnabled ? 'on' : 'off') + '</div>',
     developer.authIdEnabled
       ? [
         '    <p class="nb-hint">Your auth ID works as a second password at login. If you turn it off, you log in with your username and password only. You cannot see the auth ID again after signup.</p>',
@@ -561,7 +563,7 @@ function renderSettings({ config, csrf, developer, totpSetup = null, notice = ''
       : '    <p class="nb-hint">The auth ID is off. You log in with your username and password' + (developer.totp && developer.totp.confirmed ? ' and your 6 digit code' : '') + '.</p>',
     '  </div>',
     '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Two-factor authentication</h2><span class="nb-badge ' + (developer.totp && developer.totp.confirmed ? 'nb-badge--success' : '') + '">' + (developer.totp && developer.totp.confirmed ? 'on' : 'off') + '</span></div>',
+    '    <div class="admin-card-head"><h2 class="section-title">Two-factor authentication</h2>' + statusText(developer.totp && developer.totp.confirmed ? 'on' : 'off') + '</div>',
     totpSetup
       ? [
         '    <p class="nb-hint">Scan this QR code with your authenticator app or password manager, then enter one 6 digit code to confirm.</p>',
@@ -608,7 +610,7 @@ function renderSettings({ config, csrf, developer, totpSetup = null, notice = ''
     '    </div>',
     '  </div>',
     '  <div class="nb-card admin-card">',
-    '    <div class="admin-card-head"><h2 class="section-title">Email</h2><span class="nb-badge' + (developer.emailSubscribed ? ' nb-badge--success' : '') + '">' + (developer.emailSubscribed ? 'subscribed' : 'not subscribed') + '</span></div>',
+    '    <div class="admin-card-head"><h2 class="section-title">Email</h2>' + statusText(developer.emailSubscribed ? 'subscribed' : 'not subscribed') + '</div>',
     '    <p class="nb-hint">Email is optional and never used to log in. With an email you get updates about your extensions. The same email is subscribed to shop emails.</p>',
     '    <form method="post" action="/developer/settings/email" class="shop-form admin-form">',
     `      <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`,
@@ -712,5 +714,5 @@ module.exports = {
   renderUnsubscribe,
   renderReactivate,
   renderReactivated,
-  statusBadge
+  statusText
 };
