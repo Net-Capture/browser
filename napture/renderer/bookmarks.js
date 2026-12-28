@@ -214,15 +214,55 @@ let activeFolderMenuId = null;
 // Scroll on a bookmark folder to cycle its tabs
 // ----------------------------------------------------
 
-// One wheel notch moves one bookmark in reading order. A horizontal trackpad
-// uses its dominant axis too, like the horizontal tab strip.
-function bookmarkFolderWheelStep(event) {
+// A mouse wheel must move a deliberate amount before the folder cycles, and
+// one step locks out the next for a short time. Trackpads and high-resolution
+// wheels send many small wheel events per swipe; without the threshold and
+// cooldown a single swipe would run through the whole folder.
+const FOLDER_WHEEL_STEP = 200;
+const FOLDER_WHEEL_COOLDOWN_MS = 350;
+const FOLDER_WHEEL_IDLE_MS = 500;
+const _folderWheelStates = new Map();
+const _seenFolderWheelEvents = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+// Wheel deltas arrive in pixels, lines or pages. Express them in pixels and
+// use the dominant axis, like the horizontal tab strip.
+function folderWheelDelta(event) {
   if (!event) return 0;
   const deltaX = Number(event.deltaX) || 0;
   const deltaY = Number(event.deltaY) || 0;
-  const delta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
+  let delta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
   if (!delta) return 0;
-  return delta > 0 ? 1 : -1;
+  const mode = Number(event.deltaMode) || 0;
+  if (mode === 1) delta *= 40;
+  else if (mode === 2) delta *= 400;
+  return delta;
+}
+
+// One deliberate wheel gesture moves one bookmark in reading order. Returns
+// 0 while the gesture is still below the threshold or the folder is cooling
+// down after the last step.
+function bookmarkFolderWheelStep(event, key = 'folder') {
+  const delta = folderWheelDelta(event);
+  if (!delta) return 0;
+  const now = Date.now();
+  let state = _folderWheelStates.get(key);
+  if (!state) {
+    state = { accumulated: 0, lastStepAt: -Infinity, lastEventAt: -Infinity };
+    _folderWheelStates.set(key, state);
+  }
+  if (now - state.lastEventAt > FOLDER_WHEEL_IDLE_MS) state.accumulated = 0;
+  if ((state.accumulated > 0 && delta < 0) || (state.accumulated < 0 && delta > 0)) state.accumulated = 0;
+  state.lastEventAt = now;
+  if (now - state.lastStepAt < FOLDER_WHEEL_COOLDOWN_MS) {
+    state.accumulated = 0;
+    return 0;
+  }
+  state.accumulated += delta;
+  if (Math.abs(state.accumulated) < FOLDER_WHEEL_STEP) return 0;
+  const step = state.accumulated > 0 ? 1 : -1;
+  state.accumulated = 0;
+  state.lastStepAt = now;
+  return step;
 }
 
 function normalizeFolderCycleStep(direction) {
@@ -1273,17 +1313,25 @@ function renderCustomBookmarks() {
         folderGroup.addEventListener('pointermove', handleFolderMouseEnter);
         const handleFolderWheel = (e) => {
           if (!e || e.ctrlKey || e.metaKey) return;
+          if (_seenFolderWheelEvents) {
+            if (_seenFolderWheelEvents.has(e)) return;
+            _seenFolderWheelEvents.add(e);
+          }
           // The open list under the folder row scrolls normally; the folder row
           // itself cycles its tabs. Nested folders handle their own wheel.
           if (wrapper && wrapper.contains && e.target && wrapper.contains(e.target) && !(btn.contains && btn.contains(e.target))) return;
           const nestedGroup = e.target && typeof e.target.closest === 'function' ? e.target.closest('.bookmark-folder-group') : null;
           if (nestedGroup && nestedGroup !== folderGroup) return;
-          const step = bookmarkFolderWheelStep(e);
-          if (!step) return;
+          if (!folderWheelDelta(e)) return;
           const liveFolder = item && item.id ? (findBookmark(currentList, item.id)?.item || item) : item;
-          if (!cycleBookmarkFolderTab(liveFolder, step)) return;
+          if (collectFolderBookmarkLinks(liveFolder && liveFolder.children).length === 0) return;
+          // The wheel belongs to the folder even between steps; letting it
+          // through would scroll the row out from under the pointer.
           if (e.preventDefault) e.preventDefault();
           if (e.stopPropagation) e.stopPropagation();
+          const step = bookmarkFolderWheelStep(e, liveFolder.id || item.id || 'folder');
+          if (!step) return;
+          cycleBookmarkFolderTab(liveFolder, step);
         };
         folderGroup.addEventListener('mouseleave', handleFolderMouseLeave);
         btn.addEventListener('mouseenter', handleFolderMouseEnter);

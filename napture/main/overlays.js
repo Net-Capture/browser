@@ -939,6 +939,37 @@ function ensureContextMenuOverlay(win, state) {
     let menuDepthLevels = 0;
     let hoverCloseEnabled = false;
     let folderMenuMode = false;
+    // A deliberate wheel gesture moves one tab, and a short cooldown stops a
+    // trackpad swipe or a fast wheel spin from running through the folder.
+    const FOLDER_WHEEL_STEP = 200;
+    const FOLDER_WHEEL_COOLDOWN_MS = 350;
+    const FOLDER_WHEEL_IDLE_MS = 500;
+    let folderWheelAccumulator = 0;
+    let folderWheelLastStepAt = -Infinity;
+    let folderWheelLastEventAt = -Infinity;
+    function folderMenuWheelStep(event) {
+      const deltaX = Number(event.deltaX) || 0;
+      const deltaY = Number(event.deltaY) || 0;
+      let delta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
+      if (!delta) return 0;
+      const mode = Number(event.deltaMode) || 0;
+      if (mode === 1) delta *= 40;
+      else if (mode === 2) delta *= 400;
+      const now = Date.now();
+      if (now - folderWheelLastEventAt > FOLDER_WHEEL_IDLE_MS) folderWheelAccumulator = 0;
+      if ((folderWheelAccumulator > 0 && delta < 0) || (folderWheelAccumulator < 0 && delta > 0)) folderWheelAccumulator = 0;
+      folderWheelLastEventAt = now;
+      if (now - folderWheelLastStepAt < FOLDER_WHEEL_COOLDOWN_MS) {
+        folderWheelAccumulator = 0;
+        return 0;
+      }
+      folderWheelAccumulator += delta;
+      if (Math.abs(folderWheelAccumulator) < FOLDER_WHEEL_STEP) return 0;
+      const step = folderWheelAccumulator > 0 ? 1 : -1;
+      folderWheelAccumulator = 0;
+      folderWheelLastStepAt = now;
+      return step;
+    }
     let menuPointerInside = false;
     // A right-click on a bookmark row replaces this menu with the bookmark
     // context menu. Keep the old hover-close from firing while that swap runs.
@@ -1095,6 +1126,9 @@ function ensureContextMenuOverlay(win, state) {
       // Folder menus carry bookmark rows; older callers that do not pass the
       // explicit flag still get wheel cycling when those rows are present.
       folderMenuMode = !!folderMenu || !!(container.querySelector && container.querySelector('.nb-menu__item[data-bookmark-id]'));
+      folderWheelAccumulator = 0;
+      folderWheelLastStepAt = -Infinity;
+      folderWheelLastEventAt = -Infinity;
       container.classList.remove('is-hidden');
       placePanel(container, 0);
       // The overlay is sized for the parent menu plus its nested panels. When
@@ -1224,13 +1258,14 @@ function ensureContextMenuOverlay(win, state) {
       if (!folderMenuMode) return;
       const deltaX = Number(event.deltaX) || 0;
       const deltaY = Number(event.deltaY) || 0;
-      const delta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
-      if (!delta) return;
+      if (!deltaX && !deltaY) return;
+      const step = folderMenuWheelStep(event);
       if (event.preventDefault) event.preventDefault();
       if (event.stopPropagation) event.stopPropagation();
       if (hoverCloseEnabled) reportMenuHover(true);
+      if (!step) return;
       if (window.naptureAPI && typeof window.naptureAPI.bookmarkMenuCycle === 'function') {
-        window.naptureAPI.bookmarkMenuCycle(delta > 0 ? 'next' : 'previous');
+        window.naptureAPI.bookmarkMenuCycle(step > 0 ? 'next' : 'previous');
       }
     }, { passive: false });
 
