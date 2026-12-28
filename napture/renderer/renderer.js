@@ -540,15 +540,13 @@ function scrollActiveTabIntoView() {
     return;
   }
 
-  // Vertical strips scroll their own tab list, and the sidebar scrolls as a
-  // whole when the pinned and bookmark widgets above the tabs take the room.
-  // Only a strip that overflows can scroll; calling scrollIntoView on one that
-  // fits forces layout work on every switch.
-  const scroller = typeof tabsContainer.closest === 'function' ? tabsContainer.closest('.sidebar-top') : null;
-  const overflows =
-    tabsContainer.scrollHeight > tabsContainer.clientHeight + 1 ||
-    tabsContainer.scrollWidth > tabsContainer.clientWidth + 1 ||
-    !scroller ||
+  // A vertical panel scrolls its whole content host (pinned sites, bookmarks,
+  // tabs and any buttons between them) as one region. Only call scrollIntoView
+  // when that host overflows; a host that fits needs no layout work.
+  const scroller = typeof tabsContainer.closest === 'function'
+    ? tabsContainer.closest('.sidebar-top, .panel-widgets--vertical')
+    : null;
+  const overflows = !scroller ||
     scroller.scrollHeight > scroller.clientHeight + 1 ||
     scroller.scrollWidth > scroller.clientWidth + 1;
   if (overflows) {
@@ -2468,14 +2466,15 @@ if (tabsContainer) {
   updateDragGhostPosition(e);
 
   const horizontalTabs = !!(tabsContainer.closest && tabsContainer.closest('.chrome-panel--horizontal'));
-  const sRect = tabsContainer.getBoundingClientRect();
   if (horizontalTabs) {
+    const sRect = tabsContainer.getBoundingClientRect();
     if (e.clientX < sRect.left + 36) tabsContainer.scrollLeft -= 10;
     else if (e.clientX > sRect.right - 36) tabsContainer.scrollLeft += 10;
-  } else if (e.clientY < sRect.top + 36) {
-    tabsContainer.scrollTop -= 10;
-  } else if (e.clientY > sRect.bottom - 36) {
-    tabsContainer.scrollTop += 10;
+  } else {
+    const verticalScroller = tabsContainer.closest('.sidebar-top, .panel-widgets--vertical') || tabsContainer;
+    const sRect = verticalScroller.getBoundingClientRect();
+    if (e.clientY < sRect.top + 36) verticalScroller.scrollTop -= 10;
+    else if (e.clientY > sRect.bottom - 36) verticalScroller.scrollTop += 10;
   }
 
   const targetTab = e.target.closest('.tab');

@@ -4725,6 +4725,17 @@
           }
         }
       }
+      // Pinned sites, bookmarks and tabs all belong to the scrolling panel
+      // content. A section placed after the filler keeps the split below it,
+      // so only trailing action buttons become the fixed bottom row and any
+      // buttons between content sections scroll with the rest of the panel.
+      for (let i = visibleWidgets.length - 1; i >= bottomStart; i -= 1) {
+        const type = visibleWidgets[i].type;
+        if (type === 'tabs' || type === 'pinned' || type === 'bookmarks') {
+          bottomStart = i + 1;
+          break;
+        }
+      }
       // In an extra vertical panel the separator belongs to the content above
       // the action row, not to the wrap grid itself; otherwise reversing the
       // grid would move the divider below the buttons in the rail.

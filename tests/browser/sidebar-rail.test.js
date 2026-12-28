@@ -660,8 +660,8 @@ describe('Collapsed rail geometry', () => {
     expect(rail[1]).toMatch(/border-left:\s*none/);
     expect(rail[1]).toMatch(/border-right:\s*none/);
     expect(cssContent).toMatch(/body\.sidebar-collapsed #sidebar \.shortcuts-grid,\s*\.chrome-panel--vertical\.panel-is-narrow \.shortcuts-grid\s*\{[^}]*justify-items:\s*center/s);
-    expect(cssContent).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\s*\{[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto/s);
-    expect(cssContent).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\.nb-scroll\s*\{[^}]*overflow-x:\s*hidden/s);
+    expect(cssContent).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\s*\{[^}]*overflow:\s*visible/s);
+    expect(cssContent).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\.nb-scroll\s*\{[^}]*overflow:\s*visible/s);
   });
 
   it('keeps bottom action buttons on the same inline column as the top entries', () => {
