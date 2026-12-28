@@ -227,7 +227,7 @@ describe('Renderer tab management', () => {
       }
     });
 
-    it('scrolls the tab list itself when the tabs overflow but the sidebar fits', () => {
+    it('skips scrolling when the panel host fits even if the tab list reports overflow', () => {
       const scroller = document.querySelector('.sidebar-top');
       const firstId = renderer.createTab('https://one.example', true);
       const latestId = renderer.createTab('https://two.example', true);
@@ -247,12 +247,14 @@ describe('Renderer tab management', () => {
 
       try {
         renderer.switchTab(firstId);
-        // The whole sidebar fits; only the tab strip is taller than its slot.
+        // The whole panel fits, so the active tab needs no scrolling even if
+        // the inner list reports a stale overflow.
         setGeometry(scroller, 800, 800);
         setGeometry(tabsContainer, 1200, 400);
+        scrollSpy.mockClear();
 
         renderer.switchTab(latestId);
-        expect(scrollSpy).toHaveBeenCalled();
+        expect(scrollSpy).not.toHaveBeenCalled();
       } finally {
         delete scroller.scrollHeight;
         delete scroller.clientHeight;

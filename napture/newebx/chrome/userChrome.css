@@ -4954,10 +4954,12 @@ body.sidebar-collapsed #sidebar .panel-widget-row--nav {
   min-width: 120px;
 }
 
-/* Tabs are the flexible filler in a vertical panel: they absorb every pixel
-   the pinned and bookmark widgets do not use, so a spacer is redundant. */
+/* Pinned sites, bookmarks, tabs and any buttons between them share one
+   scroll area: the panel's widget host. The tab widget is content-sized
+   instead of a shrinking inner scroller, so the whole panel content scrolls
+   together when it gets full. */
 .chrome-panel--vertical .panel-widget--tabs {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -4976,11 +4978,9 @@ body.sidebar-collapsed #sidebar .panel-widget-row--nav {
 }
 
 .chrome-panel--vertical .panel-widget--tabs #tabs-container {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: visible;
 }
 
 /* The empty-tab card was content-sized with side margins, so it stopped short
@@ -4999,16 +4999,12 @@ body.sidebar-collapsed #sidebar .panel-widget-row--nav {
   justify-content: flex-start;
 }
 
-/* The tab list is the one widget in the sidebar that shrinks below its
-   content. Sidebar widgets are otherwise fixed-size (flex-shrink: 0), which
-   let the strip grow with every tab: the list never overflowed, so tabs past
-   the bottom edge could not be reached. Shrinking hands the overflow to
-   #tabs-container, which scrolls its own tabs while the pinned and bookmark
-   widgets above stay put. The 100px floor matches the list's own min-height
-   so a crowded sidebar scrolls as a whole instead of hiding the tabs. */
+/* The sidebar scrolls as one host: pinned sites, bookmarks, tabs and any
+   buttons between them are content-sized, so they scroll together. Only the
+   bottom action row sits outside this host and stays fixed. */
 #sidebar .sidebar-top > .panel-widget--tabs {
-  flex: 1 1 auto;
-  min-height: 100px;
+  flex: 0 0 auto;
+  min-height: 0;
 }
 
 #sidebar .sidebar-top > .panel-widget--tabs #tabs-container {
@@ -8379,11 +8375,11 @@ body.sidebar-collapsed #sidebar .sidebar-bottom > .panel-widget--active,
   margin-right: auto;
 }
 
-/* Bottom action rows must not narrow or pull sideways on their own: the
-   tab list's hidden horizontal overflow is what used to trigger the right
-   edge scroll mask, and the action host shares the rail's centre line. */
+/* The vertical panel's widget host is the scroll region, not the tab list.
+   The static nb-scroll class on #tabs-container would otherwise give the
+   list its own overflow-y: auto and steal scroll from the host. */
 .chrome-panel--vertical .panel-widget--tabs #tabs-container.nb-scroll {
-  overflow-x: hidden;
+  overflow: visible;
 }
 
 /* --------------------------------------------------------------------------

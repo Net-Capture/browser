@@ -2438,7 +2438,7 @@ if (targetBookmarksContainer) {
       e.dataTransfer.dropEffect = 'move';
     }
 
-    const sidebarEl = bookmarksContainer.closest('.sidebar-top') || document.querySelector('.sidebar-top');
+    const sidebarEl = bookmarksContainer.closest('.sidebar-top, .panel-widgets--vertical') || document.querySelector('.sidebar-top');
     if (sidebarEl) {
       const sRect = sidebarEl.getBoundingClientRect();
       if (e.clientY < sRect.top + 36) {

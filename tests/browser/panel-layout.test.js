@@ -925,17 +925,42 @@ describe('KDE-style panel and widget chrome', () => {
     document.getElementById('btn-customizer-restore-defaults').click();
   });
 
-  it('makes tabs the flexible filler and top-aligns the tab list', () => {
-    expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs\s*\{[^}]*flex:\s*1 1 auto/s);
-    expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\s*\{[^}]*flex:\s*1 1 auto/s);
-    expect(CHROME_CSS).toMatch(/#sidebar \.sidebar-top > \.panel-widget--tabs[\s\S]*?justify-content:\s*flex-start/s);
+  it('scrolls the whole vertical panel content instead of only the tab list', () => {
+    // The host is the scroll region; the tab widget is content-sized so pinned
+    // sites, bookmarks and tabs travel together when the panel gets full.
+    expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs\s*\{[^}]*flex:\s*0 0 auto/s);
+    expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\s*\{[^}]*flex:\s*0 0 auto/s);
+    expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\s*\{[^}]*overflow:\s*visible/s);
+    expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--tabs #tabs-container\.nb-scroll\s*\{[^}]*overflow:\s*visible/s);
+    expect(CHROME_CSS).toMatch(/#sidebar \.sidebar-top > \.panel-widget--tabs\s*\{[^}]*flex:\s*0 0 auto/s);
+    expect(CHROME_CSS).toMatch(/#sidebar \.sidebar-top > \.panel-widget--tabs #tabs-container\s*\{[^}]*min-height:\s*0/s);
+    expect(CHROME_CSS).toMatch(/\.panel-widgets--vertical\s*\{[^}]*overflow-y:\s*auto/s);
+    expect(CHROME_CSS).toMatch(/\.sidebar-top\s*\{[^}]*overflow-y:\s*auto/s);
   });
 
-  it('lets the sidebar tab list shrink and scroll instead of pushing tabs out of view', () => {
-    // Sidebar widgets are fixed-size, so the tab widget must opt back into
-    // shrinking; only then does its own list overflow and scroll.
-    expect(CHROME_CSS).toMatch(/#sidebar \.sidebar-top > \.panel-widget--tabs\s*\{[^}]*flex:\s*1 1 auto/s);
-    expect(CHROME_CSS).toMatch(/#sidebar \.sidebar-top > \.panel-widget--tabs #tabs-container\s*\{[^}]*min-height:\s*0/s);
+  it('keeps pinned, bookmarks, tabs and middle buttons together in the scrolling host', () => {
+    document.getElementById('btn-customizer-restore-defaults').click();
+    const sidebar = panelLayout.getLayout().panels.find((panel) => panel.id === 'panel-sidebar');
+    sidebar.widgets = [
+      { id: 'pinned', type: 'pinned', enabled: true },
+      { id: 'history-btn', type: 'system', enabled: true },
+      { id: 'tabs', type: 'tabs', enabled: true },
+      { id: 'bookmarks', type: 'bookmarks', enabled: true },
+      { id: 'newtab-btn', type: 'system', enabled: true }
+    ];
+    panelLayout.render();
+
+    const topHost = document.querySelector('#sidebar .sidebar-top');
+    const bottomHost = document.querySelector('#sidebar .sidebar-bottom');
+    const ids = (host) => Array.from(host.querySelectorAll(':scope > .panel-widget, :scope > .panel-widget-row > .panel-widget'))
+      .map((widget) => widget.dataset.widgetId);
+
+    // Pinned sites, the middle button, tabs and bookmarks all stay in the one
+    // scroll host; only the trailing action button becomes the fixed bottom row.
+    expect(ids(topHost)).toEqual(['pinned', 'history-btn', 'tabs', 'bookmarks']);
+    expect(ids(bottomHost)).toEqual(['newtab-btn']);
+
+    document.getElementById('btn-customizer-restore-defaults').click();
   });
 
   it('adds a flexible space at the top of a vertical panel', () => {
