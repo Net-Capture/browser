@@ -10,32 +10,46 @@
   var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-install-button]'));
   if (!buttons.length) return;
 
-  function markInstalled(button, installed) {
-    var slug = button.getAttribute('data-install-slug') || '';
-    if (!slug) return;
-    if (installed) {
-      if (!button.hasAttribute('data-install-href')) {
-        button.setAttribute('data-install-href', button.getAttribute('href') || '');
-        button.setAttribute('data-install-label', button.textContent || '');
-        if (button.hasAttribute('data-policy-install')) {
-          button.setAttribute('data-install-policy', 'yes');
-        }
+  var entries = buttons.map(function (button) {
+    return {
+      button: button,
+      slug: button.getAttribute('data-install-slug') || '',
+      hadPolicy: button.hasAttribute('data-policy-install'),
+      installed: false
+    };
+  });
+
+  // Capture clicks before the link or the policy gate can react, so an
+  // Installed button does nothing (including keyboard activation).
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+    var button = target.closest('[data-install-button]');
+    if (!button) return;
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].button === button && entries[i].installed) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
       }
+    }
+  }, true);
+
+  function markInstalled(entry, installed) {
+    if (!entry.slug || entry.installed === installed) return;
+    entry.installed = installed;
+    var button = entry.button;
+    if (installed) {
       button.textContent = 'Installed';
-      button.removeAttribute('href');
       button.removeAttribute('data-policy-install');
       button.setAttribute('aria-disabled', 'true');
+      button.setAttribute('tabindex', '-1');
       button.classList.add('is-disabled');
-    } else if (button.hasAttribute('data-install-href')) {
-      button.textContent = button.getAttribute('data-install-label') || 'Install in Napture';
-      button.setAttribute('href', button.getAttribute('data-install-href'));
-      button.removeAttribute('data-install-href');
-      button.removeAttribute('data-install-label');
-      if (button.getAttribute('data-install-policy') === 'yes') {
-        button.setAttribute('data-policy-install', '');
-        button.removeAttribute('data-install-policy');
-      }
+    } else {
+      button.textContent = 'Install in Napture';
+      if (entry.hadPolicy) button.setAttribute('data-policy-install', '');
       button.removeAttribute('aria-disabled');
+      button.removeAttribute('tabindex');
       button.classList.remove('is-disabled');
     }
   }
@@ -45,9 +59,8 @@
     (installedSlugs || []).forEach(function (slug) {
       if (typeof slug === 'string' && slug) installed[slug] = true;
     });
-    buttons.forEach(function (button) {
-      var slug = button.getAttribute('data-install-slug') || '';
-      markInstalled(button, Boolean(installed[slug]));
+    entries.forEach(function (entry) {
+      markInstalled(entry, Boolean(installed[entry.slug]));
     });
   }
 
