@@ -1206,7 +1206,7 @@ function renderCustomBookmarks() {
           // off and their bookmarked tabs cannot be opened.
           wrapper.classList.remove('folder-minimized-hidden');
           if (wrapper.querySelectorAll) {
-            ['.bookmark-item', '.bookmark-children-wrapper'].forEach(selector => {
+            ['.bookmark-item', '.bookmark-children-wrapper', '.bookmark-folder-group'].forEach(selector => {
               wrapper.querySelectorAll(selector).forEach(el => el.classList.remove('folder-minimized-hidden'));
             });
           }
@@ -1299,7 +1299,7 @@ function renderCustomBookmarks() {
         wrapper.appendChild(childrenContainer);
 
         const folderGroup = document.createElement('div');
-        folderGroup.className = 'bookmark-folder-group';
+        folderGroup.className = `bookmark-folder-group${isHiddenBehindMinimizedAncestor ? ' folder-minimized-hidden' : ''}`;
         folderGroup.dataset.id = item.id;
         folderGroup.appendChild(btn);
         folderGroup.appendChild(wrapper);
@@ -2757,6 +2757,7 @@ function updateActiveBookmark() {
       const btn = btnMapById.get(item.id) || null;
       if (item.type === 'folder' || item.children) {
         const wrapper = btn ? btn.nextElementSibling : null;
+        const folderGroup = btn && btn.parentElement ? btn.parentElement : null;
         const horizontalFolders = isHorizontalPanelAnchor(btn);
         const menuOnly = isFolderMenuEnabled() || horizontalFolders;
         const hasActive = !horizontalFolders && hasActiveDescendant(item);
@@ -2788,6 +2789,10 @@ function updateActiveBookmark() {
           } else {
             wrapper.classList.remove('folder-minimized-hidden');
           }
+        }
+
+        if (folderGroup && folderGroup.classList && folderGroup.classList.contains('bookmark-folder-group')) {
+          folderGroup.classList.toggle('folder-minimized-hidden', isHiddenBehindMinimizedAncestor);
         }
 
         if (item.children && Array.isArray(item.children)) {
