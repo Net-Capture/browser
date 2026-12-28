@@ -85,6 +85,18 @@ function unsubscribeLinkFrom(html) {
   };
 }
 
+// Parses every href value in the email HTML with new URL, so tests can check
+// exact hosts and paths instead of substring matches.
+function linkUrlsFrom(html, base = 'https://shop.napture.xyz') {
+  const urls = [];
+  const pattern = /\bhref\s*=\s*"([^"]*)"/gi;
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    urls.push(new URL(match[1].replace(/&amp;/g, '&'), base));
+  }
+  return urls;
+}
+
 function makeLogger(logs) {
   return {
     log: (...parts) => logs.push(parts.join(' ')),
@@ -254,7 +266,8 @@ test('approved and rejected submissions email the subscribed developer', async (
     assert.equal(queue[1].type, 'submission_approved');
     assert.equal(queue[1].to, 'review@example.com');
     assert.equal(queue[1].subject, 'Your extension Second Tool is live');
-    assert.ok(queue[1].html.includes('https://shop.napture.xyz/extensions/second-tool'));
+    const approvedLinks = linkUrlsFrom(queue[1].html);
+    assert.ok(approvedLinks.some((url) => url.href === 'https://shop.napture.xyz/extensions/second-tool'));
     assert.ok(queue[1].html.includes('/developer/unsubscribe?token='));
 
     // An unsubscribed developer gets no review email.
