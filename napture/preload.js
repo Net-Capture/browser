@@ -422,6 +422,8 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   extensionsInstallZip: (input) => ipcRenderer.invoke('extensions:install-zip',
     typeof input === 'string' ? input : (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(input) : '')),
   extensionsRemove: (extensionId) => ipcRenderer.invoke('extensions:remove', extensionId),
+  extensionsCheckUpdates: () => ipcRenderer.invoke('extensions:check-updates'),
+  extensionsUpdateShop: (extensionId) => ipcRenderer.invoke('extensions:update-shop', extensionId),
   openExtensionPopup: (payload) => ipcRenderer.send('extensions:open-popup', payload),
   hideExtensionPopup: () => ipcRenderer.send('hide-extension-popup'),
   openSidePage: (payload) => ipcRenderer.send('side-page:open', payload),

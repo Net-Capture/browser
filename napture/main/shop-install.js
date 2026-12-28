@@ -191,7 +191,7 @@ function createShopInstaller(deps) {
       if (!answer || answer.response !== 0) return false;
 
       try {
-        installed = await extensionHost.installFromZip(zipPath);
+        installed = await extensionHost.installFromZip(zipPath, { source: 'shop', shopSlug: slug });
         if (typeof addExtensionToolbarButton === 'function') addExtensionToolbarButton(installed);
         if (typeof broadcastExtensionsChanged === 'function') broadcastExtensionsChanged();
         if (typeof refreshExtensionContextMenus === 'function') {
@@ -235,6 +235,35 @@ function createShopInstaller(deps) {
     return false;
   }
 
+  // Re-download a shop-installed extension and replace it in place. The
+  // extension keeps its ID, so its sign-in state and saved settings stay.
+  async function updateShopExtension(extensionId) {
+    const descriptor = extensionHost && typeof extensionHost.getDescriptor === 'function'
+      ? extensionHost.getDescriptor(extensionId)
+      : null;
+    if (!descriptor || descriptor.source !== 'shop' || !shopInstall.isValidShopSlug(descriptor.shopSlug)) {
+      throw new Error(t('shop_update_unavailable'));
+    }
+    const slug = descriptor.shopSlug;
+    const zipUrl = shopInstall.buildShopZipUrl(slug);
+    if (!zipUrl) throw new Error(t('shop_install_bad_url'));
+    let tmpDir = '';
+    try {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-shop-update-'));
+      const zipPath = path.join(tmpDir, slug + '.zip');
+      await downloadZip(zipUrl, zipPath);
+      return await extensionHost.installFromZip(zipPath, {
+        source: 'shop',
+        shopSlug: slug,
+        reuseId: extensionId
+      });
+    } finally {
+      if (tmpDir) {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
+      }
+    }
+  }
+
   // Returns true when the URL is a shop install link, so the caller cancels
   // the navigation or window open. The install flow starts in the background.
   function handleShopNavigationUrl(win, url) {
@@ -248,6 +277,7 @@ function createShopInstaller(deps) {
 
   return {
     startShopInstall,
+    updateShopExtension,
     handleShopNavigationUrl
   };
 }

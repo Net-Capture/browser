@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 const { SHIM_SOURCE } = require('./extension-api-shim');
 const { verifyCrx3Signature, extensionIdFromPublicKey, EXTENSION_UNVERIFIED_MESSAGE } = require('./crx-verify');
+const shopInstall = require('./shop-install');
 
 let i18n = null;
 try {
@@ -307,6 +308,26 @@ function toDataUrl(filePath) {
   }
 }
 
+function readZipMeta(dir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, ZIP_META_NAME), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Where an extension came from: the Chrome Web Store, a local .zip, or the
+// Napture Extension Shop. Shop installs remember their slug for updates.
+function extensionSource(dir) {
+  const meta = readZipMeta(dir);
+  if (!meta) return { source: 'store', shopSlug: null };
+  if (meta.source === 'shop' && shopInstall.isValidShopSlug(meta.shopSlug)) {
+    return { source: 'shop', shopSlug: meta.shopSlug };
+  }
+  return { source: 'zip', shopSlug: null };
+}
+
 function describe(extension, dir) {
   const manifest = extension.manifest || {};
   const action = manifest.action || manifest.browser_action || null;
@@ -316,6 +337,7 @@ function describe(extension, dir) {
     iconPath = resolveIconFile(dir, iconRel);
     if (iconPath) break;
   }
+  const origin = extensionSource(dir);
   return {
     id: extension.id,
     name: extension.name || manifest.name || extension.id,
@@ -323,7 +345,9 @@ function describe(extension, dir) {
     description: manifest.description || '',
     hasAction: Boolean(action),
     popupPath: popup,
-    iconDataUrl: iconPath ? toDataUrl(iconPath) : null
+    iconDataUrl: iconPath ? toDataUrl(iconPath) : null,
+    source: origin.source,
+    shopSlug: origin.shopSlug
   };
 }
 
@@ -855,6 +879,11 @@ async function installFromZip(input, options = {}) {
     throw new Error(t('ext_zip_no_manifest'));
   }
   const manifest = validateZipManifest(manifestEntry.entry.getData().toString('utf8'));
+  const fromShop = options && options.source === 'shop' && shopInstall.isValidShopSlug(options.shopSlug);
+  const shopSlug = fromShop ? options.shopSlug : '';
+  const reuseId = options && typeof options.reuseId === 'string' && isValidExtensionId(options.reuseId)
+    ? options.reuseId
+    : null;
 
   const root = getExtensionsRoot();
   fs.mkdirSync(root, { recursive: true });
@@ -864,10 +893,24 @@ async function installFromZip(input, options = {}) {
   // earlier zip install with the same name so a newer zip updates it in place.
   let id = null;
   let keyBase64 = null;
-  if (typeof manifest.key === 'string' && manifest.key.trim()) {
+  // A shop update names the installed extension to replace. Keep its ID even
+  // when the new zip has no key or a different one.
+  if (reuseId) {
+    const reuseDir = resolveExtensionDir(reuseId);
+    const reuseManifest = reuseDir ? readManifest(reuseDir) : null;
+    const reuseKey = reuseManifest && typeof reuseManifest.key === 'string'
+      ? reuseManifest.key.replace(/\s+/g, '')
+      : '';
+    if (reuseKey && extensionIdFromPublicKey(Buffer.from(reuseKey, 'base64')) === reuseId) {
+      keyBase64 = reuseKey;
+      id = reuseId;
+    }
+  }
+  if (!keyBase64 && typeof manifest.key === 'string' && manifest.key.trim()) {
     keyBase64 = manifest.key.replace(/\s+/g, '');
     id = extensionIdFromPublicKey(Buffer.from(keyBase64, 'base64'));
-  } else {
+  }
+  if (!keyBase64) {
     const existing = findZipInstalledByName(manifest.name);
     const existingKey = existing && existing.manifest && typeof existing.manifest.key === 'string'
       ? existing.manifest.key.replace(/\s+/g, '')
@@ -926,12 +969,14 @@ async function installFromZip(input, options = {}) {
 
     const storedManifest = { ...manifest, key: keyBase64 };
     fs.writeFileSync(path.join(tmpDir, 'manifest.json'), JSON.stringify(storedManifest, null, 2));
-    fs.writeFileSync(path.join(tmpDir, ZIP_META_NAME), JSON.stringify({
-      source: 'zip',
+    const meta = {
+      source: fromShop ? 'shop' : 'zip',
       name: manifest.name,
       zipFileName: path.basename(zipPath),
       installedAt: Date.now()
-    }, null, 2));
+    };
+    if (shopSlug) meta.shopSlug = shopSlug;
+    fs.writeFileSync(path.join(tmpDir, ZIP_META_NAME), JSON.stringify(meta, null, 2));
 
     if (fs.existsSync(targetDir)) {
       fs.rmSync(backupDir, { recursive: true, force: true });
@@ -1110,6 +1155,49 @@ async function updateAll(options = {}) {
   }
 }
 
+// Ask the Napture Extension Shop for the latest version of a shop-installed
+// extension. Network errors are ignored: the extension stays on its version.
+async function fetchShopVersion(slug, timeoutMs) {
+  const url = shopInstall.buildShopVersionUrl(slug);
+  if (!url) return null;
+  const body = await fetchBuffer(url, 3, timeoutMs);
+  let data;
+  try {
+    data = JSON.parse(body.toString('utf8'));
+  } catch (e) {
+    return null;
+  }
+  if (!data || typeof data !== 'object') return null;
+  if (data.slug !== undefined && data.slug !== slug) return null;
+  const version = typeof data.version === 'string' ? data.version.trim() : '';
+  return version || null;
+}
+
+async function checkShopUpdates(options = {}) {
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 5000;
+  const shopExtensions = list().filter((ext) => (
+    ext.source === 'shop' && shopInstall.isValidShopSlug(ext.shopSlug)
+  ));
+  const results = await Promise.all(shopExtensions.map(async (ext) => {
+    try {
+      const version = await fetchShopVersion(ext.shopSlug, timeoutMs);
+      if (version && compareVersions(version, ext.version) > 0) {
+        return { id: ext.id, slug: ext.shopSlug, version, currentVersion: ext.version };
+      }
+    } catch (e) {}
+    return null;
+  }));
+  return results.filter(Boolean);
+}
+
+function shopInstalledSlugs() {
+  const slugs = new Set();
+  for (const ext of list()) {
+    if (ext.source === 'shop' && typeof ext.shopSlug === 'string' && ext.shopSlug) slugs.add(ext.shopSlug);
+  }
+  return Array.from(slugs);
+}
+
 async function remove(id) {
   if (!isValidExtensionId(id)) {
     throw new Error('Invalid extension ID');
@@ -1162,6 +1250,8 @@ module.exports = {
   readZipManifestInfo,
   updateFromStore,
   updateAll,
+  checkShopUpdates,
+  shopInstalledSlugs,
   compareVersions,
   remove,
   getDescriptor,

@@ -13,6 +13,8 @@ const {
   canChangeTabUrl
 } = require('../../extension-tab-access');
 
+const { SHOP_HOST } = require('../../shop-install');
+
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
 function isValidExtensionId(id) {
@@ -73,7 +75,8 @@ module.exports = function registerExtensionIpc(deps) {
     hideExtensionPopup,
     suspendedExtensionPopups,
     getExtensionPopupView,
-    getExtensionPopupZoomFactor
+    getExtensionPopupZoomFactor,
+    shopInstaller
   } = deps;
 
   // The extension that sent the message, taken from the page the message came
@@ -336,7 +339,46 @@ module.exports = function registerExtensionIpc(deps) {
     return isTrustedExtensionFrame(event.senderFrame, settingsFile);
   }
 
+  // Shop pages may ask which shop extensions are installed, so the shop's
+  // install button can read "Installed". Only the shop host is answered.
+  function isShopPageSender(event) {
+    const frame = event && event.senderFrame;
+    if (!frame || frame.parent) return false;
+    let url;
+    try {
+      url = new URL(String(frame.url || ''));
+    } catch (e) {
+      return false;
+    }
+    return url.protocol === 'https:' && url.hostname.toLowerCase() === SHOP_HOST;
+  }
+
   ipcMain.handle('extensions:list', () => extensionHost.list());
+
+  ipcMain.handle('extensions:shop-installed', (event) => {
+    if (!isShopPageSender(event)) return [];
+    return extensionHost.shopInstalledSlugs();
+  });
+
+  ipcMain.handle('extensions:check-updates', async (event) => {
+    if (!isTrustedExtensionSender(event)) throw new Error('Not allowed');
+    return extensionHost.checkShopUpdates();
+  });
+
+  ipcMain.handle('extensions:update-shop', async (event, extensionId) => {
+    if (!isTrustedExtensionSender(event)) throw new Error('Not allowed');
+    if (!isValidExtensionId(extensionId)) throw new Error('Invalid extension ID');
+    if (!shopInstaller || typeof shopInstaller.updateShopExtension !== 'function') {
+      throw new Error('Extension updates are not available');
+    }
+    const ext = await shopInstaller.updateShopExtension(extensionId);
+    if (ext) {
+      addExtensionToolbarButton(ext);
+      broadcastExtensionsChanged();
+      refreshExtensionContextMenus(ext.id).catch(() => {});
+    }
+    return extensionHost.list();
+  });
 
   ipcMain.handle('extensions:install', async (event, input) => {
     const ext = await extensionHost.installFromStore(input);

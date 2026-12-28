@@ -3707,6 +3707,17 @@ function applyPerformanceModeToWindow(win, isFocused = true, mode = null) {
   });
 }
 
+// Chromium does not report a favicon for chrome-extension:// pages, so tabs
+// that show an extension page use the installed extension's own icon.
+function extensionFaviconForPageUrl(pageUrl) {
+  const match = /^chrome-extension:\/\/([a-p]{32})(?:[/?#]|$)/i.exec(String(pageUrl || ''));
+  if (!match) return '';
+  const descriptor = extensionHost && typeof extensionHost.getDescriptor === 'function'
+    ? extensionHost.getDescriptor(match[1].toLowerCase())
+    : null;
+  return descriptor && typeof descriptor.iconDataUrl === 'string' ? descriptor.iconDataUrl : '';
+}
+
 function setupTabView(view, tabId, win) {
   const webContents = view.webContents;
   if (!webContents || webContents.isDestroyed()) return;
@@ -3737,6 +3748,18 @@ function setupTabView(view, tabId, win) {
   });
 
   const getTargetWin = () => getWindowByTabId(tabId) || win;
+  const syncExtensionPageFavicon = (pageUrl) => {
+    const favicon = extensionFaviconForPageUrl(pageUrl);
+    if (!favicon) return;
+    const lastIcon = lastPageFaviconByContents.get(webContents);
+    if (lastIcon && lastIcon.favicon === favicon && lastIcon.url === pageUrl) return;
+    lastPageFaviconByContents.set(webContents, { favicon, url: pageUrl });
+    tabFavicons.set(tabId, favicon);
+    const targetWin = getTargetWin();
+    if (targetWin && !targetWin.isDestroyed()) {
+      targetWin.webContents.send('tab-favicon-updated', { tabId, favicon });
+    }
+  };
   const state = getWindowState(win);
 
   // A Napture Extension Shop install link is cancelled and handled by the
@@ -4300,9 +4323,11 @@ function setupTabView(view, tabId, win) {
   });
   webContents.on('did-navigate', () => {
     applyBlockAiToContents(webContents);
+    syncExtensionPageFavicon(webContents.getURL());
   });
   webContents.on('did-navigate-in-page', () => {
     applyBlockAiToContents(webContents);
+    syncExtensionPageFavicon(webContents.getURL());
   });
   webContents.on('did-finish-load', () => {
     // The main frame is done; clear any stale spinner even if the stop event
@@ -4312,6 +4337,7 @@ function setupTabView(view, tabId, win) {
     injectRoundingCSS();
     injectRoundingElements(webContents);
     applyBlockAiToContents(webContents);
+    syncExtensionPageFavicon(webContents.getURL());
     extractThemeColor();
     // Whether this page has an extractable article decides if the three-dot
     // menu offers Reader Mode. The probe injects the extractor and scans the
@@ -4375,9 +4401,12 @@ function setupTabView(view, tabId, win) {
 
   webContents.on('page-favicon-updated', (event, favicons) => {
     const targetWin = getTargetWin();
-    const favicon = favicons && favicons.length > 0 ? favicons[0] : '';
-    if (!favicon) return;
     const pageUrl = webContents.getURL();
+    let favicon = favicons && favicons.length > 0 ? favicons[0] : '';
+    // An extension page reports a chrome-extension:// icon URL, which the
+    // chrome renderer cannot load. Use the extension's data URL icon instead.
+    if (favicon && /^chrome-extension:/i.test(favicon)) favicon = extensionFaviconForPageUrl(pageUrl);
+    if (!favicon) return;
     const lastIcon = lastPageFaviconByContents.get(webContents);
     // A repeated icon for the same page is not a new change. Ignore it so a
     // stale page cannot overwrite a newer synced favicon in history/bookmarks.
@@ -8174,7 +8203,8 @@ require('./main/ipc/extensions')({
   hideExtensionPopup,
   suspendedExtensionPopups,
   getExtensionPopupView: () => extensionPopupView,
-  getExtensionPopupZoomFactor: () => extensionPopupZoomFactor
+  getExtensionPopupZoomFactor: () => extensionPopupZoomFactor,
+  shopInstaller
 });
 
 // Side page for Custom Links opened in sidebar mode.

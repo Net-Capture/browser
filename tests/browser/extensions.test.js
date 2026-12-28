@@ -232,7 +232,9 @@ describe('Chrome Extension Host', () => {
           description: 'Blocks ads',
           hasAction: true,
           popupPath: 'popup.html',
-          iconDataUrl: null
+          iconDataUrl: null,
+          source: 'store',
+          shopSlug: null
         }
       ]);
       expect(extensions.getDescriptor(STORE_ID)).toMatchObject({ id: STORE_ID });
@@ -812,6 +814,50 @@ describe('Chrome Extension Host', () => {
       expect(fs.readFileSync(path.join(dir, 'script.js'), 'utf8')).toBe('v2();');
       expect(entryDirs()).toEqual([]);
       expect(extensions.list().filter((ext) => ext.name === 'Updater')).toHaveLength(1);
+    });
+
+    it('records shop installs, reports shop updates and keeps the ID on update', async () => {
+      const v1 = writeZip('tab-notes.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Shop Tool', version: '1.0.0' }))
+      });
+      const ext = await extensions.installFromZip(v1, { source: 'shop', shopSlug: 'tab-notes' });
+      expect(ext.source).toBe('shop');
+      expect(ext.shopSlug).toBe('tab-notes');
+      expect(extensions.shopInstalledSlugs()).toEqual(['tab-notes']);
+
+      const https = require('https');
+      const { EventEmitter } = require('events');
+      const getSpy = jest.spyOn(https, 'get').mockImplementation((url, options, cb) => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        res.resume = () => {};
+        setImmediate(() => {
+          cb(res);
+          res.emit('data', Buffer.from(JSON.stringify({ ok: true, slug: 'tab-notes', version: '2.0.0' })));
+          res.emit('end');
+        });
+        return { on: () => {}, setTimeout: () => {}, destroy: () => {} };
+      });
+
+      await expect(extensions.checkShopUpdates()).resolves.toEqual([
+        { id: ext.id, slug: 'tab-notes', version: '2.0.0', currentVersion: '1.0.0' }
+      ]);
+      expect(getSpy.mock.calls[0][0]).toBe('https://shop.napture.xyz/api/extensions/tab-notes/version');
+      getSpy.mockRestore();
+
+      const v2 = writeZip('tab-notes-v2.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Shop Tool', version: '2.0.0' }))
+      });
+      const updated = await extensions.installFromZip(v2, {
+        source: 'shop',
+        shopSlug: 'tab-notes',
+        reuseId: ext.id
+      });
+      expect(updated.id).toBe(ext.id);
+      expect(updated.version).toBe('2.0.0');
+      expect(updated.source).toBe('shop');
+      expect(updated.shopSlug).toBe('tab-notes');
     });
 
     it('does not let the store updater replace a zip-installed extension', async () => {

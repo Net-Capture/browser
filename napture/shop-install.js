@@ -38,6 +38,11 @@ function buildShopZipUrl(slug) {
   return `https://${SHOP_HOST}/api/extensions/${slug}/zip`;
 }
 
+function buildShopVersionUrl(slug) {
+  if (!isValidShopSlug(slug)) return null;
+  return `https://${SHOP_HOST}/api/extensions/${slug}/version`;
+}
+
 module.exports = {
   SHOP_HOST,
   SLUG_PATTERN,
@@ -45,5 +50,6 @@ module.exports = {
   DOWNLOAD_TIMEOUT_MS,
   isValidShopSlug,
   parseShopInstallUrl,
-  buildShopZipUrl
+  buildShopZipUrl,
+  buildShopVersionUrl
 };

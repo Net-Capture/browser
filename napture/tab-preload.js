@@ -1646,6 +1646,32 @@ async function getDrmStatus() {
   return status;
 }
 
+// The Napture Extension Shop can ask whether an extension is already installed
+// so its install button can show "Installed". Only the shop origin gets this
+// small bridge, and the main process checks the sender again.
+const isShopPage = () => {
+  try {
+    const loc = window.location;
+    return loc.protocol === 'https:' && loc.hostname.toLowerCase() === 'shop.napture.xyz';
+  } catch (e) {
+    return false;
+  }
+};
+
+if (isShopPage()) {
+  try {
+    contextBridge.exposeInMainWorld('naptureShop', {
+      installedSlugs: () => ipcRenderer.invoke('extensions:shop-installed'),
+      onChanged: (callback) => {
+        if (typeof callback !== 'function') return;
+        ipcRenderer.on('extensions-changed', () => {
+          try { callback(); } catch (e) {}
+        });
+      }
+    });
+  } catch (e) {}
+}
+
 // Internal pages share the browser-chrome bridge so settings, history,
 // downloads and containers keep working in tabs. Keep this surface in sync with
 // napture/preload.js — except for the one-shot update-restart marker, which only
@@ -1880,6 +1906,8 @@ if (isInternalPage()) {
       extensionsInstallZip: (input) => ipcRenderer.invoke('extensions:install-zip',
         typeof input === 'string' ? input : (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(input) : '')),
       extensionsRemove: (extensionId) => ipcRenderer.invoke('extensions:remove', extensionId),
+      extensionsCheckUpdates: () => ipcRenderer.invoke('extensions:check-updates'),
+      extensionsUpdateShop: (extensionId) => ipcRenderer.invoke('extensions:update-shop', extensionId),
       openExtensionPopup: (payload) => ipcRenderer.send('extensions:open-popup', payload),
       onExtensionsChanged: (callback) => {
         const subscription = (event, data) => callback(data);
