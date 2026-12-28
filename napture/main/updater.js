@@ -126,24 +126,47 @@ try {
 }
 
 
-function fetchGitHubReleases() {
+const GITHUB_REDIRECT_STATUSES = [301, 302, 303, 307, 308];
+const MAX_GITHUB_RELEASE_REDIRECTS = 5;
+
+function fetchGitHubReleases(url = GITHUB_RELEASES_URL, redirectsLeft = MAX_GITHUB_RELEASE_REDIRECTS) {
   return new Promise((resolve, reject) => {
-    const req = https.get(GITHUB_RELEASES_URL, {
+    const req = https.get(url, {
       headers: {
         'User-Agent': `Napture/${app.getVersion()} (+https://github.com/nebuff/Napture)`,
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28'
       }
     }, (res) => {
+      const status = res.statusCode || 0;
+      if (GITHUB_REDIRECT_STATUSES.includes(status)) {
+        res.resume();
+        const location = res.headers && res.headers.location;
+        if (!location) {
+          return reject(new Error(`GitHub release API returned HTTP ${status} without a redirect location`));
+        }
+        if (redirectsLeft <= 0) {
+          return reject(new Error('Too many redirects contacting GitHub'));
+        }
+        let nextUrl;
+        try {
+          nextUrl = new URL(location, url).toString();
+        } catch (e) {
+          return reject(new Error('Invalid redirect from GitHub release API'));
+        }
+        resolve(fetchGitHubReleases(nextUrl, redirectsLeft - 1));
+        return;
+      }
+
       let data = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => { data += chunk; });
       res.on('end', () => {
-        if (res.statusCode === 403 || res.statusCode === 429) {
+        if (status === 403 || status === 429) {
           return reject(new Error('GitHub API rate limit reached. Try again later.'));
         }
-        if (res.statusCode !== 200) {
-          return reject(new Error(`GitHub release API returned HTTP ${res.statusCode}`));
+        if (status !== 200) {
+          return reject(new Error(`GitHub release API returned HTTP ${status}`));
         }
         try {
           const parsed = JSON.parse(data);

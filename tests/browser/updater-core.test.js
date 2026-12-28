@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   GITHUB_RELEASES_URL,
+  GITHUB_RELEASES_PAGE,
   normalizeChannel,
   channelForVersion,
   resolveUpdateChannel,
@@ -56,8 +57,9 @@ describe('updater-core version handling', () => {
   });
 
   test('queries the GitHub releases API rather than the retired update domain', () => {
-    expect(GITHUB_RELEASES_URL).toContain('api.github.com/repos/nebuff/Napture/releases');
+    expect(GITHUB_RELEASES_URL).toContain('api.github.com/repos/Net-Capture/browser/releases');
     expect(GITHUB_RELEASES_URL).not.toContain('nebuff.xyz');
+    expect(GITHUB_RELEASES_PAGE).toBe('https://github.com/Net-Capture/browser/releases');
   });
 
   test('main process no longer talks to the old update server', () => {
