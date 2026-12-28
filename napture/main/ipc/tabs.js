@@ -317,11 +317,13 @@ ipcMain.on('toggle-mute-tab', (event, tabId) => {
   }
 });
 
-ipcMain.on('switch-tab', (event, { tabId, url }) => {
+ipcMain.on('switch-tab', (event, { tabId, url, keepFolderMenu }) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   const state = getWindowState(win);
   if (win && !win.isDestroyed()) {
-    hideContextMenu(win);
+    // Scrolling through an open folder menu cycles tabs without dismissing it.
+    const keepOpenFolderMenu = keepFolderMenu === true && !!(state && state.isContextMenuFolderMenu);
+    if (!keepOpenFolderMenu) hideContextMenu(win);
     hideOmnibarPopup(win);
     hideExtensionPopup(win);
     if (state && state.isPageColorPickerVisible) hidePageColorPicker(win, state);

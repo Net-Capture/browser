@@ -1,8 +1,8 @@
 'use strict';
 
 // Preload for the native context menu overlay. The menu only reports its hover
-// state, chosen row, bookmark drag and bookmark context request, and loads
-// favicon images for its rows.
+// state, chosen row, bookmark drag, bookmark scroll and bookmark context
+// request, and loads favicon images for its rows.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('naptureAPI', {
@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   setContextMenuHovered: (hovered) => ipcRenderer.send('context-menu-hovered', !!hovered),
   contextMenuAction: (index) => ipcRenderer.send('context-menu-action', index),
   bookmarkMenuDrag: (data) => ipcRenderer.send('bookmark-menu-drag', data),
+  bookmarkMenuCycle: (direction) => ipcRenderer.send('bookmark-menu-cycle', direction),
   bookmarkMenuContext: (data) => ipcRenderer.send('bookmark-menu-context', data)
 });

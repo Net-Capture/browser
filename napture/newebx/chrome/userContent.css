@@ -2209,7 +2209,11 @@ body.dragging-pinned-site .bookmarks-section {
 }
 
 .bookmark-item.folder-minimized-hidden,
-.bookmark-children-wrapper.folder-minimized-hidden {
+.bookmark-children-wrapper.folder-minimized-hidden,
+.bookmark-folder-group.folder-minimized-hidden {
+  /* Hidden rows must leave the flex layout: a zero-height item still adds a
+     gap, which pushed the open tab down by one gap per hidden row above it. */
+  display: none !important;
   height: 0 !important;
   max-height: 0 !important;
   min-height: 0 !important;

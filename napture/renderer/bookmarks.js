@@ -210,6 +210,175 @@ function folderMenuItems(children) {
 
 let activeFolderMenuId = null;
 
+// ----------------------------------------------------
+// Scroll on a bookmark folder to cycle its tabs
+// ----------------------------------------------------
+
+// A mouse wheel must move a deliberate amount before the folder cycles, and
+// one step locks out the next for a short time. Trackpads and high-resolution
+// wheels send many small wheel events per swipe; without the threshold and
+// cooldown a single swipe would run through the whole folder.
+const FOLDER_WHEEL_STEP = 200;
+const FOLDER_WHEEL_COOLDOWN_MS = 350;
+const FOLDER_WHEEL_IDLE_MS = 500;
+const _folderWheelStates = new Map();
+const _seenFolderWheelEvents = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+// Wheel deltas arrive in pixels, lines or pages. Express them in pixels and
+// use the dominant axis, like the horizontal tab strip.
+function folderWheelDelta(event) {
+  if (!event) return 0;
+  const deltaX = Number(event.deltaX) || 0;
+  const deltaY = Number(event.deltaY) || 0;
+  let delta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
+  if (!delta) return 0;
+  const mode = Number(event.deltaMode) || 0;
+  if (mode === 1) delta *= 40;
+  else if (mode === 2) delta *= 400;
+  return delta;
+}
+
+// One deliberate wheel gesture moves one bookmark in reading order. Returns
+// 0 while the gesture is still below the threshold or the folder is cooling
+// down after the last step.
+function bookmarkFolderWheelStep(event, key = 'folder') {
+  const delta = folderWheelDelta(event);
+  if (!delta) return 0;
+  const now = Date.now();
+  let state = _folderWheelStates.get(key);
+  if (!state) {
+    state = { accumulated: 0, lastStepAt: -Infinity, lastEventAt: -Infinity };
+    _folderWheelStates.set(key, state);
+  }
+  if (now - state.lastEventAt > FOLDER_WHEEL_IDLE_MS) state.accumulated = 0;
+  if ((state.accumulated > 0 && delta < 0) || (state.accumulated < 0 && delta > 0)) state.accumulated = 0;
+  state.lastEventAt = now;
+  if (now - state.lastStepAt < FOLDER_WHEEL_COOLDOWN_MS) {
+    state.accumulated = 0;
+    return 0;
+  }
+  state.accumulated += delta;
+  if (Math.abs(state.accumulated) < FOLDER_WHEEL_STEP) return 0;
+  const step = state.accumulated > 0 ? 1 : -1;
+  state.accumulated = 0;
+  state.lastStepAt = now;
+  return step;
+}
+
+function normalizeFolderCycleStep(direction) {
+  if (typeof direction === 'number') {
+    if (direction > 0) return 1;
+    if (direction < 0) return -1;
+    return 0;
+  }
+  const value = String(direction == null ? '' : direction).trim().toLowerCase();
+  if (value === 'next' || value === 'down' || value === 'forward' || value === '1') return 1;
+  if (value === 'previous' || value === 'prev' || value === 'up' || value === 'back' || value === '-1') return -1;
+  return 0;
+}
+
+function collectFolderBookmarkLinks(children, links = []) {
+  if (!Array.isArray(children)) return links;
+  for (const child of children) {
+    if (!child) continue;
+    if (child.type === 'folder' || Array.isArray(child.children)) {
+      collectFolderBookmarkLinks(child.children, links);
+    } else if (child.url) {
+      links.push(child);
+    }
+  }
+  return links;
+}
+
+function getFolderCycleLiveTabs() {
+  if (typeof window !== 'undefined' && Array.isArray(window.tabs)) return window.tabs;
+  return (typeof tabs !== 'undefined' && Array.isArray(tabs)) ? tabs : [];
+}
+
+function findFolderCycleStart(links) {
+  const activeId = (typeof window !== 'undefined' && typeof window.activeTabId !== 'undefined')
+    ? window.activeTabId
+    : (typeof activeTabId !== 'undefined' ? activeTabId : null);
+  if (!activeId) return -1;
+  const bookmarkedIndex = links.findIndex((link) => link && link.tabId && link.tabId === activeId);
+  if (bookmarkedIndex !== -1) return bookmarkedIndex;
+  const activeTab = getFolderCycleLiveTabs().find((tab) => tab && tab.id === activeId);
+  if (!activeTab || !activeTab.url) return -1;
+  // A synced bookmark can open a tab without storing its tabId here; the URL
+  // still identifies which bookmark in the folder is showing.
+  return links.findIndex((link) => link && bookmarkUrlsMatch(link.url, activeTab.url));
+}
+
+function activateBookmarkFolderLink(bookmark) {
+  if (!bookmark || !bookmark.url) return false;
+  const liveTab = bookmark.tabId
+    ? getFolderCycleLiveTabs().find((tab) => tab && tab.id === bookmark.tabId)
+    : null;
+  if (liveTab) {
+    if (typeof switchTab === 'function') switchTab(bookmark.tabId);
+  } else {
+    if (typeof createTab !== 'function') return false;
+    const tabId = bookmark.tabId || ('tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 11));
+    bookmark.tabId = tabId;
+    saveBookmarks();
+    createTab(bookmark.url, true, tabId, false, false, resolveBookmarkContainerId(bookmark.containerId, bookmark.url));
+  }
+  if (typeof updateActiveBookmark === 'function') updateActiveBookmark();
+  else if (typeof window !== 'undefined' && typeof window.updateActiveBookmark === 'function') window.updateActiveBookmark();
+  return true;
+}
+
+// Move through the folder's bookmarked tabs in display order. Scrolling down
+// goes forward and scrolling up goes backward; both wrap at the ends. With no
+// tab from the folder active, down starts at the first bookmark and up starts
+// at the last.
+function cycleBookmarkFolderTab(folderOrId, direction, options = {}) {
+  const step = normalizeFolderCycleStep(direction);
+  if (!step) return false;
+  const list = (typeof window !== 'undefined' && Array.isArray(window.customBookmarks)) ? window.customBookmarks : customBookmarks;
+  let folder = folderOrId;
+  if (typeof folderOrId === 'string' || typeof folderOrId === 'number') {
+    const found = findBookmark(list, folderOrId);
+    folder = found && found.item;
+  }
+  if (!folder || !(folder.type === 'folder' || Array.isArray(folder.children))) return false;
+  const links = Array.isArray(options.links) ? options.links : collectFolderBookmarkLinks(folder.children);
+  if (links.length === 0) return false;
+
+  const currentIndex = findFolderCycleStart(links);
+  const nextIndex = currentIndex === -1
+    ? (step > 0 ? 0 : links.length - 1)
+    : (currentIndex + step + links.length) % links.length;
+  // A folder with one tab has nowhere else to go.
+  if (nextIndex === currentIndex) return true;
+  const next = links[nextIndex];
+  if (!next) return false;
+
+  // Keeping an open folder menu up across the tab switch lets the next wheel
+  // notch continue cycling instead of dismissing the menu after one step.
+  const preserveMenu = options.preserveMenu !== undefined
+    ? Boolean(options.preserveMenu)
+    : Boolean(activeFolderMenuId && folder.id && activeFolderMenuId === folder.id);
+  const previousPreserve = typeof window !== 'undefined' ? window.__napturePreserveFolderMenuOnSwitch : undefined;
+  if (preserveMenu && typeof window !== 'undefined') {
+    window.__napturePreserveFolderMenuOnSwitch = true;
+  }
+  try {
+    return next.id
+      ? openBookmarkFolderMenuItem({ bookmarkId: next.id, url: next.url })
+      : activateBookmarkFolderLink(next);
+  } finally {
+    if (preserveMenu && typeof window !== 'undefined') {
+      window.__napturePreserveFolderMenuOnSwitch = previousPreserve;
+    }
+  }
+}
+
+function handleBookmarkMenuCycle(direction) {
+  if (!activeFolderMenuId) return false;
+  return cycleBookmarkFolderTab(activeFolderMenuId, direction, { preserveMenu: true });
+}
+
 function openBookmarkFolderMenu(folder, anchor) {
   const api = typeof window !== 'undefined' ? window.naptureAPI : null;
   if (!api || typeof api.showToolbarFolderMenu !== 'function') return false;
@@ -267,25 +436,12 @@ function openBookmarkFolderMenu(folder, anchor) {
 // A bookmark chosen from a folder menu reuses its saved tab, so a bookmark
 // that already has a tab switches to it instead of opening a duplicate.
 function openBookmarkFolderMenuItem(child) {
-  if (!child || !child.bookmarkId) return;
+  if (!child || !child.bookmarkId) return false;
   const list = (typeof window !== 'undefined' && Array.isArray(window.customBookmarks)) ? window.customBookmarks : customBookmarks;
   const found = findBookmark(list, child.bookmarkId);
   const bookmark = found && found.item;
-  if (!bookmark || !bookmark.url) return;
-  const liveTab = bookmark.tabId && typeof window !== 'undefined' && Array.isArray(window.tabs)
-    ? window.tabs.find((tab) => tab && tab.id === bookmark.tabId)
-    : null;
-  if (liveTab) {
-    if (typeof switchTab === 'function') switchTab(bookmark.tabId);
-  } else {
-    const tabId = bookmark.tabId || ('tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 11));
-    bookmark.tabId = tabId;
-    saveBookmarks();
-    if (typeof createTab === 'function') {
-      createTab(bookmark.url, true, tabId, false, false, resolveBookmarkContainerId(bookmark.containerId, bookmark.url));
-    }
-  }
-  if (typeof updateActiveBookmark === 'function') updateActiveBookmark();
+  if (!bookmark || !bookmark.url) return false;
+  return activateBookmarkFolderLink(bookmark);
 }
 
 // Right-clicking a bookmark row in an open folder menu opens the same context
@@ -323,8 +479,13 @@ function clearFolderMenuState() {
 if (typeof window !== 'undefined') {
   window.openBookmarkFolderMenuItem = openBookmarkFolderMenuItem;
   window.openBookmarkFolderContextMenu = openBookmarkFolderContextMenu;
+  window.cycleBookmarkFolderTab = cycleBookmarkFolderTab;
+  window.handleBookmarkMenuCycle = handleBookmarkMenuCycle;
   if (window.naptureAPI && typeof window.naptureAPI.onToolbarFolderItemContextMenu === 'function') {
     window.naptureAPI.onToolbarFolderItemContextMenu(openBookmarkFolderContextMenu);
+  }
+  if (window.naptureAPI && typeof window.naptureAPI.onBookmarkMenuCycle === 'function') {
+    window.naptureAPI.onBookmarkMenuCycle(handleBookmarkMenuCycle);
   }
   if (window.naptureAPI && window.naptureAPI.onContextMenuClosed) {
     // A menu closed by the overlay (pointer left it) must allow hovering the
@@ -1045,7 +1206,7 @@ function renderCustomBookmarks() {
           // off and their bookmarked tabs cannot be opened.
           wrapper.classList.remove('folder-minimized-hidden');
           if (wrapper.querySelectorAll) {
-            ['.bookmark-item', '.bookmark-children-wrapper'].forEach(selector => {
+            ['.bookmark-item', '.bookmark-children-wrapper', '.bookmark-folder-group'].forEach(selector => {
               wrapper.querySelectorAll(selector).forEach(el => el.classList.remove('folder-minimized-hidden'));
             });
           }
@@ -1138,7 +1299,7 @@ function renderCustomBookmarks() {
         wrapper.appendChild(childrenContainer);
 
         const folderGroup = document.createElement('div');
-        folderGroup.className = 'bookmark-folder-group';
+        folderGroup.className = `bookmark-folder-group${isHiddenBehindMinimizedAncestor ? ' folder-minimized-hidden' : ''}`;
         folderGroup.dataset.id = item.id;
         folderGroup.appendChild(btn);
         folderGroup.appendChild(wrapper);
@@ -1150,9 +1311,35 @@ function renderCustomBookmarks() {
         folderGroup.addEventListener('pointerenter', handleFolderMouseEnter);
         folderGroup.addEventListener('pointerover', handleFolderMouseEnter);
         folderGroup.addEventListener('pointermove', handleFolderMouseEnter);
+        const handleFolderWheel = (e) => {
+          if (!e || e.ctrlKey || e.metaKey) return;
+          if (_seenFolderWheelEvents) {
+            if (_seenFolderWheelEvents.has(e)) return;
+            _seenFolderWheelEvents.add(e);
+          }
+          // The open list under the folder row scrolls normally; the folder row
+          // itself cycles its tabs. Nested folders handle their own wheel.
+          if (wrapper && wrapper.contains && e.target && wrapper.contains(e.target) && !(btn.contains && btn.contains(e.target))) return;
+          const nestedGroup = e.target && typeof e.target.closest === 'function' ? e.target.closest('.bookmark-folder-group') : null;
+          if (nestedGroup && nestedGroup !== folderGroup) return;
+          if (!folderWheelDelta(e)) return;
+          const liveFolder = item && item.id ? (findBookmark(currentList, item.id)?.item || item) : item;
+          if (collectFolderBookmarkLinks(liveFolder && liveFolder.children).length === 0) return;
+          // The wheel belongs to the folder even between steps; letting it
+          // through would scroll the row out from under the pointer.
+          if (e.preventDefault) e.preventDefault();
+          if (e.stopPropagation) e.stopPropagation();
+          const step = bookmarkFolderWheelStep(e, liveFolder.id || item.id || 'folder');
+          if (!step) return;
+          cycleBookmarkFolderTab(liveFolder, step);
+        };
         folderGroup.addEventListener('mouseleave', handleFolderMouseLeave);
         btn.addEventListener('mouseenter', handleFolderMouseEnter);
         wrapper.addEventListener('mouseenter', handleFolderMouseEnter);
+        // Listen on the row and the group so a wheel over the folder works even
+        // when it does not bubble; stopPropagation prevents a double step.
+        btn.addEventListener('wheel', handleFolderWheel, { passive: false });
+        folderGroup.addEventListener('wheel', handleFolderWheel, { passive: false });
       } else {
         const isActive = isBookmarkItemActive(item);
         if (isParentMinimizedWithActiveDescendant && !isActive) {
@@ -2570,6 +2757,7 @@ function updateActiveBookmark() {
       const btn = btnMapById.get(item.id) || null;
       if (item.type === 'folder' || item.children) {
         const wrapper = btn ? btn.nextElementSibling : null;
+        const folderGroup = btn && btn.parentElement ? btn.parentElement : null;
         const horizontalFolders = isHorizontalPanelAnchor(btn);
         const menuOnly = isFolderMenuEnabled() || horizontalFolders;
         const hasActive = !horizontalFolders && hasActiveDescendant(item);
@@ -2601,6 +2789,10 @@ function updateActiveBookmark() {
           } else {
             wrapper.classList.remove('folder-minimized-hidden');
           }
+        }
+
+        if (folderGroup && folderGroup.classList && folderGroup.classList.contains('bookmark-folder-group')) {
+          folderGroup.classList.toggle('folder-minimized-hidden', isHiddenBehindMinimizedAncestor);
         }
 
         if (item.children && Array.isArray(item.children)) {
@@ -2683,6 +2875,8 @@ if (typeof module !== 'undefined' && module.exports) {
     renderCustomBookmarks,
     openBookmarkFolderMenuItem,
     openBookmarkFolderContextMenu,
+    cycleBookmarkFolderTab,
+    handleBookmarkMenuCycle,
     updateActiveBookmark,
     showTabContextMenu,
     hideContextMenu,

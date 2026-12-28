@@ -90,7 +90,7 @@ const expectedKeys = {
       'setOmnibarPopupHeight', 'startDragDownload', 'updateSuggestionsOverlay'
     ],
     'context-menu-preload.js': [
-      'bookmarkMenuContext', 'bookmarkMenuDrag', 'contextMenuAction', 'loadFaviconImage', 'setContextMenuHovered'
+      'bookmarkMenuContext', 'bookmarkMenuCycle', 'bookmarkMenuDrag', 'contextMenuAction', 'loadFaviconImage', 'setContextMenuHovered'
     ],
     'page-color-picker-preload.js': ['cancelPageColorPick', 'finishPageColorPick'],
     'importer-preload.js': ['onImportProgress'],
@@ -154,6 +154,13 @@ describe('Secondary window and overlay preload bridges', () => {
       type: 'send',
       channel: 'bookmark-menu-context',
       args: [bookmarkReport]
+    });
+
+    contextMenu.api.bookmarkMenuCycle('next');
+    expect(contextMenu.calls).toContainEqual({
+      type: 'send',
+      channel: 'bookmark-menu-cycle',
+      args: ['next']
     });
 
     const colorPicker = loadBridge('page-color-picker-preload.js');
