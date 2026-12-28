@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const { createSyncEngine } = require('../../../napture/db/sync-engine');
-const { SyncStore } = require('../../../SyncServer/lib/store');
+const { SyncStore } = require('./sync-store');
 
 function makeFakeServer(options = {}) {
   let clock = options.now || 1000000;

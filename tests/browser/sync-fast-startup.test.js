@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { PULL_PAGE_LIMIT, BACKGROUND_SYNC_INTERVAL_MS } = require('../../napture/db/sync-engine');
-const { SyncStore } = require('../../SyncServer/lib/store');
+const { SyncStore } = require('./helpers/sync-store');
 const { makeFakeServer, makeClient, firstSync } = require('./helpers/sync-fixture');
 
 describe('Napture Sync faster startup path', () => {

@@ -11,7 +11,7 @@ const {
   deduplicateBookmarksTree,
   isProtectedSettingKey
 } = require('../../napture/db/sync-engine');
-const { SyncStore } = require('../../SyncServer/lib/store');
+const { SyncStore } = require('./helpers/sync-store');
 
 function makeFakeServer(options = {}) {
   let clock = options.now || 1000000;
