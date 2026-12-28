@@ -1,8 +1,8 @@
 // Pure helpers for the GitHub Releases backed updater.
 // Kept free of Electron/network side effects so release/channel selection stays testable.
 
-const GITHUB_OWNER = 'nebuff';
-const GITHUB_REPO_NAME = 'Napture';
+const GITHUB_OWNER = 'Net-Capture';
+const GITHUB_REPO_NAME = 'browser';
 const GITHUB_REPO = `${GITHUB_OWNER}/${GITHUB_REPO_NAME}`;
 const GITHUB_RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=30`;
 const GITHUB_RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
