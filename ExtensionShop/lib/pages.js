@@ -245,8 +245,8 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false, store
     `      <p class="ext-bio">${escapeHtml(ext.bio)}</p>`,
     '      <div class="ext-install-box">',
     policyAccepted
-      ? `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}">Install in Napture</a>`
-      : `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}" data-policy-install>Install in Napture</a>`,
+      ? `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}" data-install-button data-install-slug="${escapeHtml(ext.slug)}">Install in Napture</a>`
+      : `        <a class="nb-btn nb-btn--primary nb-btn--lg nb-btn--block" href="${escapeHtml(installUrl)}" data-policy-install data-install-button data-install-slug="${escapeHtml(ext.slug)}">Install in Napture</a>`,
     `        <a class="nb-btn nb-btn--secondary nb-btn--block" href="${escapeHtml(zipUrl)}">Download .zip manually</a>`,
     '        <p class="ext-install-note">The install button works in Napture.</p>',
     '      </div>',
@@ -275,7 +275,7 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false, store
     description: ext.bio,
     canonicalPath: `/extensions/${ext.slug}`,
     siteUrl: config.siteUrl,
-    scripts: policyAccepted ? ['/gallery.js'] : ['/policy.js', '/gallery.js'],
+    scripts: policyAccepted ? ['/gallery.js', '/shop-install.js'] : ['/policy.js', '/gallery.js', '/shop-install.js'],
     content
   });
 }

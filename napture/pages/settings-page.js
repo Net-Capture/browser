@@ -2806,10 +2806,12 @@ PAGE_DATA.releaseNotesSource
 
 
 
-    // --- Chrome Extension install / management ---
+    // --- Extension install / management ---
     const extensionsListContainer = document.getElementById('extensions-list-container');
     const extensionStoreInput = document.getElementById('extension-store-input');
     const installExtensionBtn = document.getElementById('btn-install-extension');
+    let extensionUpdates = {};
+    let extensionUpdatesRequest = 0;
 
     function renderExtensionsList() {
       if (!extensionsListContainer) return;
@@ -2853,13 +2855,43 @@ PAGE_DATA.releaseNotesSource
         label.textContent = ext.name;
         const desc = document.createElement('div');
         desc.className = 'row-desc';
-        desc.textContent = 'v' + ext.version + ' \u2022 ' + ext.id + (ext.description ? ' \u2014 ' + ext.description : '');
+        desc.textContent = 'v' + ext.version + (ext.description ? ' \u2014 ' + ext.description : '');
         info.appendChild(label);
         info.appendChild(desc);
         row.appendChild(info);
 
+        const actions = document.createElement('div');
+        actions.className = 'control-group';
+
+        if (extensionUpdates[ext.id]) {
+          const updateBtn = document.createElement('button');
+          updateBtn.type = 'button';
+          updateBtn.className = 'btn nb-btn nb-btn--success';
+          updateBtn.textContent = PAGE_DATA.extension_update_btn;
+          updateBtn.addEventListener('click', async () => {
+            if (updateBtn.disabled) return;
+            updateBtn.disabled = true;
+            updateBtn.textContent = PAGE_DATA.extension_updating;
+            try {
+              const list = await window.naptureAPI.extensionsUpdateShop(ext.id);
+              if (Array.isArray(list)) extensionDescriptors = list;
+              delete extensionUpdates[ext.id];
+              renderExtensionsList();
+              showToast((ext.name || 'Extension') + ' ' + PAGE_DATA.extension_updated_toast);
+              refreshExtensionUpdates();
+            } catch (err) {
+              updateBtn.disabled = false;
+              updateBtn.textContent = PAGE_DATA.extension_update_btn;
+              const message = err && err.message ? err.message : String(err);
+              showToast('Update failed: ' + message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+            }
+          });
+          actions.appendChild(updateBtn);
+        }
+
         const removeBtn = document.createElement('button');
-        removeBtn.className = 'btn btn-secondary';
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn nb-btn btn-danger nb-btn--danger';
         removeBtn.textContent = PAGE_DATA.extension_remove_btn;
         removeBtn.addEventListener('click', async () => {
           if (!confirm(PAGE_DATA.extension_remove_confirm + ' ' + ext.name + '?')) return;
@@ -2868,7 +2900,9 @@ PAGE_DATA.releaseNotesSource
           try {
             const list = await window.naptureAPI.extensionsRemove(ext.id);
             extensionDescriptors = Array.isArray(list) ? list : [];
+            delete extensionUpdates[ext.id];
             renderExtensionsList();
+            refreshExtensionUpdates();
             showToast(PAGE_DATA.extension_removed_toast);
           } catch (err) {
             removeBtn.disabled = false;
@@ -2876,10 +2910,38 @@ PAGE_DATA.releaseNotesSource
             showToast('Remove failed: ' + (err && err.message ? err.message : err));
           }
         });
-        row.appendChild(removeBtn);
+        actions.appendChild(removeBtn);
+        row.appendChild(actions);
 
         extensionsListContainer.appendChild(row);
       });
+    }
+
+    async function refreshExtensionUpdates() {
+      if (!window.naptureAPI || typeof window.naptureAPI.extensionsCheckUpdates !== 'function') return;
+      const requestId = ++extensionUpdatesRequest;
+      if (!extensionDescriptors.length) {
+        if (Object.keys(extensionUpdates).length) {
+          extensionUpdates = {};
+          renderExtensionsList();
+        }
+        return;
+      }
+      let next = {};
+      try {
+        const updates = await window.naptureAPI.extensionsCheckUpdates();
+        (Array.isArray(updates) ? updates : []).forEach((item) => {
+          if (item && typeof item.id === 'string' && typeof item.version === 'string') {
+            next[item.id] = item.version;
+          }
+        });
+      } catch (e) {
+        next = {};
+      }
+      if (requestId !== extensionUpdatesRequest) return;
+      const changed = JSON.stringify(extensionUpdates) !== JSON.stringify(next);
+      extensionUpdates = next;
+      if (changed) renderExtensionsList();
     }
 
     async function loadExtensions() {
@@ -2891,6 +2953,7 @@ PAGE_DATA.releaseNotesSource
         extensionDescriptors = [];
       }
       renderExtensionsList();
+      refreshExtensionUpdates();
     }
 
     if (installExtensionBtn) {
@@ -2992,6 +3055,7 @@ PAGE_DATA.releaseNotesSource
       window.naptureAPI.onExtensionsChanged((list) => {
         extensionDescriptors = Array.isArray(list) ? list : [];
         renderExtensionsList();
+        refreshExtensionUpdates();
       });
     }
 

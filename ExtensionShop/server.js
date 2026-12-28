@@ -3484,6 +3484,22 @@ function createExtensionShopServer(options = {}) {
       return;
     }
 
+    // Latest published version of one extension, used by Napture to show an
+    // update button for extensions installed from the shop.
+    const versionMatch = /^\/api\/extensions\/([^/]+)\/version$/.exec(pathname);
+    if (versionMatch) {
+      if (method !== 'GET') return sendMethodNotAllowed(res, 'GET');
+      let slug;
+      try {
+        slug = decodeURIComponent(versionMatch[1]);
+      } catch (error) {
+        slug = '';
+      }
+      const ext = isValidSlug(slug) ? store.findPublishedBySlug(slug) : null;
+      if (!ext) return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Extension not found.' });
+      return sendJson(res, 200, { ok: true, slug: ext.slug, version: ext.version });
+    }
+
     if (pathname.startsWith('/api/')) {
       return sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' });
     }

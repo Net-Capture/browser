@@ -89,6 +89,10 @@
           writeCookie(COOKIE_NAME, version);
           var link = pendingInstallLink;
           pendingInstallLink = null;
+          // Close first: Napture handles the install without leaving the page,
+          // so the dialog would stay open otherwise.
+          if (typeof dialog.close === 'function') dialog.close();
+          else dialog.removeAttribute('open');
           // Clicking the original link again lets the browser follow its href.
           if (link) link.click();
         }

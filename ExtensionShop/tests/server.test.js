@@ -667,6 +667,9 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.ok(shotTwo.text.includes('screenshot 2'));
     // Gallery switches screenshots on the page without a full reload.
     assert.ok(detail.text.includes('/gallery.js'));
+    assert.ok(detail.text.includes('/shop-install.js'));
+    assert.ok(detail.text.includes('data-install-button'));
+    assert.ok(detail.text.includes('data-install-slug="tab-notes"'));
     assert.ok(detail.text.includes('data-gallery-main'));
     assert.ok(detail.text.includes('data-gallery-prev'));
     assert.ok(detail.text.includes('data-gallery-next'));
@@ -687,6 +690,15 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.equal((await client.req({ path: '/extensions/nope' })).status, 404);
     assert.equal((await client.req({ path: '/extensions/nope/install' })).status, 404);
     assert.equal((await client.req({ path: '/api/extensions/nope/zip' })).status, 404);
+
+    // Version API for Napture's update check: latest version, no download.
+    const versionBefore = ctx.store.data.extensions[0].downloads.total;
+    const versionRes = await client.req({ path: '/api/extensions/tab-notes/version' });
+    assert.equal(versionRes.status, 200);
+    assert.deepEqual(versionRes.json, { ok: true, slug: 'tab-notes', version: '1.2.0' });
+    assert.equal(ctx.store.data.extensions[0].downloads.total, versionBefore);
+    assert.equal((await client.req({ path: '/api/extensions/nope/version' })).status, 404);
+    assert.equal((await client.req({ method: 'POST', path: '/api/extensions/tab-notes/version' })).status, 405);
 
     // Zip download: headers, bytes and counting.
     const download = await client.req({ path: '/api/extensions/tab-notes/zip' });

@@ -168,7 +168,7 @@ const TRANSLATIONS = {
     customize_toolbar_btn: 'Customize Toolbar',
 
     // Extensions Section
-    sec_extensions: 'Chrome Extensions',
+    sec_extensions: 'Extensions',
     extensions_desc: 'Install extensions from the Chrome Web Store. Extensions load into the browser session, so their content scripts run on the pages you visit.',
     extension_install_label: 'Install from Chrome Web Store',
     extension_install_desc: 'Paste a Chrome Web Store detail link or the 32-character extension ID',
@@ -187,6 +187,9 @@ const TRANSLATIONS = {
     extension_removing: 'Removing...',
     extension_removed_toast: 'Extension removed',
     extension_remove_confirm: 'Remove',
+    extension_update_btn: 'Update',
+    extension_updating: 'Updating...',
+    extension_updated_toast: 'updated',
 
     // Search Engine Section
     sec_search: 'Search Engine',
@@ -854,6 +857,7 @@ const TRANSLATIONS = {
     shop_install_success_title: 'Extension installed',
     shop_install_success_message: '"{name}" was installed.',
     shop_install_success_detail: 'Version {version}',
+    shop_update_unavailable: 'This extension cannot be updated from the Napture Extension Shop',
     search_downloads_placeholder: 'Search downloads...',
     downloads_all: 'All Downloads',
     downloads_in_progress: 'In Progress',
@@ -1236,7 +1240,7 @@ const TRANSLATIONS = {
     customize_toolbar_btn: 'Customize Toolbar',
 
     // Extensions Section
-    sec_extensions: 'Chrome Extensions, eh?',
+    sec_extensions: 'Extensions, eh?',
     extensions_desc: 'Install extensions from the Chrome Web Store. Extensions load into the browser session, so their content scripts run on the pages you visit, eh?',
     extension_install_label: 'Install from Chrome Web Store',
     extension_install_desc: 'Paste a Chrome Web Store detail link or the 32-character extension ID',
@@ -1251,6 +1255,9 @@ const TRANSLATIONS = {
     extension_removing: 'Removing...',
     extension_removed_toast: 'Extension removed',
     extension_remove_confirm: 'Remove',
+    extension_update_btn: 'Update',
+    extension_updating: 'Updating...',
+    extension_updated_toast: 'updated, eh',
 
     // Search Engine Section
     sec_search: 'Search Engine',
@@ -1910,6 +1917,7 @@ const TRANSLATIONS = {
     shop_install_success_title: 'Extension installed',
     shop_install_success_message: '"{name}" was installed.',
     shop_install_success_detail: 'Version {version}',
+    shop_update_unavailable: 'This extension cannot be updated from the Napture Extension Shop',
     search_downloads_placeholder: 'Search downloads...',
     downloads_all: 'All Downloads',
     downloads_in_progress: 'In Progress',
@@ -2292,7 +2300,7 @@ const TRANSLATIONS = {
     customize_toolbar_btn: 'Cwwstomize Toowbaw',
 
     // Extensions Section
-    sec_extensions: 'Chwome Extensyons (owo)',
+    sec_extensions: 'Extensyons (owo)',
     extensions_desc: 'Instaww extensyons fwom the Chwome Web Stowe. Dey wun theiw content scwips on the pages you visit~',
     extension_install_label: 'Instaww fwom Chwome Web Stowe',
     extension_install_desc: 'Paste a Chwome Web Stowe wink ow the 32-chawactew extensyon ID',
@@ -2307,6 +2315,9 @@ const TRANSLATIONS = {
     extension_removing: 'Wemoving...',
     extension_removed_toast: 'Extensyon wemoved',
     extension_remove_confirm: 'Wemove',
+    extension_update_btn: 'Update',
+    extension_updating: 'Updawting...',
+    extension_updated_toast: 'updated',
 
     // Search Engine Section
     sec_search: 'Seawch Engine',
@@ -2965,6 +2976,7 @@ const TRANSLATIONS = {
     shop_install_success_title: 'Extension instawwed',
     shop_install_success_message: '"{name}" was instawwed.',
     shop_install_success_detail: 'Vewsion {version}',
+    shop_update_unavailable: 'This extensyon cannot be updated fwom the Naptuwe Extension Shop',
     search_downloads_placeholder: 'Seawch downwoads... (owo)',
     downloads_all: 'Aww Downwoads',
     downloads_in_progress: 'In Pwogwess',

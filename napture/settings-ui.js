@@ -430,6 +430,9 @@ function buildSettingsPage(options = {}) {
     extension_removed_toast: t('extension_removed_toast'),
     extension_removing: t('extension_removing'),
     extension_remove_confirm: t('extension_remove_confirm'),
+    extension_update_btn: t('extension_update_btn'),
+    extension_updating: t('extension_updating'),
+    extension_updated_toast: t('extension_updated_toast'),
     extension_none_installed: t('extension_none_installed'),
     toolbarLayout: settings.toolbarLayout || '',
     url_label: t('url_label'),
@@ -2311,7 +2314,7 @@ function buildSettingsPage(options = {}) {
           </div>
         </div>
 
-        <!-- SECTION: Chrome Extensions -->
+        <!-- SECTION: Extensions -->
         <div class="section" id="sec-extensions">
           <div class="section-header"><h2 class="section-title">${t('sec_extensions')}</h2></div>
           <div style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
