@@ -10,6 +10,9 @@ services:
       DATA_DIR: /data
       # Values come from ExtensionShop/.env (Compose reads it automatically).
       SETUP_TOKEN: ${SETUP_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SITE_URL: ${SITE_URL:-}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       SESSION_TTL_MS: ${SESSION_TTL_MS:-43200000}

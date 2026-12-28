@@ -266,7 +266,7 @@ test('setup wizard needs SETUP_TOKEN, shows a local QR, confirms TOTP and shows 
     // Step 2 shows the secret and an inline SVG QR code (no external request).
     const step2 = await client.req({ path: '/admin/setup' });
     assert.equal(step2.status, 200);
-    assert.ok(step2.text.includes('Step 2 of 2'));
+    assert.ok(step2.text.includes('Add the authenticator'));
     assert.ok(step2.text.includes('<svg xmlns="http://www.w3.org/2000/svg"'));
     assert.ok(step2.text.includes('class="qr-box"'));
     const secret = extractSecret(step2.text);
@@ -665,6 +665,15 @@ test('publish, approve, public pages, zip download counting and dashboard stats'
     assert.ok(!detail.text.includes('asumi@example.com'), 'contact email must stay private');
     const shotTwo = await client.req({ path: '/extensions/tab-notes?shot=1' });
     assert.ok(shotTwo.text.includes('screenshot 2'));
+    // Gallery switches screenshots on the page without a full reload.
+    assert.ok(detail.text.includes('/gallery.js'));
+    assert.ok(detail.text.includes('data-gallery-main'));
+    assert.ok(detail.text.includes('data-gallery-prev'));
+    assert.ok(detail.text.includes('data-gallery-next'));
+    assert.ok(detail.text.includes('data-gallery-thumb="1"'));
+    assert.ok(detail.text.includes(`href="/extensions/tab-notes?shot=1#gallery"`));
+    const shotTwoMain = /<img src="([^"]+)"[^>]*data-gallery-main/.exec(shotTwo.text);
+    assert.ok(shotTwoMain && shotTwoMain[1].includes(ext.screenshots[1].file));
 
     // Install page for non-Napture browsers (after accepting the privacy policy).
     const install = await client.req({ path: '/extensions/tab-notes/install', headers: { Cookie: 'shop_policy=1' } });

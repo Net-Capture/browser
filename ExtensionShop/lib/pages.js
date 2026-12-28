@@ -12,13 +12,38 @@ const {
   CHECK_ICON
 } = require('./html');
 const { CATEGORIES, LICENSES } = require('./config');
+const { splitAuthors } = require('./validation');
 const {
   PRIVACY_POINTS,
   policyVersionLabel,
   policyDialogHtml
 } = require('./policy');
 
-function extCard(ext) {
+const VERIFIED_ICON =
+  '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M5.6 10.2l3 3 5.8-6" fill="none" stroke="#0b0c11" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function verifiedAuthorSet(store) {
+  const verified = new Set();
+  const developers = store && store.data && Array.isArray(store.data.developers) ? store.data.developers : [];
+  for (const dev of developers) {
+    if (dev && dev.verified && typeof dev.username === 'string' && dev.username.trim()) {
+      verified.add(dev.username.trim().toLowerCase());
+    }
+  }
+  return verified;
+}
+
+function authorListHtml(names, verifiedAuthors = new Set()) {
+  return names.map((name) => {
+    const check = verifiedAuthors.has(name.trim().toLowerCase())
+      ? `<span class="author-verified" title="Verified developer" aria-label="Verified developer">${VERIFIED_ICON}</span>`
+      : '';
+    return `<span class="author-item"><strong>${escapeHtml(name)}</strong>${check}</span>`;
+  }).join(', ');
+}
+
+function extCard(ext, verifiedAuthors = new Set()) {
+  const authorNames = splitAuthors(ext.author || '');
   const cover = ext.screenshots && ext.screenshots.length
     ? `<img src="/media/${escapeHtml(ext.screenshots[0].file)}" alt="${escapeHtml(ext.name)} screenshot" loading="lazy">`
     : `<span class="ext-card-letter" aria-hidden="true">${escapeHtml(String(ext.name || '?').trim().charAt(0).toUpperCase())}</span>`;
@@ -28,11 +53,10 @@ function extCard(ext) {
     '  <div class="ext-card-body">',
     '    <div class="ext-card-top">',
     `      <h3 class="ext-card-title">${escapeHtml(ext.name)}</h3>`,
-    `      <span class="nb-badge nb-badge--accent">${escapeHtml(ext.category)}</span>`,
     '    </div>',
     `    <p class="ext-card-bio">${escapeHtml(ext.bio)}</p>`,
     '    <div class="ext-card-meta">',
-    `      <span>${escapeHtml(ext.author)}</span>`,
+    `      <span class="ext-card-author">${authorListHtml(authorNames, verifiedAuthors) || 'Unknown author'}</span>`,
     `      <span>v${escapeHtml(ext.version)}</span>`,
     `      <span>${formatNumber(ext.downloads.total)} installs</span>`,
     '    </div>',
@@ -41,9 +65,9 @@ function extCard(ext) {
   ].join('\n');
 }
 
-function extGrid(list, emptyHtml) {
+function extGrid(list, emptyHtml, verifiedAuthors = new Set()) {
   if (!list.length) return emptyHtml || '';
-  return `<div class="ext-grid">\n${list.map(extCard).join('\n')}\n</div>`;
+  return `<div class="ext-grid">\n${list.map((ext) => extCard(ext, verifiedAuthors)).join('\n')}\n</div>`;
 }
 
 function emptyState(title, text, actionHtml = '') {
@@ -77,6 +101,7 @@ function searchForm(query) {
 
 function renderHome({ store, nowMs, config }) {
   const published = store.data.extensions.filter((ext) => ext.status === 'published');
+  const verifiedAuthors = verifiedAuthorSet(store);
   const topToday = store.topToday(nowMs, 6);
   let todayTitle;
   let todayList;
@@ -113,7 +138,7 @@ function renderHome({ store, nowMs, config }) {
     `<section class="shop-section" aria-labelledby="today-title">`,
     `  <div class="section-head"><h2 class="section-title" id="today-title">${escapeHtml(todayTitle)}</h2></div>`,
     todayList.length
-      ? extGrid(todayList)
+      ? extGrid(todayList, '', verifiedAuthors)
       : emptyState('No extensions yet', 'The shop is new. Publish the first extension for Napture.', '<a class="nb-btn nb-btn--primary" href="/publish">Publish your extension</a>'),
     '</section>',
 
@@ -125,7 +150,7 @@ function renderHome({ store, nowMs, config }) {
     searchForm(''),
     categoryChips('', ''),
     browseList.length
-      ? extGrid(browseList)
+      ? extGrid(browseList, '', verifiedAuthors)
       : emptyState('Nothing to browse yet', 'Extensions will appear here as soon as they are published.'),
     '</section>',
     '</div>'
@@ -141,6 +166,7 @@ function renderHome({ store, nowMs, config }) {
 }
 
 function renderBrowse({ store, config, query, category }) {
+  const verifiedAuthors = verifiedAuthorSet(store);
   const q = typeof query === 'string' ? query.trim().slice(0, 80) : '';
   const cat = CATEGORIES.includes(category) ? category : '';
   const needle = q.toLowerCase();
@@ -171,7 +197,7 @@ function renderBrowse({ store, config, query, category }) {
     searchForm(q),
     categoryChips(cat, q),
     `  <p class="result-count">${countText}${filterNote ? ` ${filterNote}` : ''}</p>`,
-    extGrid(list, emptyState('No extensions found', 'Try another search or category.', '<a class="nb-btn nb-btn--secondary" href="/extensions">Clear filters</a>')),
+    extGrid(list, emptyState('No extensions found', 'Try another search or category.', '<a class="nb-btn nb-btn--secondary" href="/extensions">Clear filters</a>'), verifiedAuthors),
     '</div>'
   ].join('\n');
 
@@ -184,7 +210,9 @@ function renderBrowse({ store, config, query, category }) {
   });
 }
 
-function renderExtension({ ext, shotIndex, config, policyAccepted = false }) {
+function renderExtension({ ext, shotIndex, config, policyAccepted = false, store = null }) {
+  const verifiedAuthors = verifiedAuthorSet(store);
+  const authorNames = splitAuthors(ext.author || '');
   const shots = Array.isArray(ext.screenshots) ? ext.screenshots : [];
   let index = Number.isInteger(shotIndex) && shotIndex >= 0 && shotIndex < shots.length ? shotIndex : 0;
   const mainShot = shots[index];
@@ -193,10 +221,12 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false }) {
 
   const gallery = mainShot
     ? [
-      '<div class="gallery" id="gallery">',
-      `  <div class="gallery-main nb-card"><img src="/media/${escapeHtml(mainShot.file)}" alt="${escapeHtml(ext.name)} screenshot ${index + 1}"></div>`,
+      `<div class="gallery" id="gallery" data-gallery data-gallery-name="${escapeHtml(ext.name)}" tabindex="-1">`,
+      `  <div class="gallery-main nb-card"><img src="/media/${escapeHtml(mainShot.file)}" alt="${escapeHtml(ext.name)} screenshot ${index + 1}" data-gallery-main>${shots.length > 1
+        ? `<button type="button" class="gallery-nav gallery-nav--prev" data-gallery-prev aria-label="Previous screenshot">&#8249;</button><button type="button" class="gallery-nav gallery-nav--next" data-gallery-next aria-label="Next screenshot">&#8250;</button>`
+        : ''}</div>`,
       shots.length > 1
-        ? `  <div class="gallery-thumbs">${shots.map((shot, i) => `<a class="gallery-thumb${i === index ? ' is-active' : ''}" href="/extensions/${escapeHtml(ext.slug)}?shot=${i}#gallery" aria-label="Screenshot ${i + 1}"><img src="/media/${escapeHtml(shot.file)}" alt="" loading="lazy"></a>`).join('')}</div>`
+        ? `  <div class="gallery-thumbs">${shots.map((shot, i) => `<a class="gallery-thumb${i === index ? ' is-active' : ''}" href="/extensions/${escapeHtml(ext.slug)}?shot=${i}#gallery" aria-label="Screenshot ${i + 1}"${i === index ? ' aria-current="true"' : ''} data-gallery-thumb="${i}"><img src="/media/${escapeHtml(shot.file)}" alt="" loading="lazy"></a>`).join('')}</div>`
         : '',
       '</div>'
     ].join('\n')
@@ -210,7 +240,7 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false }) {
     '    <aside class="ext-side">',
     '      <div class="ext-side-head">',
     `        <h1 class="page-title ext-title">${escapeHtml(ext.name)}</h1>`,
-    `        <p class="ext-author">by <strong>${escapeHtml(ext.author)}</strong></p>`,
+    `        <p class="ext-author">by ${authorListHtml(authorNames, verifiedAuthors) || 'Unknown author'}</p>`,
     '      </div>',
     `      <p class="ext-bio">${escapeHtml(ext.bio)}</p>`,
     '      <div class="ext-install-box">',
@@ -224,6 +254,7 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false }) {
     `        <div><dt>Version</dt><dd>${escapeHtml(ext.version)}</dd></div>`,
     `        <div><dt>Category</dt><dd>${escapeHtml(ext.category)}</dd></div>`,
     `        <div><dt>License</dt><dd>${escapeHtml(ext.license || 'NONE')}</dd></div>`,
+    ext.emailPublic && ext.email ? `        <div><dt>Email</dt><dd><a href="mailto:${escapeHtml(ext.email)}">${escapeHtml(ext.email)}</a></dd></div>` : '',
     ext.githubUrl ? `        <div><dt>Source</dt><dd><a href="${escapeHtml(ext.githubUrl)}" target="_blank" rel="noopener">GitHub repository</a></dd></div>` : '',
     `        <div><dt>Size</dt><dd>${formatBytes(ext.size)}</dd></div>`,
     `        <div><dt>Last updated</dt><dd>${formatDate(ext.updatedAt)}</dd></div>`,
@@ -244,7 +275,7 @@ function renderExtension({ ext, shotIndex, config, policyAccepted = false }) {
     description: ext.bio,
     canonicalPath: `/extensions/${ext.slug}`,
     siteUrl: config.siteUrl,
-    scripts: policyAccepted ? [] : ['/policy.js'],
+    scripts: policyAccepted ? ['/gallery.js'] : ['/policy.js', '/gallery.js'],
     content
   });
 }
@@ -280,7 +311,6 @@ function renderPrivacy({ config }) {
   const content = [
     '<div class="shop-wrap shop-wrap--narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Legal</span>',
     '    <h1 class="page-title">Privacy Policy</h1>',
     `    <p class="nb-hint">${escapeHtml(policyVersionLabel(config))}</p>`,
     '  </div>',
@@ -328,7 +358,19 @@ function fieldError(errors, name) {
   return message ? `<p class="nb-error field-error" role="alert">${escapeHtml(message)}</p>` : '';
 }
 
-function publishFormFields({ values = {}, errors = {}, requireEmail = true, adminMode = false }) {
+function shotCarousel(items = '', hidden = false) {
+  return [
+    `<div class="shot-carousel" data-shot-carousel${hidden ? ' hidden' : ''}>`,
+    '  <button type="button" class="shot-carousel-btn" data-shot-prev aria-label="Previous screenshots">&#8249;</button>',
+    '  <div class="shot-carousel-track" data-shot-track>',
+    items,
+    '  </div>',
+    '  <button type="button" class="shot-carousel-btn" data-shot-next aria-label="Next screenshots">&#8250;</button>',
+    '</div>'
+  ].filter(Boolean).join('\n');
+}
+
+function publishFormFields({ values = {}, errors = {}, requireEmail = true, adminMode = false, developerUsername = '' }) {
   const category = values.category || '';
   const options = [
     `<option value="">Choose a category</option>`,
@@ -344,8 +386,11 @@ function publishFormFields({ values = {}, errors = {}, requireEmail = true, admi
     fieldError(errors, 'name'),
     '  </div>',
     '  <div class="nb-field">',
-    '    <label class="nb-label" for="author">Author</label>',
-    `    <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(values.author || '')}" placeholder="Your name or handle">`,
+    `    <label class="nb-label" for="author">${developerUsername ? 'Co-authors <span class="field-optional">(optional)</span>' : 'Authors <span class="field-optional">(optional)</span>'}</label>`,
+    `    <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="200" value="${escapeHtml(values.author || '')}" placeholder="${developerUsername ? 'Co-author names, separated by commas' : 'Author names, separated by commas'}">`,
+    developerUsername
+      ? `    <p class="nb-hint">Your username (${escapeHtml(developerUsername)}) is the first author. Add co-authors separated by commas.</p>`
+      : '    <p class="nb-hint">Separate multiple authors with commas.</p>',
     fieldError(errors, 'author'),
     '  </div>',
     '</div>',
@@ -353,8 +398,12 @@ function publishFormFields({ values = {}, errors = {}, requireEmail = true, admi
     '  <div class="nb-field">',
     `    <label class="nb-label" for="email">Contact email${adminMode ? ' <span class="field-optional">(optional)</span>' : ''}</label>`,
     `    <input class="nb-input${errors.email ? ' is-invalid' : ''}" id="email" name="email" type="email" maxlength="160"${requireEmail ? ' required' : ''} value="${escapeHtml(values.email || '')}" placeholder="you@example.com">`,
-    '    <p class="nb-hint">Kept private. Admin only, for questions about this extension.</p>',
+    '    <p class="nb-hint">Used by admins for questions about this extension. Check the box to show it on the extension page.</p>',
     fieldError(errors, 'email'),
+    '    <label class="nb-checkbox check-row" for="emailPublic">',
+    `      <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${values.emailPublic ? ' checked' : ''}>`,
+    '      <span>Show this email on the extension page</span>',
+    '    </label>',
     '  </div>',
     '  <div class="nb-field">',
     '    <label class="nb-label" for="version">Version</label>',
@@ -402,8 +451,9 @@ function uploadFields({ errors = {}, config, adminMode = false }) {
     '<div class="form-grid">',
     '  <div class="nb-field">',
     `    <label class="nb-label" for="screenshots">Screenshots${adminMode ? ' <span class="field-optional">(optional)</span>' : ''}</label>`,
-    `    <input class="nb-input file-input${errors.screenshots ? ' is-invalid' : ''}" id="screenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple>`,
+    `    <input class="nb-input file-input${errors.screenshots ? ' is-invalid' : ''}" id="screenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple data-shot-input>`,
     `    <p class="nb-hint">Up to ${config.maxScreenshots} images. PNG, JPG or WebP, ${Math.round(config.maxScreenshotBytes / (1024 * 1024))} MB each or less.</p>`,
+    shotCarousel('', true),
     fieldError(errors, 'screenshots'),
     '  </div>',
     '  <div class="nb-field">',
@@ -420,7 +470,6 @@ function renderPublishGate({ config }) {
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developer account</span>',
     '    <h1 class="page-title">Publish your extension</h1>',
     '    <p class="shop-lede install-lede">Publishing needs a free developer account. Log in or create one to send your extension to the shop. Every new extension is checked by hand before it is published.</p>',
     '    <div class="install-actions">',
@@ -441,7 +490,7 @@ function renderPublishGate({ config }) {
   });
 }
 
-function renderPublish({ config, values = {}, errors = {}, errorMessage = '', csrf = '' }) {
+function renderPublish({ config, values = {}, errors = {}, errorMessage = '', csrf = '', developerUsername = '' }) {
   const inDashboard = Boolean(csrf);
   const content = [
     '<div class="shop-wrap shop-wrap--narrow">',
@@ -452,7 +501,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '', cs
     errorMessage ? `  <div class="form-status is-error" role="alert">${escapeHtml(errorMessage)}</div>` : '',
     '  <form class="nb-card shop-form" action="/publish" method="post" enctype="multipart/form-data" novalidate>',
     csrf ? `    <input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">` : '',
-    publishFormFields({ values, errors }),
+    publishFormFields({ values, errors, developerUsername }),
     uploadFields({ errors, config }),
     '    <div class="hp-field" aria-hidden="true">',
     '      <label for="website">Website</label>',
@@ -469,6 +518,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '', cs
       : '',
     '    <div class="form-actions">',
     '      <button type="submit" class="nb-btn nb-btn--primary nb-btn--lg">Submit for review</button>',
+    inDashboard ? '      <button type="submit" name="intent" value="draft" class="nb-btn nb-btn--secondary nb-btn--lg">Save as draft</button>' : '',
     `      <a class="nb-btn nb-btn--secondary nb-btn--lg" href="${inDashboard ? '/developer' : '/extensions'}">Cancel</a>`,
     '    </div>',
     '  </form>',
@@ -481,6 +531,7 @@ function renderPublish({ config, values = {}, errors = {}, errorMessage = '', cs
     canonicalPath: '/publish',
     siteUrl: config.siteUrl,
     turnstile: config.turnstileEnabled,
+    scripts: ['/screenshots.js'],
     content
   });
 }
@@ -547,5 +598,6 @@ module.exports = {
   renderNotFound,
   publishFormFields,
   uploadFields,
-  fieldError
+  fieldError,
+  shotCarousel
 };

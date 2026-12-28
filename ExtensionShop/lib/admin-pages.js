@@ -16,7 +16,6 @@ function adminHeader({ admin, active, pendingCount, csrf }) {
       '      <div class="brand">',
       '        <img src="/assets/logo.png" alt="Napture Logo" class="brand-logo" width="32" height="32">',
       '        <span class="brand-title">Napture</span>',
-      '        <span class="nb-badge nb-badge--accent">Shop admin</span>',
       '      </div>',
       '    </a>',
       '    <nav class="nav-links" aria-label="Main">',
@@ -36,7 +35,6 @@ function adminHeader({ admin, active, pendingCount, csrf }) {
     '      <div class="brand">',
     '        <img src="/assets/logo.png" alt="Napture Logo" class="brand-logo" width="32" height="32">',
     '        <span class="brand-title">Napture</span>',
-    '        <span class="nb-badge nb-badge--accent">Shop admin</span>',
     '      </div>',
     '    </a>',
     '    <nav class="nav-links admin-nav" aria-label="Admin">',
@@ -79,7 +77,6 @@ function adminMessagePage({ config, title, heading, message, linkHref = '/admin'
   const content = [
     '<div class="install-wrap">',
     '  <div class="nb-card install-card">',
-    `    <span class="nb-badge nb-badge--accent shop-eyebrow">${escapeHtml(title)}</span>`,
     `    <h1 class="page-title">${escapeHtml(heading)}</h1>`,
     `    <p class="shop-lede install-lede">${escapeHtml(message)}</p>`,
     `    <div class="install-actions"><a class="nb-btn nb-btn--primary nb-btn--lg" href="${escapeHtml(linkHref)}">${escapeHtml(linkLabel)}</a></div>`,
@@ -102,7 +99,6 @@ function renderSetupStep1({ config, csrf, values = {}, errors = {}, errorMessage
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">First run</span>',
     '    <h1 class="page-title">Set up the admin account</h1>',
     '    <p class="shop-lede">There is no admin account yet. Create one with the setup token from the server environment.</p>',
     '  </div>',
@@ -156,7 +152,6 @@ function renderSetupStep2({ config, csrf, secret, otpauthUrl, qr, errorMessage =
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Step 2 of 2</span>',
     '    <h1 class="page-title">Add the authenticator</h1>',
     '    <p class="shop-lede">Scan this QR code with your password manager or authenticator app, then enter one 6 digit code to confirm.</p>',
     '  </div>',
@@ -197,7 +192,6 @@ function renderBackupCodes({ config, codes, recoveryCode = '', recovery = false 
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    `    <span class="nb-badge nb-badge--success shop-eyebrow">${recovery ? 'Recovery complete' : 'Setup complete'}</span>`,
     `    <h1 class="page-title">${recovery ? 'Recovery complete: save your new backup codes' : 'Save your backup and recovery codes'}</h1>`,
     recovery
       ? '    <p class="shop-lede">Your password is reset and the new authenticator is ready. Save these new backup codes now. Each code works one time instead of the 6 digit code if you lose your authenticator. The old backup codes and the old authenticator no longer work.</p>'
@@ -241,7 +235,6 @@ function renderLogin({ config, csrf, values = {}, errorMessage = '' }) {
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Admin</span>',
     '    <h1 class="page-title">Log in</h1>',
     '    <p class="shop-lede">Enter your email, password and 6 digit code. A backup code works in place of the 6 digit code.</p>',
     '  </div>',
@@ -282,7 +275,6 @@ function renderRecoverStep1({ config, csrf, errorMessage = '' }) {
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Account recovery</span>',
     '    <h1 class="page-title">Recover admin access</h1>',
     '    <p class="shop-lede">Enter the 20 digit recovery code you saved at setup or made in the admin panel. It is shown as 5 groups of 4 digits.</p>',
     '  </div>',
@@ -317,7 +309,6 @@ function renderRecoverStep2({ config, csrf, errors = {}, errorMessage = '' }) {
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Step 2 of 3</span>',
     '    <h1 class="page-title">Set a new password</h1>',
     '    <p class="shop-lede">Your recovery code was accepted. Set a new password. The old authenticator and the old backup codes are removed, and you get a new QR code to scan on the next step.</p>',
     '  </div>',
@@ -357,7 +348,6 @@ function renderRecoverStep3({ config, csrf, secret, qr, errorMessage = '' }) {
   const content = [
     '<div class="admin-narrow">',
     '  <div class="page-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Step 3 of 3</span>',
     '    <h1 class="page-title">Add the new authenticator</h1>',
     '    <p class="shop-lede">Your password is set and the old authenticator is removed. Scan this new QR code with your password manager or authenticator app, then enter one 6 digit code to confirm.</p>',
     '  </div>',
@@ -443,7 +433,6 @@ function renderDashboard({ config, csrf, admin, stats }) {
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Admin</span>',
     '    <h1 class="page-title">Shop dashboard</h1>',
     '    <p class="shop-lede">Stats for the Napture Extension Shop.</p>',
     '  </div>',
@@ -504,7 +493,6 @@ function renderGeneratedRecoveryCode({ config, csrf, admin, pendingCount, code }
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--success shop-eyebrow">Recovery code</span>',
     '    <h1 class="page-title">Save your recovery code</h1>',
     '    <p class="shop-lede">This 20 digit code is shown once. Use it on the “Lost access?” page at /admin/recover if you lose your password and authenticator. Any older recovery code no longer works.</p>',
     '  </div>',
@@ -565,7 +553,6 @@ function renderSubmissions({ config, csrf, submissions, developers = [] }) {
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Inbox</span>',
     '    <h1 class="page-title">Submissions</h1>',
     `    <p class="shop-lede">${pendingCount} pending, ${submissions.length} total. Rejected submissions stay listed.</p>`,
     '  </div>',
@@ -606,7 +593,7 @@ function submissionDetailContent({ config, csrf, submission, developers = [] }) 
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/admin/submissions">← All submissions</a>',
     '  <div class="page-head admin-head">',
-    `    <div class="badge-row">${statusBadge(submission.status)}${isVersion ? '<span class="nb-badge nb-badge--accent">Version update</span>' : ''}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
+    `    <div class="badge-row">${statusBadge(submission.status)}<span class="nb-badge">${escapeHtml(record.category || '')}</span></div>`,
     `    <h1 class="page-title">${escapeHtml(record.name || '')}</h1>`,
     `    <p class="shop-lede">${isVersion ? 'New version' : 'By'} ${escapeHtml(record.author || '')} · ${escapeHtml(record.email || 'no email')} · submitted ${formatDate(submission.submittedAt)}${devName ? ` · developer ${escapeHtml(devName)}` : ''}</p>`,
     '  </div>',
@@ -640,8 +627,9 @@ function submissionDetailContent({ config, csrf, submission, developers = [] }) 
         '      <div class="form-grid">',
         '        <div class="nb-field"><label class="nb-label" for="name">Title</label>',
         `          <input class="nb-input" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(record.name || '')}"></div>`,
-        '        <div class="nb-field"><label class="nb-label" for="author">Author</label>',
-        `          <input class="nb-input" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(record.author || '')}"></div>`,
+        '        <div class="nb-field"><label class="nb-label" for="author">Authors <span class="field-optional">(optional)</span></label>',
+        `          <input class="nb-input" id="author" name="author" type="text" maxlength="200" value="${escapeHtml(record.author || '')}"></div>`,
+        '        <p class="nb-hint">Separate multiple authors with commas.</p>',
         '      </div>',
         '      <div class="form-grid">',
         '        <div class="nb-field"><label class="nb-label" for="category">Category</label>',
@@ -659,6 +647,10 @@ function submissionDetailContent({ config, csrf, submission, developers = [] }) 
         `        <input class="nb-input" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(record.bio || '')}"></div>`,
         '      <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
         `        <textarea class="nb-textarea" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(record.description || '')}</textarea></div>`,
+        '      <label class="nb-checkbox check-row" for="emailPublic">',
+        `        <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${record.emailPublic ? ' checked' : ''}>`,
+        '        <span>Show contact email on the extension page</span>',
+        '      </label>',
         shots.length
           ? [
             '      <fieldset class="photo-fieldset"><legend class="nb-label">Remove screenshots</legend>',
@@ -733,7 +725,6 @@ function renderPublishedList({ config, csrf, admin, extensions, pendingCount, no
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Shop</span>',
     '    <h1 class="page-title">Published extensions</h1>',
     '    <p class="shop-lede">Edit, unpublish or delete anything in the shop.</p>',
     '  </div>',
@@ -758,7 +749,6 @@ function renderPublishedNew({ config, csrf, admin, pendingCount, values = {}, er
     '<div class="admin-wrap">',
     '  <a class="back-link" href="/admin/published">← Published extensions</a>',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Manual publish</span>',
     '    <h1 class="page-title">Publish an extension</h1>',
     '    <p class="shop-lede">Publishes immediately. Use this for emailed extensions, open source ones with permission, or Napture\'s own.</p>',
     '  </div>',
@@ -800,8 +790,11 @@ function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = 
     '    <div class="form-grid">',
     '      <div class="nb-field"><label class="nb-label" for="name">Title</label>',
     `        <input class="nb-input${errors.name ? ' is-invalid' : ''}" id="name" name="name" type="text" maxlength="80" required value="${escapeHtml(ext.name || '')}">${fieldError(errors, 'name')}</div>`,
-    '      <div class="nb-field"><label class="nb-label" for="author">Author</label>',
-    `        <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="60" required value="${escapeHtml(ext.author || '')}">${fieldError(errors, 'author')}</div>`,
+    '      <div class="nb-field"><label class="nb-label" for="author">Authors <span class="field-optional">(optional)</span></label>',
+    `        <input class="nb-input${errors.author ? ' is-invalid' : ''}" id="author" name="author" type="text" maxlength="200" value="${escapeHtml(ext.author || '')}">`,
+    '        <p class="nb-hint">Separate multiple authors with commas.</p>',
+    fieldError(errors, 'author'),
+    '      </div>',
     '    </div>',
     '    <div class="nb-field"><label class="nb-label" for="ownerId">Developer owner</label>',
     `      <select class="nb-select${errors.ownerId ? ' is-invalid' : ''}" id="ownerId" name="ownerId">${ownerOptions}</select>`,
@@ -824,6 +817,10 @@ function renderPublishedEdit({ config, csrf, admin, pendingCount, ext, errors = 
     `      <input class="nb-input${errors.bio ? ' is-invalid' : ''}" id="bio" name="bio" type="text" maxlength="140" required value="${escapeHtml(ext.bio || '')}">${fieldError(errors, 'bio')}</div>`,
     '    <div class="nb-field"><label class="nb-label" for="description">Long description</label>',
     `      <textarea class="nb-textarea${errors.description ? ' is-invalid' : ''}" id="description" name="description" rows="6" maxlength="5000" required>${escapeHtml(ext.description || '')}</textarea>${fieldError(errors, 'description')}</div>`,
+    '    <label class="nb-checkbox check-row" for="emailPublic">',
+    `      <input type="checkbox" id="emailPublic" name="emailPublic" value="yes"${ext.emailPublic ? ' checked' : ''}>`,
+    '      <span>Show contact email on the extension page</span>',
+    '    </label>',
     shots.length
       ? [
         '<fieldset class="photo-fieldset"><legend class="nb-label">Screenshots</legend>',
@@ -920,7 +917,6 @@ function renderPageEdits({ config, csrf, admin, pendingCount, edits, extensions 
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
     '    <h1 class="page-title">Page edits</h1>',
     '    <p class="shop-lede">Page edits from developers go live right away. Each edit is recorded here and can be reverted.</p>',
     '  </div>',
@@ -990,7 +986,6 @@ function renderDevelopers({ config, csrf, admin, pendingCount, developers = [], 
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
     '    <h1 class="page-title">Developer accounts</h1>',
     '    <p class="shop-lede">Verified developers can publish new versions without approval. New extensions always need approval. Deactivated accounts keep their extensions in draft.</p>',
     '  </div>',
@@ -1062,7 +1057,6 @@ function renderEmails({ config, csrf, admin, pendingCount, sent = [], queue = []
   const content = [
     '<div class="admin-wrap">',
     '  <div class="page-head admin-head">',
-    '    <span class="nb-badge nb-badge--accent shop-eyebrow">Developers</span>',
     '    <h1 class="page-title">Emails</h1>',
     '    <p class="shop-lede">Notification emails for developer accounts. Only subscribed developers get these emails.</p>',
     '  </div>',

@@ -85,6 +85,18 @@ function unsubscribeLinkFrom(html) {
   };
 }
 
+// Parses every href value in the email HTML with new URL, so tests can check
+// exact hosts and paths instead of substring matches.
+function linkUrlsFrom(html, base = 'https://shop.napture.xyz') {
+  const urls = [];
+  const pattern = /\bhref\s*=\s*"([^"]*)"/gi;
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    urls.push(new URL(match[1].replace(/&amp;/g, '&'), base));
+  }
+  return urls;
+}
+
 function makeLogger(logs) {
   return {
     log: (...parts) => logs.push(parts.join(' ')),
@@ -100,6 +112,11 @@ test('download milestones email the owner once at 10 and 100, never twice, and r
     const { ext, devAccount } = await setupPublished(ctx, admin, adminCsrf);
     const anon = createClient(ctx.port);
     const download = () => anon.req({ path: '/api/extensions/tab-notes/zip' });
+
+    // Approval itself sends one email; remove it so this test covers milestones only.
+    assert.equal(ctx.store.data.email.queue.length, 1);
+    assert.equal(ctx.store.data.email.queue[0].type, 'submission_approved');
+    ctx.store.data.email.queue.length = 0;
 
     for (let i = 0; i < 9; i++) assert.equal((await download()).status, 200);
     assert.equal(ctx.store.data.email.queue.length, 0);
@@ -214,6 +231,56 @@ test('verified email can be sent and unsubscribed from the email link without a 
   }
 });
 
+test('approved and rejected submissions email the subscribed developer', async () => {
+  const ctx = await startServer();
+  const { client: admin, csrf: adminCsrf } = await bootAdmin(ctx);
+  try {
+    const dev = createClient(ctx.port);
+    await signupDeveloper(dev, { developer: { username: 'review_dev' }, email: 'review@example.com' });
+    const devAccount = ctx.store.data.developers.find((item) => item.username === 'review_dev');
+
+    // A rejected extension sends the admin note and a dashboard link.
+    await postMultipart(dev, '/publish', await withPublishCsrf(dev, validPublish({ fields: { name: 'First Tool' } })));
+    const firstSub = ctx.store.data.submissions[0];
+    const reject = await postForm(admin, `/admin/submissions/${firstSub.id}/reject`, {
+      _csrf: adminCsrf,
+      note: 'Fix <b>the</b> manifest.'
+    });
+    assert.equal(reject.status, 303);
+    const queue = ctx.store.data.email.queue;
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].type, 'submission_rejected');
+    assert.equal(queue[0].to, 'review@example.com');
+    assert.ok(queue[0].subject.includes('First Tool'));
+    assert.ok(queue[0].subject.includes('not accepted'));
+    assert.ok(queue[0].html.includes('Fix &lt;b&gt;the&lt;/b&gt; manifest.'));
+    assert.ok(queue[0].text.includes('Admin note: Fix <b>the</b> manifest.'));
+    assert.ok(queue[0].html.includes('/developer/unsubscribe?token='));
+
+    // An approved extension sends a live email with a link to its public page.
+    await postMultipart(dev, '/publish', await withPublishCsrf(dev, validPublish({ fields: { name: 'Second Tool' } })));
+    const secondSub = ctx.store.data.submissions[1];
+    const approve = await approveSubmission(admin, adminCsrf, secondSub.id);
+    assert.equal(approve.status, 303);
+    assert.equal(queue.length, 2);
+    assert.equal(queue[1].type, 'submission_approved');
+    assert.equal(queue[1].to, 'review@example.com');
+    assert.equal(queue[1].subject, 'Your extension Second Tool is live');
+    const approvedLinks = linkUrlsFrom(queue[1].html);
+    assert.ok(approvedLinks.some((url) => url.href === 'https://shop.napture.xyz/extensions/second-tool'));
+    assert.ok(queue[1].html.includes('/developer/unsubscribe?token='));
+
+    // An unsubscribed developer gets no review email.
+    devAccount.emailSubscribed = false;
+    await postMultipart(dev, '/publish', await withPublishCsrf(dev, validPublish({ fields: { name: 'Third Tool' } })));
+    const thirdSub = ctx.store.data.submissions[2];
+    await postForm(admin, `/admin/submissions/${thirdSub.id}/reject`, { _csrf: adminCsrf, note: 'No.' });
+    assert.equal(queue.length, 2);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('without RESEND_API_KEY emails are queued in shop.json, logged, and shown on /admin/emails', async () => {
   const logs = [];
   const ctx = await startServer({ logger: makeLogger(logs) });
@@ -285,12 +352,14 @@ test('with RESEND_API_KEY emails go through Resend and failures are recorded', a
   const { client: admin, csrf: adminCsrf } = await bootAdmin(ctx);
   try {
     const { devAccount } = await setupPublished(ctx, admin, adminCsrf, { username: 'resend_dev', email: 'resend@example.com' });
-    assert.equal(calls.length, 0);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.subject, 'Your extension Tab Notes is live');
+    assert.equal(ctx.store.data.email.sent.length, 1);
 
     const verify = await postForm(admin, `/admin/developers/${devAccount.id}/verify`, { _csrf: adminCsrf });
     assert.equal(verify.status, 303);
-    assert.equal(calls.length, 1);
-    const call = calls[0];
+    assert.equal(calls.length, 2);
+    const call = calls[1];
     assert.equal(call.url, 'https://api.resend.com/emails');
     assert.equal(call.options.method, 'POST');
     assert.equal(call.options.headers.Authorization, 'Bearer re_test_key');
@@ -301,8 +370,8 @@ test('with RESEND_API_KEY emails go through Resend and failures are recorded', a
     assert.ok(call.body.html.includes('https://shop.example.test/developer/unsubscribe?token='));
     assert.ok(call.body.text.includes('New versions you upload go live right away'));
     assert.equal(ctx.store.data.email.queue.length, 0);
-    assert.equal(ctx.store.data.email.sent.length, 1);
-    const sentRecord = ctx.store.data.email.sent[0];
+    assert.equal(ctx.store.data.email.sent.length, 2);
+    const sentRecord = ctx.store.data.email.sent[1];
     assert.equal(sentRecord.status, 'sent');
     assert.equal(sentRecord.providerId, 're_mock_123');
 
@@ -316,9 +385,9 @@ test('with RESEND_API_KEY emails go through Resend and failures are recorded', a
     await postForm(admin, `/admin/developers/${devAccount.id}/verify`, { _csrf: adminCsrf });
     const verifyAgain = await postForm(admin, `/admin/developers/${devAccount.id}/verify`, { _csrf: adminCsrf });
     assert.equal(verifyAgain.status, 303);
-    assert.equal(calls.length, 2);
-    assert.equal(ctx.store.data.email.sent.length, 2);
-    const failed = ctx.store.data.email.sent[1];
+    assert.equal(calls.length, 3);
+    assert.equal(ctx.store.data.email.sent.length, 3);
+    const failed = ctx.store.data.email.sent[2];
     assert.equal(failed.status, 'failed');
     assert.ok(failed.error.includes('Domain not verified'));
     assert.equal(ctx.store.data.email.queue.length, 0);
