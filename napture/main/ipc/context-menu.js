@@ -159,6 +159,23 @@ module.exports = function registerContextMenuIpc(deps) {
     }
   });
 
+  // Scrolling over an open folder menu asks the chrome window to cycle to the
+  // next or previous tab in that folder. The menu stays up while it does.
+  ipcMain.on('bookmark-menu-cycle', (event, direction) => {
+    try {
+      const win = getWindowFromWebContents(event.sender) || getMainWindow();
+      if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return;
+      const raw = typeof direction === 'string' ? direction.trim().toLowerCase() : direction;
+      const step = raw === 'previous' || raw === 'prev' || raw === 'up' || raw === -1 || raw === '-1'
+        ? 'previous'
+        : (raw === 'next' || raw === 'down' || raw === 1 || raw === '1' ? 'next' : null);
+      if (!step) return;
+      win.webContents.send('bookmark-menu-cycle', step);
+    } catch (err) {
+      console.error('[ContextMenu] bookmark-menu-cycle error:', err);
+    }
+  });
+
   // Right-clicking a bookmark in an open folder menu asks the chrome window
   // for the same bookmark context menu as a right-click on the bookmarks bar.
   // The overlay is its own view, so the pointer is mapped into chrome coords.

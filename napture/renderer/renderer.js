@@ -3813,7 +3813,10 @@ function switchTab(tabId) {
   }
 
   updateContainerBadge();
-  window.naptureAPI.switchTab({ tabId, url: activeTab ? activeTab.url : '' });
+  const tabSwitchPayload = { tabId, url: activeTab ? activeTab.url : '' };
+  // Cycling through a bookmark folder with the wheel keeps its open menu up.
+  if (window.__napturePreserveFolderMenuOnSwitch) tabSwitchPayload.keepFolderMenu = true;
+  window.naptureAPI.switchTab(tabSwitchPayload);
   // Guarantee resizing on tab switch by forcing sending fresh bounds
   _lastSentBounds = null;
   sendViewResize();

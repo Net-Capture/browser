@@ -938,6 +938,7 @@ function ensureContextMenuOverlay(win, state) {
     const MENU_STEP = ${MENU_GEOMETRY.submenuGap + MENU_GEOMETRY.width};
     let menuDepthLevels = 0;
     let hoverCloseEnabled = false;
+    let folderMenuMode = false;
     let menuPointerInside = false;
     // A right-click on a bookmark row replaces this menu with the bookmark
     // context menu. Keep the old hover-close from firing while that swap runs.
@@ -1059,7 +1060,7 @@ function ensureContextMenuOverlay(win, state) {
     window.__submenus = [];
     window.pendingUpdate = null;
     // The design system owns the skin; the palette carries the page tone.
-    window.updateContent = function(html, isLight, palette, submenus, submenuSide, depth, hoverClose, alignBottom, containerSide) {
+    window.updateContent = function(html, isLight, palette, submenus, submenuSide, depth, hoverClose, alignBottom, containerSide, folderMenu) {
       window.pendingUpdate = null;
       const container = document.getElementById('menuContainer');
       if (!container) return;
@@ -1091,6 +1092,9 @@ function ensureContextMenuOverlay(win, state) {
       closeSubmenu();
       container.innerHTML = html;
       applyMenuFaviconContrast(container);
+      // Folder menus carry bookmark rows; older callers that do not pass the
+      // explicit flag still get wheel cycling when those rows are present.
+      folderMenuMode = !!folderMenu || !!(container.querySelector && container.querySelector('.nb-menu__item[data-bookmark-id]'));
       container.classList.remove('is-hidden');
       placePanel(container, 0);
       // The overlay is sized for the parent menu plus its nested panels. When
@@ -1214,6 +1218,22 @@ function ensureContextMenuOverlay(win, state) {
       triggerAction(-1);
     });
 
+    // Scrolling over a folder menu steps through the folder's tabs. The menu
+    // is its own view, so the chrome renderer owns the tab switch.
+    document.addEventListener('wheel', function(event) {
+      if (!folderMenuMode) return;
+      const deltaX = Number(event.deltaX) || 0;
+      const deltaY = Number(event.deltaY) || 0;
+      const delta = Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
+      if (!delta) return;
+      if (event.preventDefault) event.preventDefault();
+      if (event.stopPropagation) event.stopPropagation();
+      if (hoverCloseEnabled) reportMenuHover(true);
+      if (window.naptureAPI && typeof window.naptureAPI.bookmarkMenuCycle === 'function') {
+        window.naptureAPI.bookmarkMenuCycle(delta > 0 ? 'next' : 'previous');
+      }
+    }, { passive: false });
+
     // Hover-opened menus close as soon as the pointer leaves the menu; the
     // folder's own leave handler closes them when the pointer never entered.
     document.addEventListener('mouseenter', function() {
@@ -1304,8 +1324,9 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
     const state = getWindowState(win);
     if (!state) return;
     const hoverClose = !!(options && options.hoverClose);
+    const isFolderMenu = !!(options && options.folderMenu);
     // Only a folder menu may be closed by the folder's hover-leave timer.
-    state.isContextMenuFolderMenu = !!(options && options.folderMenu);
+    state.isContextMenuFolderMenu = isFolderMenu;
     // A caller can anchor the menu to the panel it belongs to, so a brand menu
     // docked in the bottom bar opens above the bar instead of under the pointer,
     // and a folder menu from a right-side vertical panel opens to its left.
@@ -1528,7 +1549,8 @@ function showCustomContextMenu(template, x, y, webContentsTarget, options) {
       // the popup hangs the parent at the bottom of that box so it stays near
       // the bar instead of floating at the top of the reserved space.
       placement === 'above',
-      containerSide
+      containerSide,
+      isFolderMenu
     ];
 
     const updateScript = `(function() {

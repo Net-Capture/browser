@@ -680,6 +680,11 @@ contextBridge.exposeInMainWorld('naptureAPI', {
     ipcRenderer.on('toolbar-folder-item-context-menu', subscription);
     return () => ipcRenderer.removeListener('toolbar-folder-item-context-menu', subscription);
   },
+  onBookmarkMenuCycle: (callback) => {
+    const subscription = (event, direction) => callback(direction);
+    ipcRenderer.on('bookmark-menu-cycle', subscription);
+    return () => ipcRenderer.removeListener('bookmark-menu-cycle', subscription);
+  },
   triggerToolbarCustomize: () => ipcRenderer.invoke('trigger-toolbar-customize'),
   setToolbarCustomizing: (isCustomizing) => ipcRenderer.send('set-toolbar-customizing', isCustomizing),
   onStartToolbarCustomize: (callback) => {
