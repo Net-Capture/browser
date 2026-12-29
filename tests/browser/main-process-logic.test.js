@@ -144,6 +144,39 @@ describe('overlay favicon URL filter', () => {
   });
 });
 
+describe('main.js favicon selection for live page updates', () => {
+  const { choosePageFavicon, normalizePageFaviconList } = loadFunctions([
+    'normalizePageFaviconList',
+    'choosePageFavicon'
+  ]);
+  const base = 'https://chat.example/favicon.ico';
+  const badge = 'data:image/png;base64,AAAA';
+  const badge2 = 'data:image/png;base64,BBBB';
+
+  test('picks the changed badge icon even when Chromium lists an old icon first', () => {
+    const previous = { favicon: base, favicons: [base] };
+    expect(choosePageFavicon([base, badge], previous)).toBe(badge);
+    const badgeVisible = { favicon: badge, favicons: [badge, base] };
+    expect(choosePageFavicon([base, badge2], badgeVisible)).toBe(badge2);
+  });
+
+  test('keeps the current icon when the same candidates are repeated or reordered', () => {
+    const previous = { favicon: badge, favicons: [badge, base] };
+    expect(choosePageFavicon([base, badge], previous)).toBe(badge);
+    expect(choosePageFavicon([badge, base], previous)).toBe(badge);
+  });
+
+  test('falls back to the remaining icon when a badge link is removed', () => {
+    const previous = { favicon: badge, favicons: [badge, base] };
+    expect(choosePageFavicon([base], previous)).toBe(base);
+    expect(choosePageFavicon([], previous)).toBe('');
+  });
+
+  test('ignores unsafe favicon schemes and duplicates', () => {
+    expect(normalizePageFaviconList(['javascript:alert(1)', base, base, 42])).toEqual([base]);
+  });
+});
+
 describe('main.js safeDownloadFileName', () => {
   const { safeDownloadFileName } = loadFunctions(['safeDownloadFileName']);
 

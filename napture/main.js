@@ -248,6 +248,78 @@ const activeDownloadItems = new Map();
 // favicon back to the other computer and add spurious history visits.
 const lastPageFaviconByContents = new WeakMap();
 
+// Chromium can report an unchanged icon first when another favicon link
+// changes: chat apps often keep a base icon and update a separate unread-badge
+// link (or several size variants), and the changed one is not always first.
+// Keep the whole candidate list so the URL that really changed wins and a
+// removed badge falls back to the remaining icon.
+function normalizePageFaviconList(favicons) {
+  if (!Array.isArray(favicons)) return [];
+  const list = [];
+  for (let i = 0; i < favicons.length && list.length < 64; i += 1) {
+    const value = favicons[i];
+    if (typeof value !== 'string') continue;
+    const url = value.trim();
+    if (!url || url.length > 2 * 1024 * 1024 || list.indexOf(url) !== -1) continue;
+    // The page-side observer reads arbitrary link hrefs, so keep only icon
+    // schemes the chrome can safely display or resolve.
+    if (!/^(?:https?:|data:image\/|blob:|chrome-extension:|file:)/i.test(url)) continue;
+    list.push(url);
+  }
+  return list;
+}
+
+function choosePageFavicon(candidates, previous) {
+  const list = normalizePageFaviconList(candidates);
+  if (list.length === 0) return '';
+  if (!previous) return list[0];
+  const previousList = normalizePageFaviconList(previous.favicons);
+  const previousSet = new Set(previousList);
+  const nextSet = new Set(list);
+  const added = list.filter((url) => !previousSet.has(url));
+  if (added.length > 0) {
+    // Chat badges are usually inline data URLs (or blob URLs); prefer one when
+    // a page updates both a base icon link and its badge link together.
+    const inlineIcon = added.find((url) => /^(?:data:|blob:)/i.test(url));
+    return inlineIcon || added[0];
+  }
+  if (previous.favicon && nextSet.has(previous.favicon)) return previous.favicon;
+  return list[0];
+}
+
+// Electron reports blob: favicon URLs (canvas.toBlob + createObjectURL), but
+// the chrome renderer cannot load a blob URL created in another page. Read its
+// bytes inside the page and hand the chrome a data URL instead.
+function readBlobFaviconAsDataUrl(webContents, blobUrl) {
+  if (!webContents || (typeof webContents.isDestroyed === 'function' && webContents.isDestroyed()) || typeof webContents.executeJavaScript !== 'function') {
+    return Promise.resolve('');
+  }
+  if (!/^blob:/i.test(String(blobUrl || ''))) return Promise.resolve('');
+  const maxBytes = faviconContrast.FAVICON_IMAGE_MAX_BYTES;
+  const script = `(async () => {
+    try {
+      const response = await fetch(${JSON.stringify(blobUrl)});
+      const buffer = await response.arrayBuffer();
+      if (!buffer || !buffer.byteLength || buffer.byteLength > ${maxBytes}) return null;
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return { base64: btoa(binary), type: response.headers.get('content-type') || '' };
+    } catch (error) {
+      return null;
+    }
+  })()`;
+  return Promise.resolve()
+    .then(() => webContents.executeJavaScript(script, false))
+    .then((result) => {
+      if (!result || typeof result.base64 !== 'string') return '';
+      return faviconContrast.buildFaviconDataUrl(result.base64, result.type) || '';
+    })
+    .catch(() => '');
+}
+
 // ---- Per-site data & permissions (Settings > Site settings) ----
 // Permission decisions are stored per origin so Settings can show what each
 // site can access and reset those decisions. A stored block is enforced below.
@@ -3748,12 +3820,67 @@ function setupTabView(view, tabId, win) {
   });
 
   const getTargetWin = () => getWindowByTabId(tabId) || win;
+  let pageFaviconSeq = 0;
+  const applyPageFaviconUpdate = (pageUrl, rawCandidates, options = {}) => {
+    const lastIcon = lastPageFaviconByContents.get(webContents);
+    const previous = lastIcon && lastIcon.url === pageUrl ? lastIcon : null;
+    const candidates = normalizePageFaviconList(rawCandidates);
+    let favicon = choosePageFavicon(candidates, previous);
+    // An extension page reports a chrome-extension:// icon URL, which the
+    // chrome renderer cannot load. Use the extension's data URL icon instead.
+    if (favicon && /^chrome-extension:/i.test(favicon)) {
+      const extensionFavicon = extensionFaviconForPageUrl(pageUrl);
+      if (extensionFavicon) {
+        favicon = extensionFavicon;
+        candidates.length = 0;
+        candidates.push(extensionFavicon);
+      }
+    }
+    // Electron never reports a removed favicon link; the page observer sends
+    // an empty list for that. Empty Electron events carry no new information.
+    if (!favicon && !options.allowClear) return;
+    if (favicon && /^blob:/i.test(favicon)) {
+      const seq = ++pageFaviconSeq;
+      readBlobFaviconAsDataUrl(webContents, favicon).then((dataUrl) => {
+        if (!dataUrl || seq !== pageFaviconSeq || webContents.isDestroyed()) return;
+        if (webContents.getURL() !== pageUrl) return;
+        const resolved = candidates.map((url) => (url === favicon ? dataUrl : url));
+        applyPageFaviconUpdate(pageUrl, resolved, options);
+      });
+      return;
+    }
+    pageFaviconSeq += 1;
+    const unchanged = !!(previous && previous.favicon === favicon);
+    if (unchanged) {
+      // Remember the current candidates even when the chosen icon did not
+      // change, so a later change to another link is still detected.
+      previous.favicons = candidates;
+      return;
+    }
+    lastPageFaviconByContents.set(webContents, { favicon, url: pageUrl, favicons: candidates });
+    if (favicon) tabFavicons.set(tabId, favicon);
+    else tabFavicons.delete(tabId);
+    const targetWin = getTargetWin();
+    if (targetWin && !targetWin.isDestroyed()) {
+      targetWin.webContents.send('tab-favicon-updated', { tabId, favicon: favicon || '' });
+      if (favicon && !parseErrorPageUrl(pageUrl) && !netwatchLogic.parseNetWatchPageUrl(pageUrl)) {
+        const title = webContents.getTitle();
+        addHistory(pageUrl, title, favicon);
+      }
+    }
+  };
+  // tab-preload reports the page's icon links on DOM changes so removals
+  // (clearing an unread badge) and reordered multi-icon pages refresh too.
+  webContents.on('ipc-message', (event, channel, payload) => {
+    if (channel !== 'page-favicon-links' || !Array.isArray(payload)) return;
+    applyPageFaviconUpdate(webContents.getURL(), payload, { allowClear: true });
+  });
   const syncExtensionPageFavicon = (pageUrl) => {
     const favicon = extensionFaviconForPageUrl(pageUrl);
     if (!favicon) return;
     const lastIcon = lastPageFaviconByContents.get(webContents);
     if (lastIcon && lastIcon.favicon === favicon && lastIcon.url === pageUrl) return;
-    lastPageFaviconByContents.set(webContents, { favicon, url: pageUrl });
+    lastPageFaviconByContents.set(webContents, { favicon, url: pageUrl, favicons: [favicon] });
     tabFavicons.set(tabId, favicon);
     const targetWin = getTargetWin();
     if (targetWin && !targetWin.isDestroyed()) {
@@ -4400,26 +4527,10 @@ function setupTabView(view, tabId, win) {
   });
 
   webContents.on('page-favicon-updated', (event, favicons) => {
-    const targetWin = getTargetWin();
-    const pageUrl = webContents.getURL();
-    let favicon = favicons && favicons.length > 0 ? favicons[0] : '';
-    // An extension page reports a chrome-extension:// icon URL, which the
-    // chrome renderer cannot load. Use the extension's data URL icon instead.
-    if (favicon && /^chrome-extension:/i.test(favicon)) favicon = extensionFaviconForPageUrl(pageUrl);
-    if (!favicon) return;
-    const lastIcon = lastPageFaviconByContents.get(webContents);
-    // A repeated icon for the same page is not a new change. Ignore it so a
-    // stale page cannot overwrite a newer synced favicon in history/bookmarks.
-    if (lastIcon && lastIcon.favicon === favicon && lastIcon.url === pageUrl) return;
-    lastPageFaviconByContents.set(webContents, { favicon, url: pageUrl });
-    tabFavicons.set(tabId, favicon);
-    if (targetWin && !targetWin.isDestroyed()) {
-      targetWin.webContents.send('tab-favicon-updated', { tabId, favicon });
-      if (!parseErrorPageUrl(pageUrl) && !netwatchLogic.parseNetWatchPageUrl(pageUrl)) {
-        const title = webContents.getTitle();
-        addHistory(pageUrl, title, favicon);
-      }
-    }
+    // Chat apps swap their favicon for unread badges while open; apply the full
+    // candidate list so the changed icon is used even when Chromium lists an
+    // unchanged one first.
+    applyPageFaviconUpdate(webContents.getURL(), favicons);
   });
 
   // Custom NewebX Context Menu handler

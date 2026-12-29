@@ -2386,6 +2386,65 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) reportUserActivity();
 });
 
+// Chromium reports updated favicon links, but not their removal, and its event
+// can list an old icon before the changed one when a page has several links.
+// Report the current icon links from the DOM on head changes so chat apps'
+// unread badges appear, update and clear without a reload.
+(() => {
+  if (typeof document === 'undefined' || typeof MutationObserver !== 'function') return;
+  let lastSignature = null;
+  let scheduled = false;
+  const readIconLinks = () => {
+    const urls = [];
+    let links;
+    try { links = document.querySelectorAll('link[rel]'); } catch (e) { return urls; }
+    for (let i = 0; i < links.length; i += 1) {
+      const link = links[i];
+      if (!link || link.disabled) continue;
+      const rel = String(link.getAttribute('rel') || '').toLowerCase();
+      if (!/(^|\s)icon(\s|$)/.test(rel)) continue;
+      const rawHref = link.getAttribute('href');
+      if (!rawHref) continue;
+      const href = link.href || rawHref;
+      if (href && urls.indexOf(href) === -1) urls.push(href);
+    }
+    return urls;
+  };
+  const report = () => {
+    scheduled = false;
+    const urls = readIconLinks();
+    const signature = urls.join('\n');
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    try { ipcRenderer.send('page-favicon-links', urls); } catch (e) {}
+  };
+  const start = () => {
+    const head = document.head || document.documentElement;
+    if (!head) return;
+    // The first icon comes from Electron's page-favicon-updated event; only
+    // later mutations need reporting so the initial visit is not duplicated.
+    lastSignature = readIconLinks().join('\n');
+    try {
+      const observer = new MutationObserver(() => {
+        if (scheduled) return;
+        scheduled = true;
+        Promise.resolve().then(report);
+      });
+      observer.observe(head, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['href', 'rel', 'type', 'sizes', 'media', 'disabled']
+      });
+    } catch (e) {}
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
+  } else {
+    start();
+  }
+})();
+
 // Reader mode closes itself from inside the page (exit button, Esc). Tell the
 // main process so the three-dot menu label can follow.
 document.addEventListener('napture-reader-mode-closed', () => {
