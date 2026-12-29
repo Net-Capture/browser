@@ -10,11 +10,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const https = require('https');
 const shopInstall = require('../shop-install');
-
-const MAX_REDIRECTS = 5;
-const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36';
+const { downloadShopZip } = require('../shop-download');
 
 function cleanReason(err) {
   return String((err && err.message) || err || 'Unknown error')
@@ -52,94 +49,6 @@ function createShopInstaller(deps) {
     }
   }
 
-  function downloadZip(url, destPath, redirectsLeft = MAX_REDIRECTS) {
-    return new Promise((resolve, reject) => {
-      let target;
-      try {
-        target = new URL(url);
-      } catch (e) {
-        reject(new Error(t('shop_install_bad_url')));
-        return;
-      }
-      if (target.protocol !== 'https:') {
-        reject(new Error(t('shop_install_https_only')));
-        return;
-      }
-      const request = https.get(target, {
-        timeout: shopInstall.DOWNLOAD_TIMEOUT_MS,
-        headers: { 'User-Agent': USER_AGENT }
-      }, (res) => {
-        const status = res.statusCode || 0;
-        if (status >= 300 && status < 400 && res.headers.location) {
-          res.resume();
-          if (redirectsLeft <= 0) {
-            reject(new Error(t('shop_install_download_failed')));
-            return;
-          }
-          let next;
-          try {
-            next = new URL(res.headers.location, target).toString();
-          } catch (e) {
-            reject(new Error(t('shop_install_bad_url')));
-            return;
-          }
-          if (!/^https:\/\//i.test(next)) {
-            reject(new Error(t('shop_install_https_only')));
-            return;
-          }
-          downloadZip(next, destPath, redirectsLeft - 1).then(resolve, reject);
-          return;
-        }
-        if (status < 200 || status >= 300) {
-          res.resume();
-          reject(new Error(t('shop_install_download_status', { status })));
-          return;
-        }
-        const declared = Number(res.headers['content-length']);
-        if (Number.isFinite(declared) && declared > shopInstall.MAX_ZIP_BYTES) {
-          res.resume();
-          reject(new Error(t('shop_install_too_large')));
-          return;
-        }
-        let received = 0;
-        let settled = false;
-        const out = fs.createWriteStream(destPath);
-        const fail = (err) => {
-          if (settled) return;
-          settled = true;
-          try { out.destroy(); } catch (e) {}
-          try { res.destroy(); } catch (e) {}
-          reject(err);
-        };
-        res.on('data', (chunk) => {
-          if (settled) return;
-          received += chunk.length;
-          if (received > shopInstall.MAX_ZIP_BYTES) {
-            fail(new Error(t('shop_install_too_large')));
-            return;
-          }
-          if (!out.write(chunk)) {
-            res.pause();
-            out.once('drain', () => res.resume());
-          }
-        });
-        res.on('aborted', () => fail(new Error(t('shop_install_download_failed'))));
-        res.on('error', fail);
-        out.on('error', fail);
-        res.on('end', () => {
-          if (settled) return;
-          out.end(() => {
-            if (settled) return;
-            settled = true;
-            resolve(destPath);
-          });
-        });
-      });
-      request.on('timeout', () => request.destroy(new Error(t('ext_download_timeout'))));
-      request.on('error', (err) => reject(err));
-    });
-  }
-
   async function showInstallSuccess(win, name, version) {
     const answer = await showDialog(win, {
       type: 'info',
@@ -175,7 +84,7 @@ function createShopInstaller(deps) {
       tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-shop-'));
       const zipPath = path.join(tmpDir, slug + '.zip');
 
-      await downloadZip(zipUrl, zipPath);
+      await downloadShopZip(zipUrl, zipPath, { t });
       info = extensionHost.readZipManifestInfo(zipPath);
 
       const answer = await showDialog(owner, {
@@ -251,7 +160,7 @@ function createShopInstaller(deps) {
     try {
       tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-shop-update-'));
       const zipPath = path.join(tmpDir, slug + '.zip');
-      await downloadZip(zipUrl, zipPath);
+      await downloadShopZip(zipUrl, zipPath, { t });
       return await extensionHost.installFromZip(zipPath, {
         source: 'shop',
         shopSlug: slug,

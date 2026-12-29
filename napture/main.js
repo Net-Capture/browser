@@ -10911,9 +10911,9 @@ app.whenReady().then(async () => {
         await extensionHost.addSession(containerSession);
       } catch (e) {}
     }
-    // Installed folders never change on their own, so fetch newer store builds
-    // before tabs open. This brings fixes such as Proton Pass's background-tab
-    // passkey handling into Napture without a manual reinstall.
+    // Installed folders never change on their own, so fetch newer Chrome Web
+    // Store builds and Napture Extension Shop builds before tabs open. This
+    // brings fixes into Napture without a manual reinstall.
     try {
       const updatedExtensions = await extensionHost.updateAll();
       if (updatedExtensions && updatedExtensions.length > 0) {
