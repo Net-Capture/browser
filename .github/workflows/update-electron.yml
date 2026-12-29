@@ -63,11 +63,36 @@ jobs:
           git commit -m "Update Electron stable to ${electron_version} (Chromium ${chromium_version})"
           git push --force origin "$branch"
 
-          pr_number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
-          if [ -z "$pr_number" ]; then
-            gh pr create \
-              --base "$DEFAULT_BRANCH" \
-              --head "$branch" \
-              --title "Update Electron stable to ${electron_version}" \
-              --body "Automated update to the newest stable Electron release. Electron ${electron_version} bundles Chromium ${chromium_version}; both versions.json files are synced to the running engine. npm test and npm run verify:engine passed before this pull request was opened."
+          # Creating a pull request can be refused when the organization blocks
+          # GITHUB_TOKEN from opening pull requests. Keep the branch and warn.
+          pr_number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+          if [ -n "$pr_number" ]; then
+            echo "A pull request for ${branch} is already open: #${pr_number}"
+            exit 0
           fi
+
+          if pr_output="$(gh pr create \
+            --base "$DEFAULT_BRANCH" \
+            --head "$branch" \
+            --title "Update Electron stable to ${electron_version}" \
+            --body "Automated update to the newest stable Electron release. Electron ${electron_version} bundles Chromium ${chromium_version}; both versions.json files are synced to the running engine. npm test and npm run verify:engine passed before this pull request was opened." 2>&1)"; then
+            echo "Opened the pull request:"
+            echo "$pr_output"
+            exit 0
+          fi
+
+          pr_error_line="$(printf '%s' "${pr_output:-Unknown error}" | tr '\n' ' ')"
+          echo "::warning::Could not open the pull request: ${pr_error_line}"
+          compare_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/${DEFAULT_BRANCH}...${branch}?expand=1"
+          {
+            echo "### Pull request not opened"
+            echo
+            echo "The branch \`${branch}\` was pushed, but GitHub refused to open a pull request:"
+            echo
+            echo '```'
+            printf '%s\n' "${pr_output:-Unknown error}"
+            echo '```'
+            echo
+            echo "Open a pull request from \`${branch}\` manually: ${compare_url}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0

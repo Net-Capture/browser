@@ -78,13 +78,47 @@ jobs:
             echo "NetWatch tests passed before this pull request was opened."
           } > /tmp/pr-body.md
 
-          pr_number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          # Creating a pull request can be refused when the organization blocks
+          # GITHUB_TOKEN from opening pull requests. Keep the branch and warn.
+          pr_number="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+          pr_action=""
+          pr_error=""
           if [ -z "$pr_number" ]; then
-            gh pr create \
+            if pr_output="$(gh pr create \
               --base "$DEFAULT_BRANCH" \
               --head "$branch" \
               --title "Update the NetWatch blocklist" \
-              --body-file /tmp/pr-body.md
+              --body-file /tmp/pr-body.md 2>&1)"; then
+              pr_action="Opened"
+            else
+              pr_error="$pr_output"
+            fi
           else
-            gh pr edit "$pr_number" --body-file /tmp/pr-body.md
+            if pr_output="$(gh pr edit "$pr_number" --body-file /tmp/pr-body.md 2>&1)"; then
+              pr_action="Updated"
+            else
+              pr_error="$pr_output"
+            fi
           fi
+
+          if [ -n "$pr_action" ]; then
+            echo "${pr_action} the pull request:"
+            echo "$pr_output"
+            exit 0
+          fi
+
+          pr_error_line="$(printf '%s' "${pr_error:-Unknown error}" | tr '\n' ' ')"
+          echo "::warning::Could not open or update the pull request: ${pr_error_line}"
+          compare_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/compare/${DEFAULT_BRANCH}...${branch}?expand=1"
+          {
+            echo "### Pull request not opened"
+            echo
+            echo "The branch \`${branch}\` was pushed, but GitHub refused to open or update a pull request:"
+            echo
+            echo '```'
+            printf '%s\n' "${pr_error:-Unknown error}"
+            echo '```'
+            echo
+            echo "Open a pull request from \`${branch}\` manually: ${compare_url}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
