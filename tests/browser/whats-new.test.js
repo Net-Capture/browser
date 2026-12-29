@@ -2,6 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const whatsNew = require('../../napture/whats-new');
+const { getWhatsNewHtml } = require('../../napture/whats-new-ui');
 const { renderReleaseNotesMarkdown } = require('../../napture/release-notes');
 
 const PNG_BYTES = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -144,6 +145,15 @@ describe("What's New content", () => {
 
     expect(html).toContain('<h1>Title</h1>');
     expect(html).toContain('<img class="release-notes-image" src="https://example.com/shot.png"');
+  });
+
+  test('serves the page script under one policy that allows self scripts', () => {
+    const html = getWhatsNewHtml({ version: '1.0.0', html: '<p>Notes</p>' });
+    const metas = html.match(/http-equiv="Content-Security-Policy"/g) || [];
+
+    expect(metas).toHaveLength(1);
+    expect(html).toContain("script-src 'self'");
+    expect(html).not.toContain("script-src 'unsafe-inline'");
   });
 
   test('the app wires the card, window, and packaged content together', () => {

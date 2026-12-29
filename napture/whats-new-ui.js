@@ -26,7 +26,6 @@ const PAGE_TEMPLATE = `<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   ${cspMeta(filePageCsp({ googleFonts: false }))}
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; font-src data:;">
   <title>{{TITLE}}</title>
   <style>
     {{TOKENS}}
