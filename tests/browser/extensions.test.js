@@ -860,6 +860,59 @@ describe('Chrome Extension Host', () => {
       expect(updated.shopSlug).toBe('tab-notes');
     });
 
+    it('updates shop-installed extensions automatically during updateAll', async () => {
+      const v1 = writeZip('auto-shop-v1.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Auto Shop Tool', version: '1.0.0' })),
+        'script.js': 'v1();'
+      });
+      const ext = await extensions.installFromZip(v1, { source: 'shop', shopSlug: 'auto-shop-tool' });
+
+      const v2 = writeZip('auto-shop-v2.zip', {
+        'manifest.json': JSON.stringify(baseManifest({ name: 'Auto Shop Tool', version: '2.0.0' })),
+        'script.js': 'v2();'
+      });
+      const v2Buffer = fs.readFileSync(v2);
+      const https = require('https');
+      const { EventEmitter } = require('events');
+      const requested = [];
+      const getSpy = jest.spyOn(https, 'get').mockImplementation((url, options, cb) => {
+        const target = String(url);
+        requested.push(target);
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        res.resume = () => {};
+        setImmediate(() => {
+          cb(res);
+          if (target.endsWith('/version')) {
+            res.emit('data', Buffer.from(JSON.stringify({ ok: true, slug: 'auto-shop-tool', version: '2.0.0' })));
+          } else {
+            res.emit('data', v2Buffer);
+          }
+          res.emit('end');
+        });
+        return { on: () => {}, setTimeout: () => {}, destroy: () => {} };
+      });
+
+      const updated = await extensions.updateAll({ force: true });
+      getSpy.mockRestore();
+
+      expect(requested).toEqual([
+        'https://shop.napture.xyz/api/extensions/auto-shop-tool/version',
+        'https://shop.napture.xyz/api/extensions/auto-shop-tool/zip'
+      ]);
+      expect(updated).toHaveLength(1);
+      expect(updated[0].id).toBe(ext.id);
+      expect(updated[0].version).toBe('2.0.0');
+      expect(extensions.getDescriptor(ext.id)).toMatchObject({
+        version: '2.0.0',
+        source: 'shop',
+        shopSlug: 'auto-shop-tool'
+      });
+      const dir = path.join(extensions.getExtensionsRoot(), ext.id);
+      expect(fs.readFileSync(path.join(dir, 'script.js'), 'utf8')).toBe('v2();');
+    });
+
     it('does not let the store updater replace a zip-installed extension', async () => {
       const zipPath = writeZip('zip.zip', {
         'manifest.json': JSON.stringify(baseManifest({ name: 'Local Zip' }))

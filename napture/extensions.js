@@ -4,6 +4,7 @@
 
 const { app, session } = require('electron');
 const https = require('https');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -11,6 +12,7 @@ const AdmZip = require('adm-zip');
 const { SHIM_SOURCE } = require('./extension-api-shim');
 const { verifyCrx3Signature, extensionIdFromPublicKey, EXTENSION_UNVERIFIED_MESSAGE } = require('./crx-verify');
 const shopInstall = require('./shop-install');
+const { downloadShopZip } = require('./shop-download');
 
 let i18n = null;
 try {
@@ -1143,6 +1145,12 @@ async function updateAll(options = {}) {
       }
     }));
     try {
+      const shopUpdated = await updateShopExtensions({ timeoutMs: options.timeoutMs || 5000 });
+      updated.push(...shopUpdated);
+    } catch (err) {
+      console.warn('Failed to update shop extensions:', err && err.message);
+    }
+    try {
       fs.mkdirSync(getExtensionsRoot(), { recursive: true });
       fs.writeFileSync(path.join(getExtensionsRoot(), UPDATE_MARKER_NAME), String(Date.now()));
     } catch (e) {}
@@ -1188,6 +1196,55 @@ async function checkShopUpdates(options = {}) {
     return null;
   }));
   return results.filter(Boolean);
+}
+
+// Download the latest zip for one shop-installed extension and replace it in
+// place. The extension ID is kept, so its sign-in state and saved settings stay.
+async function updateFromShop(input, options = {}) {
+  const ext = installed.get(input);
+  if (!ext || ext.source !== 'shop' || !shopInstall.isValidShopSlug(ext.shopSlug)) return null;
+  const zipUrl = shopInstall.buildShopZipUrl(ext.shopSlug);
+  if (!zipUrl) return null;
+  let tmpDir = '';
+  try {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-shop-update-'));
+    const zipPath = path.join(tmpDir, ext.shopSlug + '.zip');
+    await downloadShopZip(zipUrl, zipPath, { t, timeoutMs: options.timeoutMs });
+    const info = readZipManifestInfo(zipPath);
+    if (compareVersions(info.version, ext.version) <= 0) return null;
+    return await installFromZip(zipPath, {
+      source: 'shop',
+      shopSlug: ext.shopSlug,
+      reuseId: ext.id
+    });
+  } finally {
+    if (tmpDir) {
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
+    }
+  }
+}
+
+// Check every shop-installed extension and install newer builds. Errors for
+// one extension do not stop the others and never throw to the caller.
+async function updateShopExtensions(options = {}) {
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 5000;
+  let updates = [];
+  try {
+    updates = await checkShopUpdates({ timeoutMs });
+  } catch (e) {
+    return [];
+  }
+  if (!updates.length) return [];
+  const updated = [];
+  await Promise.all(updates.map(async (item) => {
+    try {
+      const descriptor = await updateFromShop(item.id);
+      if (descriptor) updated.push(descriptor);
+    } catch (err) {
+      console.warn('Failed to update extension ' + item.id + ':', err && err.message);
+    }
+  }));
+  return updated;
 }
 
 function shopInstalledSlugs() {
@@ -1249,6 +1306,8 @@ module.exports = {
   installFromZip,
   readZipManifestInfo,
   updateFromStore,
+  updateFromShop,
+  updateShopExtensions,
   updateAll,
   checkShopUpdates,
   shopInstalledSlugs,
