@@ -1460,9 +1460,18 @@ function createGlanceController(deps) {
     });
     contents.on('dom-ready', () => sendOpenerLocation(record));
     contents.on('did-finish-load', () => sendOpenerLocation(record));
+    let glanceFaviconCandidates = [];
     contents.on('page-favicon-updated', (event, favicons) => {
-      if (Array.isArray(favicons) && favicons[0]) {
-        record.favicon = favicons[0];
+      if (!Array.isArray(favicons)) return;
+      const list = favicons.filter((url) => typeof url === 'string' && url);
+      if (!list.length) return;
+      const previousSet = new Set(glanceFaviconCandidates);
+      const added = list.filter((url) => !previousSet.has(url));
+      const inlineIcon = added.find((url) => /^(?:data:|blob:)/i.test(url));
+      const nextFavicon = inlineIcon || added[0] || (list.includes(record.favicon) ? record.favicon : list[0]);
+      glanceFaviconCandidates = list;
+      if (nextFavicon && nextFavicon !== record.favicon) {
+        record.favicon = nextFavicon;
         updateChrome(record);
       }
     });

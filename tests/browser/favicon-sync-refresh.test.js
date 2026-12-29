@@ -192,6 +192,22 @@ describe('Renderer favicon refresh for bookmarks and pinned sites', () => {
     expect(window.naptureAPI.savePinnedSites).toHaveBeenCalled();
   });
 
+  test('refreshes a chat tab icon to an SVG data badge and clears it again', () => {
+    const tabId = renderer.createTab('https://chat.example/', true);
+    const tab = window.tabs.find((item) => item.id === tabId);
+    tab.isLoading = false;
+    const svgBadge = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Ccircle%20r%3D%228%22%20fill%3D%22red%22%2F%3E%3C%2Fsvg%3E';
+
+    sendTabFaviconUpdated({ tabId, favicon: 'https://chat.example/favicon.ico' });
+    sendTabFaviconUpdated({ tabId, favicon: svgBadge });
+
+    const icon = document.querySelector(`.tab[data-tab-id="${tabId}"] .tab-favicon img`);
+    expect(icon.getAttribute('src')).toBe(svgBadge);
+
+    sendTabFaviconUpdated({ tabId, favicon: '' });
+    expect(document.querySelector(`.tab[data-tab-id="${tabId}"] .tab-favicon img`)).toBeNull();
+  });
+
   test('keeps a synced pinned icon when a stale tab reports the old icon again', () => {
     sendBrowserDataImported({
       importedPinnedSites: [{

@@ -9284,14 +9284,42 @@ function isMultipleAllowed(item) {
 }
 
 // Favicons come from page-controlled data, so never assign one to an element
-// without validating it. Markup metacharacters are stripped (a favicon URL never
-// needs them) and only http(s) URLs or base64 inline images are kept.
+// without validating it. Markup metacharacters are stripped from ordinary URLs
+// and only http(s), blob: URLs or safe inline images are kept. Chat apps draw
+// unread badges as base64 or (percent-encoded) SVG data URLs.
 function getSafeFaviconUrl(value) {
   if (typeof value !== 'string') return '';
-  const raw = value.replace(/[<>"']/g, '').trim();
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+
+  const dataMatch = /^data:image\/([a-z0-9.+-]+)((?:;[a-z0-9=._-]+)*),([\s\S]*)$/i.exec(trimmed);
+  if (dataMatch) {
+    const subtype = dataMatch[1].toLowerCase();
+    const params = dataMatch[2].toLowerCase();
+    let payload = dataMatch[3];
+    const prefix = trimmed.slice(0, trimmed.length - payload.length);
+    if (/;base64$/.test(params)) {
+      return /^[a-z0-9+/=\s]+$/i.test(payload) ? trimmed : '';
+    }
+    let decoded = payload;
+    try { decoded = decodeURIComponent(payload); } catch (e) { return ''; }
+    if (!decoded) return '';
+    // SVG can carry script in its decoded text; it cannot run inside <img>,
+    // but keep obvious payloads out of the chrome anyway.
+    if (/<script\b|javascript:|\bon[a-z]+\s*=/i.test(decoded)) return '';
+    if (subtype === 'svg+xml') {
+      payload = payload.replace(/'/g, '%27');
+      if (/^[a-z0-9%._~!$&()*+,;=:@/?-]+$/i.test(payload)) return prefix + payload;
+      // Raw SVG contains markup characters; re-encode it so the URL is safe
+      // in an attribute and still decodes to the same image.
+      return 'data:image/svg+xml,' + encodeURIComponent(decoded).replace(/'/g, '%27');
+    }
+    return /^[a-z0-9%._~!$&()*+,;=:@/?-]+$/i.test(payload) ? trimmed : '';
+  }
+
+  const raw = trimmed.replace(/[<>"']/g, '');
   if (!raw) return '';
-  // Inline images must be base64, which cannot carry markup or quotes.
-  if (/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(raw)) return raw;
+  if (/^blob:https?:\/\/[^\s]+$/i.test(raw)) return raw;
   try {
     const parsed = new URL(raw);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {

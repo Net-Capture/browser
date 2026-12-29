@@ -270,4 +270,22 @@ describe('Favicon URL sanitization', () => {
     expect(safe).not.toContain('"');
     expect(safe).not.toContain("'");
   });
+
+  it('keeps safe SVG and blob favicon URLs used by chat notification badges', () => {
+    const svgEncoded = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20fill%3D%22red%22%2F%3E%3C%2Fsvg%3E';
+    expect(renderer.getSafeFaviconUrl(svgEncoded)).toBe(svgEncoded);
+    const svgBase64 = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==';
+    expect(renderer.getSafeFaviconUrl(svgBase64)).toBe(svgBase64);
+    const rawSvg = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><rect width="16" height="16" fill="red"/></svg>';
+    const safeSvg = renderer.getSafeFaviconUrl(rawSvg);
+    expect(safeSvg.startsWith('data:image/svg+xml,')).toBe(true);
+    expect(safeSvg).not.toMatch(/[<>"'\s]/);
+    expect(renderer.getSafeFaviconUrl('blob:https://chat.example/7b1c')).toBe('blob:https://chat.example/7b1c');
+  });
+
+  it('rejects script payloads inside encoded SVG favicons', () => {
+    expect(renderer.getSafeFaviconUrl('data:image/svg+xml,%3Csvg%20onload%3Dalert(1)%3E%3C%2Fsvg%3E')).toBe('');
+    expect(renderer.getSafeFaviconUrl('data:image/svg+xml,<svg onload="alert(1)"></svg>')).toBe('');
+    expect(renderer.getSafeFaviconUrl('blob:javascript:alert(1)')).toBe('');
+  });
 });
