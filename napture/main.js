@@ -9467,9 +9467,48 @@ function getSyncSessionForContainer(containerId) {
 }
 
 function buildSyncCookieUrl(cookie) {
-  const host = String((cookie && cookie.domain) || '').replace(/^\./, '');
-  const cookiePath = cookie && typeof cookie.path === 'string' && cookie.path.startsWith('/') ? cookie.path : '/';
-  return `${cookie && cookie.secure ? 'https' : 'http'}://${host}${cookiePath}`;
+  const domain = String((cookie && cookie.domain) || '').trim().toLowerCase().replace(/^\./, '');
+  const host = domain.includes(':') && !domain.startsWith('[') ? `[${domain}]` : domain;
+  const name = cookie && typeof cookie.name === 'string' ? cookie.name : '';
+  const secure = Boolean(cookie && (cookie.secure === true || name.startsWith('__Host-') || name.startsWith('__Secure-') || cookie.sameSite === 'no_restriction'));
+  let cookiePath = cookie && typeof cookie.path === 'string' && cookie.path.startsWith('/') ? cookie.path : '/';
+  if (name.startsWith('__Host-')) cookiePath = '/';
+  return `${secure ? 'https' : 'http'}://${host}${cookiePath}`;
+}
+
+// Turns a synced cookie into Electron cookie details without changing its
+// scope. Host-only and __Host- cookies must not pass a domain attribute (that
+// widens them to subdomains or makes Chromium reject them), and a session
+// cookie must not get an expiration date or it dies before the next launch.
+function buildSyncCookieDetails(cookie) {
+  if (!cookie || typeof cookie !== 'object') return null;
+  const name = typeof cookie.name === 'string' ? cookie.name : '';
+  if (!name) return null;
+  const rawDomain = typeof cookie.domain === 'string' ? cookie.domain.trim().toLowerCase() : '';
+  const domain = rawDomain.replace(/^\./, '');
+  if (!domain || /\s/.test(domain)) return null;
+  const hostPrefix = name.startsWith('__Host-');
+  const securePrefix = name.startsWith('__Secure-');
+  const sameSite = ['unspecified', 'no_restriction', 'lax', 'strict'].includes(cookie.sameSite) ? cookie.sameSite : 'unspecified';
+  const secure = cookie.secure === true || hostPrefix || securePrefix || sameSite === 'no_restriction';
+  let cookiePath = hostPrefix ? '/' : (typeof cookie.path === 'string' && cookie.path.trim() ? cookie.path.trim() : '/');
+  if (!cookiePath.startsWith('/')) cookiePath = '/' + cookiePath;
+  const hostOnly = typeof cookie.hostOnly === 'boolean' ? cookie.hostOnly : !rawDomain.startsWith('.');
+  const details = {
+    url: buildSyncCookieUrl({ ...cookie, name, domain: rawDomain, path: cookiePath, secure, sameSite }),
+    name,
+    value: typeof cookie.value === 'string' ? cookie.value : '',
+    path: cookiePath,
+    secure,
+    httpOnly: cookie.httpOnly === true,
+    sameSite
+  };
+  if (!hostOnly && !hostPrefix) details.domain = domain;
+  if (cookie.session !== true && typeof cookie.expirationDate === 'number' && Number.isFinite(cookie.expirationDate) && cookie.expirationDate > 0) {
+    if (cookie.expirationDate <= Date.now() / 1000) return null;
+    details.expirationDate = cookie.expirationDate;
+  }
+  return details;
 }
 
 syncEngine.setCookiesAdapter({
@@ -9492,18 +9531,11 @@ syncEngine.setCookiesAdapter({
   },
   set: async (cookie) => {
     const targetSession = getSyncSessionForContainer(cookie && cookie.containerId);
-    if (!targetSession || !targetSession.cookies || typeof targetSession.cookies.set !== 'function') return;
-    const details = {
-      url: buildSyncCookieUrl(cookie),
-      name: cookie.name,
-      value: cookie.value,
-      path: cookie.path || '/',
-      secure: cookie.secure === true,
-      httpOnly: cookie.httpOnly === true
-    };
-    if (cookie.domain) details.domain = cookie.domain;
-    if (typeof cookie.expirationDate === 'number' && cookie.expirationDate > 0) details.expirationDate = cookie.expirationDate;
-    if (['unspecified', 'no_restriction', 'lax', 'strict'].includes(cookie.sameSite)) details.sameSite = cookie.sameSite;
+    if (!targetSession || !targetSession.cookies || typeof targetSession.cookies.set !== 'function') {
+      throw new Error('The container session for this cookie is not available.');
+    }
+    const details = buildSyncCookieDetails(cookie);
+    if (!details) throw new Error('This cookie cannot be restored.');
     await targetSession.cookies.set(details);
   },
   remove: async (cookie) => {

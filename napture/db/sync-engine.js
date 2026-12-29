@@ -338,6 +338,7 @@ function normalizeCookie(raw, fallbackContainerId) {
   const containerId = sanitizeContainerId(raw.containerId) || sanitizeContainerId(fallbackContainerId) || 'none';
   const expiration = Number(raw.expirationDate);
   const hasExpiration = Number.isFinite(expiration) && expiration > 0;
+  const isSession = raw.session === true || !hasExpiration;
   const cookie = {
     containerId,
     name,
@@ -346,14 +347,11 @@ function normalizeCookie(raw, fallbackContainerId) {
     path,
     secure: raw.secure === true,
     httpOnly: raw.httpOnly === true,
-    session: raw.session === true || !hasExpiration,
+    session: isSession,
     sameSite: COOKIE_SAME_SITE_VALUES.has(raw.sameSite) ? raw.sameSite : 'unspecified'
   };
   if (typeof raw.hostOnly === 'boolean') cookie.hostOnly = raw.hostOnly;
-  if (hasExpiration) {
-    cookie.expirationDate = expiration;
-    cookie.session = false;
-  }
+  if (!isSession) cookie.expirationDate = expiration;
   return cookie;
 }
 
@@ -1403,6 +1401,9 @@ function createSyncEngine(deps = {}) {
     if (value === null || value === undefined) {
       const existing = collectCookieList().find((item) => cookieItemId(item) === itemId);
       if (!existing) return null;
+      // A session cookie that went missing on the other computer (for example
+      // after it restarted) is not a logout. Keep this computer's login.
+      if (existing.session === true) return existing;
       if (typeof cookiesAdapter.remove === 'function') {
         try { await cookiesAdapter.remove(existing); } catch (e) { return false; }
       }
@@ -1592,6 +1593,14 @@ function createSyncEngine(deps = {}) {
       const kind = split >= 0 ? key.slice(0, split) : '';
       const itemId = split >= 0 ? key.slice(split + 1) : key;
       if (!kind || !itemId) continue;
+      const previous = baseline[key];
+      // Session cookies live only in memory and vanish on a normal browser
+      // exit. Their absence is not a logout, so it must not remove the login
+      // that the other computer still has.
+      if (kind === 'cookies' && previous && typeof previous === 'object' && previous.session === true) {
+        baselineUpdates.set(key, null);
+        continue;
+      }
       added.push({ id: randomEntryId(), kind, itemId, value: null });
       baselineUpdates.set(key, null);
     }
