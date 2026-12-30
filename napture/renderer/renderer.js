@@ -9284,9 +9284,11 @@ function isMultipleAllowed(item) {
 }
 
 // Favicons come from page-controlled data, so never assign one to an element
-// without validating it. Markup metacharacters are stripped from ordinary URLs
-// and only http(s), blob: URLs or safe inline images are kept. Chat apps draw
-// unread badges as base64 or (percent-encoded) SVG data URLs.
+// without validating it. Relative URLs are resolved against the current
+// document and only http(s), blob:https and tightly validated image data URLs
+// are kept. javascript:, vbscript:, file:, napture:, non-image data: URLs and
+// unsafe SVG payloads are rejected. The URL parser normalises casing, leading
+// whitespace/control characters and escapes before the protocol check.
 function getSafeFaviconUrl(value) {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
@@ -9297,11 +9299,11 @@ function getSafeFaviconUrl(value) {
     const subtype = dataMatch[1].toLowerCase();
     const params = dataMatch[2].toLowerCase();
     let payload = dataMatch[3];
-    const prefix = trimmed.slice(0, trimmed.length - payload.length);
     if (/;base64$/.test(params)) {
-      return /^[a-z0-9+/=\s]+$/i.test(payload) ? trimmed : '';
+      if (!/^[a-z0-9+/=\s]+$/i.test(payload)) return '';
+      return 'data:image/' + subtype + params + ',' + payload;
     }
-    let decoded = payload;
+    let decoded;
     try { decoded = decodeURIComponent(payload); } catch (e) { return ''; }
     if (!decoded) return '';
     // SVG can carry script in its decoded text; it cannot run inside <img>,
@@ -9309,22 +9311,30 @@ function getSafeFaviconUrl(value) {
     if (/<script\b|javascript:|\bon[a-z]+\s*=/i.test(decoded)) return '';
     if (subtype === 'svg+xml') {
       payload = payload.replace(/'/g, '%27');
-      if (/^[a-z0-9%._~!$&()*+,;=:@/?-]+$/i.test(payload)) return prefix + payload;
+      if (/^[a-z0-9%._~!$&()*+,;=:@/?-]+$/i.test(payload)) {
+        return 'data:image/svg+xml,' + payload;
+      }
       // Raw SVG contains markup characters; re-encode it so the URL is safe
       // in an attribute and still decodes to the same image.
       return 'data:image/svg+xml,' + encodeURIComponent(decoded).replace(/'/g, '%27');
     }
-    return /^[a-z0-9%._~!$&()*+,;=:@/?-]+$/i.test(payload) ? trimmed : '';
+    if (/^[a-z0-9%._~!$&()*+,;=:@/?-]+$/i.test(payload)) {
+      return 'data:image/' + subtype + params + ',' + payload;
+    }
+    return '';
   }
 
-  const raw = trimmed.replace(/[<>"']/g, '');
-  if (!raw) return '';
-  if (/^blob:https?:\/\/[^\s]+$/i.test(raw)) return raw;
+  let base;
   try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.href;
+    if (typeof window !== 'undefined' && window.location && typeof window.location.href === 'string') {
+      base = window.location.href;
     }
+  } catch (e) {}
+
+  try {
+    const parsed = base ? new URL(trimmed, base) : new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
+    if (parsed.protocol === 'blob:' && /^blob:https?:\/\//i.test(parsed.href)) return parsed.href;
   } catch (e) {}
   return '';
 }

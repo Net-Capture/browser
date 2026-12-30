@@ -245,21 +245,52 @@ describe('Favicon URL sanitization', () => {
     renderer = require('./helpers/renderer-fixture').loadRendererFixture();
   });
 
-  it('keeps http(s) favicons and base64 inline images', () => {
+  it('keeps http(s) favicons and trims surrounding whitespace', () => {
     expect(renderer.getSafeFaviconUrl('https://example.com/favicon.ico')).toBe('https://example.com/favicon.ico');
     expect(renderer.getSafeFaviconUrl('http://example.com/icon.png')).toBe('http://example.com/icon.png');
+    expect(renderer.getSafeFaviconUrl('https://example.com/icon.png')).toBe('https://example.com/icon.png');
+    expect(renderer.getSafeFaviconUrl('  https://example.com/icon.png  ')).toBe('https://example.com/icon.png');
+  });
+
+  it('resolves relative and protocol-relative favicons safely', () => {
+    expect(renderer.getSafeFaviconUrl('/favicon.ico')).toBe('http://localhost/favicon.ico');
+    expect(renderer.getSafeFaviconUrl('icon.png')).toBe('http://localhost/icon.png');
+    expect(renderer.getSafeFaviconUrl('//cdn.example/icon.png')).toBe('http://cdn.example/icon.png');
+  });
+
+  it('keeps validated inline image data and blob favicons', () => {
     expect(renderer.getSafeFaviconUrl('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+    const svgEncoded = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20fill%3D%22red%22%2F%3E%3C%2Fsvg%3E';
+    expect(renderer.getSafeFaviconUrl(svgEncoded)).toBe(svgEncoded);
+    const svgBase64 = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==';
+    expect(renderer.getSafeFaviconUrl(svgBase64)).toBe(svgBase64);
+    expect(renderer.getSafeFaviconUrl('blob:https://chat.example/7b1c')).toBe('blob:https://chat.example/7b1c');
+    expect(renderer.getSafeFaviconUrl('blob:http://localhost/7b1c')).toBe('blob:http://localhost/7b1c');
   });
 
   it('rejects schemes and payloads an image element must not load', () => {
-    expect(renderer.getSafeFaviconUrl('javascript:alert(1)')).toBe('');
-    expect(renderer.getSafeFaviconUrl('data:text/html,<b>hi</b>')).toBe('');
-    expect(renderer.getSafeFaviconUrl('data:image/png,<svg onload=alert(1)>')).toBe('');
-    expect(renderer.getSafeFaviconUrl('file:///etc/passwd')).toBe('');
-    expect(renderer.getSafeFaviconUrl('napture://welcome')).toBe('');
-    expect(renderer.getSafeFaviconUrl('')).toBe('');
-    expect(renderer.getSafeFaviconUrl(null)).toBe('');
-    expect(renderer.getSafeFaviconUrl(42)).toBe('');
+    const rejected = [
+      'javascript:alert(1)',
+      'JaVaScRiPt:alert(1)',
+      '  javascript:alert(1)',
+      'java\nscript:alert(1)',
+      'data:image/svg+xml,%3Csvg%20onload%3Dalert(1)%3E%3C%2Fsvg%3E',
+      'data:image/svg+xml,<svg onload="alert(1)"></svg>',
+      'data:image/png,<svg onload=alert(1)>',
+      'data:image/png;base64,AAAA<script>',
+      'data:text/html,<b>hi</b>',
+      'blob:javascript:alert(1)',
+      'blob:file:///etc/passwd',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd',
+      'napture://welcome',
+      '',
+      null,
+      42
+    ];
+    rejected.forEach((value) => {
+      expect(renderer.getSafeFaviconUrl(value)).toBe('');
+    });
   });
 
   it('strips markup metacharacters before a favicon URL is used', () => {
@@ -271,7 +302,7 @@ describe('Favicon URL sanitization', () => {
     expect(safe).not.toContain("'");
   });
 
-  it('keeps safe SVG and blob favicon URLs used by chat notification badges', () => {
+  it('re-encodes raw SVG data favicons and keeps safe SVG and blob URLs', () => {
     const svgEncoded = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20fill%3D%22red%22%2F%3E%3C%2Fsvg%3E';
     expect(renderer.getSafeFaviconUrl(svgEncoded)).toBe(svgEncoded);
     const svgBase64 = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjwvc3ZnPg==';
@@ -283,9 +314,84 @@ describe('Favicon URL sanitization', () => {
     expect(renderer.getSafeFaviconUrl('blob:https://chat.example/7b1c')).toBe('blob:https://chat.example/7b1c');
   });
 
-  it('rejects script payloads inside encoded SVG favicons', () => {
-    expect(renderer.getSafeFaviconUrl('data:image/svg+xml,%3Csvg%20onload%3Dalert(1)%3E%3C%2Fsvg%3E')).toBe('');
-    expect(renderer.getSafeFaviconUrl('data:image/svg+xml,<svg onload="alert(1)"></svg>')).toBe('');
-    expect(renderer.getSafeFaviconUrl('blob:javascript:alert(1)')).toBe('');
+  it('renders no image for a malicious pinned shortcut favicon', () => {
+    try {
+      renderer.addPinnedSite('Bad Pin', 'https://bad-pin.example', 'javascript:alert(1)');
+      renderer.renderPinnedSites();
+      const icon = document.querySelector('#shortcuts-grid .shortcut-btn .shortcut-icon');
+      const fallbackImg = icon.querySelector('img');
+      // The malicious value is dropped; the pin falls back to its URL-derived favicon.
+      expect(fallbackImg.getAttribute('src').startsWith('https://www.google.com/s2/favicons?')).toBe(true);
+      expect(icon.querySelector('img').getAttribute('src')).not.toContain('javascript:');
+
+      renderer.addPinnedSite('Good Pin', 'https://good-pin.example', 'https://good-pin.example/icon.png');
+      renderer.renderPinnedSites();
+      const goodIcon = document.querySelectorAll('#shortcuts-grid .shortcut-btn .shortcut-icon')[1];
+      expect(goodIcon.querySelector('img').getAttribute('src')).toBe('https://good-pin.example/icon.png');
+    } finally {
+      renderer.unpinPinnedSite({ url: 'https://bad-pin.example' });
+      renderer.unpinPinnedSite({ url: 'https://good-pin.example' });
+    }
+  });
+
+  it('renders no image for a malicious tab favicon', () => {
+    window.tabs = [];
+    const tabId = renderer.createTab('https://bad-tab.example', true);
+    const tab = window.tabs.find((item) => item.id === tabId);
+    tab.isLoading = false;
+    tab.favicon = 'data:image/svg+xml,%3Csvg%20onload%3Dalert(1)%3E%3C%2Fsvg%3E';
+    renderer.renderTabs();
+
+    const tabEl = document.querySelector(`.tab[data-tab-id="${tabId}"] .tab-favicon`);
+    expect(tabEl.querySelector('img')).toBeNull();
+
+    tab.favicon = 'https://bad-tab.example/icon.png';
+    renderer.renderTabs();
+    expect(document.querySelector(`.tab[data-tab-id="${tabId}"] .tab-favicon img`).getAttribute('src'))
+      .toBe('https://bad-tab.example/icon.png');
+    window.tabs = [];
+  });
+
+  it('renders no image for a malicious drag ghost favicon', () => {
+    try {
+      renderer.addPinnedSite('Bad Drag', 'https://bad-drag.example', 'javascript:alert(1)');
+      renderer.renderPinnedSites();
+      const btn = document.querySelector('#shortcuts-grid .shortcut-btn');
+      const event = new Event('dragstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { setDragImage() {}, setData() {}, effectAllowed: '' }
+      });
+      btn.dispatchEvent(event);
+
+      const ghostIcon = document.querySelector('#drag-ghost .drag-ghost-favicon');
+      expect(ghostIcon.querySelector('img')).toBeNull();
+      expect(ghostIcon.querySelector('svg')).not.toBeNull();
+      expect(ghostIcon.textContent).not.toContain('javascript');
+      btn.dispatchEvent(new Event('dragend', { bubbles: true }));
+    } finally {
+      renderer.unpinPinnedSite({ url: 'https://bad-drag.example' });
+    }
+  });
+
+  it('renders no image for a malicious remote overlay favicon', async () => {
+    const overlay = document.getElementById('remote-tab-overlay');
+    const icon = overlay ? overlay.querySelector('.remote-icon') : null;
+    if (!window.__showRemoteTabOverlay || !icon) return;
+    window.tabs = [{ id: 'remote-tab', url: 'https://remote.example', title: 'Remote' }];
+
+    await window.__showRemoteTabOverlay('remote-tab', {
+      title: 'Remote',
+      url: 'https://remote.example',
+      favicon: 'javascript:alert(1)'
+    });
+    expect(icon.querySelector('img')).toBeNull();
+
+    await window.__showRemoteTabOverlay('remote-tab', {
+      title: 'Remote',
+      url: 'https://remote.example',
+      favicon: 'https://remote.example/icon.png'
+    });
+    expect(icon.querySelector('img').getAttribute('src')).toBe('https://remote.example/icon.png');
+    window.tabs = [];
   });
 });
