@@ -257,7 +257,6 @@ const SYNC_CONTAINER_ICONS = [
   'home', 'star', 'plane', 'book', 'game'
 ];
 const SYNC_MAX_CONTAINERS = 30;
-const COOKIE_SAME_SITE_VALUES = new Set(['unspecified', 'no_restriction', 'lax', 'strict']);
 
 // Containers travel as plain metadata. Invalid entries are dropped so a broken
 // remote value cannot fill the container list or inject odd fields.
@@ -322,50 +321,6 @@ function sanitizeSettingValue(key, value) {
       .slice(0, 5000);
   }
   return value;
-}
-
-// One cookie entry carries every field needed to restore the cookie in the
-// right container session, including session cookies (login tokens).
-function normalizeCookie(raw, fallbackContainerId) {
-  if (!raw || typeof raw !== 'object') return null;
-  const name = typeof raw.name === 'string' ? raw.name : '';
-  if (!name || name.length > 256) return null;
-  const domain = typeof raw.domain === 'string' ? raw.domain.trim().toLowerCase() : '';
-  if (!domain || domain.length > 253 || /\s/.test(domain)) return null;
-  let path = typeof raw.path === 'string' && raw.path.trim() ? raw.path.trim() : '/';
-  if (!path.startsWith('/')) path = '/' + path;
-  const value = typeof raw.value === 'string' ? raw.value : '';
-  const containerId = sanitizeContainerId(raw.containerId) || sanitizeContainerId(fallbackContainerId) || 'none';
-  const expiration = Number(raw.expirationDate);
-  const hasExpiration = Number.isFinite(expiration) && expiration > 0;
-  const isSession = raw.session === true || !hasExpiration;
-  const cookie = {
-    containerId,
-    name,
-    value,
-    domain,
-    path,
-    secure: raw.secure === true,
-    httpOnly: raw.httpOnly === true,
-    session: isSession,
-    sameSite: COOKIE_SAME_SITE_VALUES.has(raw.sameSite) ? raw.sameSite : 'unspecified'
-  };
-  if (typeof raw.hostOnly === 'boolean') cookie.hostOnly = raw.hostOnly;
-  if (!isSession) cookie.expirationDate = expiration;
-  return cookie;
-}
-
-// The cookie name and domain never appear in clear text on the wire: the
-// server only sees this hashed item id inside the encrypted entry envelope.
-function cookieItemId(cookie) {
-  return crypto.createHash('sha256')
-    .update(JSON.stringify([
-      String(cookie.containerId || 'none'),
-      String(cookie.domain || ''),
-      String(cookie.path || '/'),
-      String(cookie.name || '')
-    ]))
-    .digest('hex');
 }
 
 function stableNodeId(kind, item) {
@@ -560,8 +515,6 @@ function createSyncEngine(deps = {}) {
   const replaceBookmarks = deps.replaceBookmarks || ((tree) => set('bookmarks_tree', tree));
   const replacePinned = deps.replacePinned || ((pins) => set('pinned_sites_sync', pins));
   let extensionsAdapter = deps.extensionsAdapter || null;
-  let cookiesAdapter = deps.cookiesAdapter || null;
-  let localCookieCache = null;
   // Development-only override set from the dev console. It is never written to
   // the settings store, so a test server address disappears when the app closes.
   let serverUrlOverride = null;
@@ -639,8 +592,7 @@ function createSyncEngine(deps = {}) {
       bookmarks: new Map(),
       pinned: new Map(),
       history: new Map(),
-      extensions: new Map(),
-      cookies: new Map()
+      extensions: new Map()
     };
     for (const kind of Object.keys(staged)) {
       const list = raw[kind];
@@ -754,55 +706,6 @@ function createSyncEngine(deps = {}) {
   function replaceBaseline(updates) {
     clearBaseline();
     updateBaselineEntries(updates);
-  }
-
-  function setCookiesAdapter(adapter) {
-    cookiesAdapter = adapter && typeof adapter === 'object' ? adapter : null;
-    localCookieCache = null;
-  }
-
-  function hasCookiesSync() {
-    return !!(cookiesAdapter && typeof cookiesAdapter.list === 'function');
-  }
-
-  async function refreshLocalCookies() {
-    if (!hasCookiesSync()) return false;
-    try {
-      const raw = await cookiesAdapter.list();
-      const map = new Map();
-      for (const item of (Array.isArray(raw) ? raw : [])) {
-        const cookie = normalizeCookie(item);
-        if (!cookie) continue;
-        map.set(cookieItemId(cookie), cookie);
-      }
-      localCookieCache = Array.from(map.values());
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  function collectCookieList() {
-    if (!hasCookiesSync()) return [];
-    return localCookieCache ? localCookieCache.slice() : [];
-  }
-
-  function rememberLocalCookie(cookie) {
-    if (localCookieCache === null) localCookieCache = [];
-    const id = cookieItemId(cookie);
-    const index = localCookieCache.findIndex((item) => cookieItemId(item) === id);
-    if (index >= 0) localCookieCache[index] = cookie;
-    else localCookieCache.push(cookie);
-  }
-
-  function forgetLocalCookie(cookie) {
-    if (localCookieCache === null) return;
-    const id = cookieItemId(cookie);
-    localCookieCache = localCookieCache.filter((item) => cookieItemId(item) !== id);
-  }
-
-  function resetCookiesSyncState() {
-    localCookieCache = null;
   }
 
   function listExtensions() {
@@ -1161,10 +1064,6 @@ function createSyncEngine(deps = {}) {
     for (const ext of collectExtensionsList()) {
       items.set('extensions:' + ext.id, { kind: 'extensions', itemId: ext.id, value: ext });
     }
-    for (const cookie of collectCookieList()) {
-      const id = cookieItemId(cookie);
-      items.set('cookies:' + id, { kind: 'cookies', itemId: id, value: cookie });
-    }
     return items;
   }
 
@@ -1186,8 +1085,7 @@ function createSyncEngine(deps = {}) {
       bookmarks: buildBookmarkTree(nodes),
       pinned: collectPinnedList(),
       history: collectHistoryList(),
-      extensions: collectExtensionsList(),
-      cookies: collectCookieList()
+      extensions: collectExtensionsList()
     };
   }
 
@@ -1229,10 +1127,6 @@ function createSyncEngine(deps = {}) {
     replaceHistory(history);
     // The extensions list is information only and is never applied remotely.
     const extensions = [];
-    let cookies = 0;
-    if (Array.isArray(snap.cookies) && hasCookiesSync()) {
-      cookies = await replaceAllCookies(snap.cookies);
-    }
 
     set(KEYS.outbox, []);
     set(KEYS.itemVersions, {});
@@ -1249,7 +1143,6 @@ function createSyncEngine(deps = {}) {
       importedPinnedSites: pins,
       importedHistory: history,
       importedExtensions: extensions,
-      importedCookies: cookies,
       snapshot: true
     });
     return true;
@@ -1365,62 +1258,6 @@ function createSyncEngine(deps = {}) {
     replaceHistory(list);
   }
 
-  async function replaceAllCookies(rawCookies) {
-    if (!hasCookiesSync()) return 0;
-    if (localCookieCache === null) await refreshLocalCookies();
-    const incoming = new Map();
-    for (const raw of (Array.isArray(rawCookies) ? rawCookies : [])) {
-      const cookie = normalizeCookie(raw);
-      if (!cookie) continue;
-      incoming.set(cookieItemId(cookie), cookie);
-    }
-    const current = collectCookieList();
-    for (const existing of current) {
-      if (incoming.has(cookieItemId(existing))) continue;
-      if (typeof cookiesAdapter.remove === 'function') {
-        try { await cookiesAdapter.remove(existing); } catch (e) {}
-      }
-    }
-    const applied = new Map();
-    for (const [id, cookie] of incoming) {
-      if (typeof cookiesAdapter.set === 'function') {
-        try {
-          await cookiesAdapter.set(cookie);
-        } catch (e) {
-          continue;
-        }
-      }
-      applied.set(id, cookie);
-    }
-    localCookieCache = Array.from(applied.values());
-    return applied.size;
-  }
-
-  async function applyCookieEntry(itemId, value) {
-    if (!hasCookiesSync()) return undefined;
-    if (value === null || value === undefined) {
-      const existing = collectCookieList().find((item) => cookieItemId(item) === itemId);
-      if (!existing) return null;
-      // A session cookie that went missing on the other computer (for example
-      // after it restarted) is not a logout. Keep this computer's login.
-      if (existing.session === true) return existing;
-      if (typeof cookiesAdapter.remove === 'function') {
-        try { await cookiesAdapter.remove(existing); } catch (e) { return false; }
-      }
-      forgetLocalCookie(existing);
-      return null;
-    }
-    const cookie = normalizeCookie(value);
-    if (!cookie) return undefined;
-    if (cookieItemId(cookie) !== itemId) return undefined;
-    if (typeof cookiesAdapter.set === 'function') {
-      try { await cookiesAdapter.set(cookie); } catch (e) { return false; }
-    }
-    if (localCookieCache === null) localCookieCache = [];
-    rememberLocalCookie(cookie);
-    return cookie;
-  }
-
   // One context collects every write from one pull page so the page is applied
   // with a single settings write, one bookmark tree write and one baseline
   // update instead of one per entry. Entry checks stay the same as applyEntry.
@@ -1517,15 +1354,8 @@ function createSyncEngine(deps = {}) {
         break;
       }
       case 'extensions':
+      case 'cookies':
         return { applied: false, reason: 'local_only' };
-      case 'cookies': {
-        if (!hasCookiesSync()) return { applied: false, reason: 'local_only' };
-        const cookieBaseline = await applyCookieEntry(entry.itemId, entry.value);
-        if (cookieBaseline === undefined) return { applied: false, reason: 'bad_cookie' };
-        if (cookieBaseline === false) return { applied: false, reason: 'cookie_failed' };
-        baselineValue = cookieBaseline;
-        break;
-      }
       default:
         return { applied: false, reason: 'unknown_kind' };
     }
@@ -1593,11 +1423,9 @@ function createSyncEngine(deps = {}) {
       const kind = split >= 0 ? key.slice(0, split) : '';
       const itemId = split >= 0 ? key.slice(split + 1) : key;
       if (!kind || !itemId) continue;
-      const previous = baseline[key];
-      // Session cookies live only in memory and vanish on a normal browser
-      // exit. Their absence is not a logout, so it must not remove the login
-      // that the other computer still has.
-      if (kind === 'cookies' && previous && typeof previous === 'object' && previous.session === true) {
+      // Cookies are no longer synced. Drop old cookie baseline entries without
+      // sending a delete for them.
+      if (kind === 'cookies') {
         baselineUpdates.set(key, null);
         continue;
       }
@@ -1623,6 +1451,10 @@ function createSyncEngine(deps = {}) {
     let tooLarge = 0;
     for (const entry of outbox) {
       if (typeof entry.number === 'number') continue;
+      if (entry.kind === 'cookies') {
+        skippedIds.add(entry.id);
+        continue;
+      }
       if (isEntryTooLarge(entry, keyHex)) {
         tooLarge += 1;
         skippedIds.add(entry.id);
@@ -1852,7 +1684,7 @@ function createSyncEngine(deps = {}) {
         stage: 'scanning',
         stageLabel: 'Preparing',
         title: 'Preparing your data',
-        activity: 'Reading bookmarks, settings, history, and cookies…',
+        activity: 'Reading bookmarks, settings, and history…',
         done: 0,
         total: null,
         isComplete: false,
@@ -1861,7 +1693,6 @@ function createSyncEngine(deps = {}) {
       await yieldToLoop();
       throwIfCanceled();
 
-      if (hasCookiesSync()) await refreshLocalCookies();
       const allSettings = getAllSettings() || {};
       const settingEntries = [];
       for (const [key, value] of Object.entries(allSettings)) {
@@ -1878,11 +1709,6 @@ function createSyncEngine(deps = {}) {
       }
       const pinEntries = collectPinnedList().map((pin) => ({ kind: 'pinned', itemId: pin.url, value: pin }));
       const extensionEntries = collectExtensionsList().map((ext) => ({ kind: 'extensions', itemId: ext.id, value: ext }));
-      const cookieEntries = collectCookieList().map((cookie) => ({
-        kind: 'cookies',
-        itemId: cookieItemId(cookie),
-        value: cookie
-      }));
       await yieldToLoop();
       throwIfCanceled();
 
@@ -1895,7 +1721,7 @@ function createSyncEngine(deps = {}) {
         fallbackHistory = Array.isArray(raw) ? raw : [];
         historyTotal = fallbackHistory.length;
       }
-      total = settingEntries.length + bookmarkEntries.length + pinEntries.length + extensionEntries.length + cookieEntries.length + historyTotal;
+      total = settingEntries.length + bookmarkEntries.length + pinEntries.length + extensionEntries.length + historyTotal;
 
       const pushBatch = async (rawEntries, label) => {
         if (!rawEntries || rawEntries.length === 0) return;
@@ -1975,7 +1801,6 @@ function createSyncEngine(deps = {}) {
       await yieldToLoop();
       await pushList(pinEntries, 'pinned sites');
       await pushList(extensionEntries, 'extensions');
-      await pushList(cookieEntries, 'cookies');
 
       if (historyTotal > 0) {
         let offset = 0;
@@ -2098,8 +1923,7 @@ function createSyncEngine(deps = {}) {
       bookmarks: new Map(),
       pinned: new Map(),
       history: new Map(),
-      extensions: new Map(),
-      cookies: new Map()
+      extensions: new Map()
     };
     let snapshot = null;
     let markerSeen = false;
@@ -2448,16 +2272,6 @@ function createSyncEngine(deps = {}) {
         }
       }
       freeStaged('extensions');
-      const receivedCookies = [];
-      for (const item of staged.cookies.values()) {
-        const entry = item.payload;
-        if (entry.value === null || entry.value === undefined) continue;
-        const cookie = normalizeCookie(entry.value);
-        if (cookie) receivedCookies.push(cookie);
-      }
-      freeStaged('cookies');
-      if (hasCookiesSync()) await replaceAllCookies(receivedCookies);
-      const appliedCookieCount = collectCookieList().length;
 
       if (typeof deps.applyFirstSyncSnapshot === 'function') {
         deps.applyFirstSyncSnapshot({
@@ -2465,7 +2279,6 @@ function createSyncEngine(deps = {}) {
           tree,
           pins: finalPins,
           history,
-          cookies: receivedCookies,
           extensions: [],
           settingAll: Object.fromEntries(Array.from(settingKeys).filter((key) => isSyncableSettingKey(key)).map((key) => [key, Object.prototype.hasOwnProperty.call(incomingSettings, key) ? incomingSettings[key] : null]))
         });
@@ -2487,7 +2300,6 @@ function createSyncEngine(deps = {}) {
       for (const pin of finalPins) baseline.set('pinned:' + pin.url, pin);
       for (const row of history) baseline.set('history:' + row.url, row);
       for (const ext of collectExtensionsList()) baseline.set('extensions:' + ext.id, ext);
-      for (const cookie of collectCookieList()) baseline.set('cookies:' + cookieItemId(cookie), cookie);
       replaceBaseline(baseline);
 
       set(KEYS.outbox, []);
@@ -2519,7 +2331,7 @@ function createSyncEngine(deps = {}) {
         importedExtensions: [],
         snapshot: true
       });
-      let summary = `Received ${history.length} history items, ${nodes.size} bookmarks, ${finalPins.length} pinned sites, ${extensions.length} extensions, and ${appliedCookieCount} cookies.`;
+      let summary = `Received ${history.length} history items, ${nodes.size} bookmarks, ${finalPins.length} pinned sites, and ${extensions.length} extensions.`;
       if (skipped > 0) summary += ` Skipped ${skipped} unreadable entries.`;
       emitProgress({
         stage: 'done',
@@ -2680,7 +2492,6 @@ function createSyncEngine(deps = {}) {
         isComplete: false,
         canceled: false
       });
-      if (hasCookiesSync()) await refreshLocalCookies();
       if (isCanceled()) {
         const canceledError = new Error('Sync canceled');
         canceledError.canceled = true;
@@ -3087,9 +2898,6 @@ function createSyncEngine(deps = {}) {
     startBackgroundSync,
     stopBackgroundSync,
     setExtensionsAdapter,
-    setCookiesAdapter,
-    refreshLocalCookies,
-    resetCookiesSyncState,
     setUserAgentProvider,
     setOnlineProvider,
     checkHealth,
@@ -3220,8 +3028,6 @@ module.exports = {
   decryptEntry: syncCrypto.decryptEntry,
   ...defaultEngine,
   setSyncUpdateNotifier: (fn) => { defaultEngine._setNotify(fn); },
-  setCookiesImporter: (adapter) => { defaultEngine.setCookiesAdapter(adapter); },
-  resetCookiesSyncState: () => { defaultEngine.resetCookiesSyncState(); },
   handleLocalChange: () => defaultEngine.syncNow(),
   pushData: () => defaultEngine.syncNow()
 };
