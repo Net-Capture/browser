@@ -1016,6 +1016,13 @@ function installNapturePrivacyShim() {
 function installNaptureContextMenusShim() {
   const api = typeof chrome !== 'undefined' ? chrome : null;
   if (!api || !api.runtime || !api.runtime.id) return false;
+  try {
+    if (typeof api.runtime.getManifest === 'function') {
+      const manifest = api.runtime.getManifest() || {};
+      const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+      if (permissions.indexOf('contextMenus') === -1) return false;
+    }
+  } catch (e) {}
   let menus = api.contextMenus;
   if (!menus) {
     try { api.contextMenus = menus = {}; } catch (e) { return false; }

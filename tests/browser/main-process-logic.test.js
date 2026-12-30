@@ -735,7 +735,10 @@ describe('main.js extension tab helpers', () => {
         URL,
         extensionContextMenus: menus,
         requestExtensionContextMenuRefresh: () => {},
-        extensionHost: { getDescriptor: (id) => ({ name: id === 'ext-1' ? 'Bitwarden' : 'Second Extension' }) },
+        extensionHost: {
+          getDescriptor: (id) => ({ name: id === 'ext-1' ? 'Bitwarden' : 'Second Extension' }),
+          getPermissions: () => ({ permissions: ['contextMenus'], hostPermissions: [] })
+        },
         sendExtensionContextMenuClick: (extensionId, item) => clicks.push([extensionId, item.id])
       }
     );
@@ -774,7 +777,10 @@ describe('main.js extension tab helpers', () => {
         URL,
         extensionContextMenus: new Map(),
         requestExtensionContextMenuRefresh: () => { refreshed++; },
-        extensionHost: { getDescriptor: () => ({ name: 'x' }) },
+        extensionHost: {
+          getDescriptor: () => ({ name: 'x' }),
+          getPermissions: () => ({ permissions: ['contextMenus'], hostPermissions: [] })
+        },
         sendExtensionContextMenuClick: () => {}
       }
     );
