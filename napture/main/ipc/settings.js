@@ -183,11 +183,6 @@ module.exports = function registerSettingsIpc(deps) {
     setDownloadHistory([]);
     saveDownloadHistory();
 
-    // Reset cookie sync state
-    if (syncEngine && typeof syncEngine.resetCookiesSyncState === 'function') {
-      syncEngine.resetCookiesSyncState();
-    }
-
     // Clear session storage data (cookies, storage, cache) in every container.
     const resetSessions = getAllBrowserSessions();
     for (const containerId of containerIdsBeforeReset) {

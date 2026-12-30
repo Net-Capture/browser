@@ -9,8 +9,7 @@ module.exports = function registerPrivacyIpc(deps) {
     clearAllHistory,
     containerStore,
     saveDownloadHistory,
-    setDownloadHistory,
-    syncEngine
+    setDownloadHistory
   } = deps;
 
   // "Continue anyway" only grants one navigation, and only for the hostname of
@@ -30,9 +29,6 @@ module.exports = function registerPrivacyIpc(deps) {
       const types = [];
       if (options.cookies) {
         types.push('cookies', 'localStorage', 'sessionStorage');
-        if (syncEngine && typeof syncEngine.resetCookiesSyncState === 'function') {
-          syncEngine.resetCookiesSyncState();
-        }
       }
       if (options.cache) types.push('appcache', 'shadercache', 'cachestorage', 'serviceworkers');
       const { session } = require('electron');

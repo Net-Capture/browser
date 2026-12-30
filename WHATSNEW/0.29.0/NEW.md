@@ -3,7 +3,7 @@
 Sync is now a full feature. It keeps your data the same on every computer you link.
 
 - Add Sync in Settings: link a computer with a short code, pick what to send on the first sync, and see the device name and last sync time.
-- Sync covers tabs, bookmarks, pinned tabs, history, settings, containers, folders, cookies and more. Everything is encrypted before it leaves your computer.
+- Sync covers tabs, bookmarks, pinned tabs, history, settings, containers, folders and more. Everything is encrypted before it leaves your computer.
 - A progress popup shows what sync is doing. Startup sync now runs behind the loading screen with a Cancel button, and it is much faster.
 - If sync fails, times out or is canceled, Napture still opens. Sync tries again later.
 - Bookmark and pinned icons stopped bouncing between computers, and they now refresh from open tabs. This fixes the favicon bug.
