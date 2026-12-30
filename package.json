@@ -284,7 +284,7 @@
     "filelist": {
       "minimatch": "5.1.9"
     },
-    "tar": "8.1.0",
+    "tar": "8.2.3",
     "node-gyp": "https://github.com/nodejs/node-gyp/archive/2fa51a3c4de3353195ff9f3bf37965365314110b.tar.gz",
     "test-exclude": {
       "minimatch": "11.0.10"
