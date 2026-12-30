@@ -3,7 +3,7 @@
 // Window/tab state and the view pool stay in the main process; the reassigned
 // media bookkeeping values are reached through getter/setter pairs.
 const { computeSuggestionOverlayLayout } = require('../../suggestion-layout');
-const { getArchiveFilePath } = require('../../tab-sleeper');
+const { getArchiveFilePath, isValidTabId } = require('../../tab-sleeper');
 const {
   getDisplayUrl,
   getErrorPageRetryTarget,
@@ -317,7 +317,10 @@ ipcMain.on('toggle-mute-tab', (event, tabId) => {
   }
 });
 
-ipcMain.on('switch-tab', (event, { tabId, url }) => {
+ipcMain.on('switch-tab', (event, payload) => {
+  const tabId = payload && payload.tabId;
+  const url = payload && payload.url;
+  if (!isValidTabId(tabId)) return;
   const win = BrowserWindow.fromWebContents(event.sender);
   const state = getWindowState(win);
   if (win && !win.isDestroyed()) {
@@ -457,7 +460,7 @@ ipcMain.on('switch-tab', (event, { tabId, url }) => {
       rehydrateArchivedTab(newActiveView, tabId, targetUrl);
     } else {
       newActiveView.webContents.once('did-finish-load', () => {
-          newActiveView.webContents.executeJavaScript(`if (typeof window.__naptureResume === "function") window.__naptureResume("${tabId}");`).catch(()=>{});
+          newActiveView.webContents.executeJavaScript(`if (typeof window.__naptureResume === "function") window.__naptureResume(${JSON.stringify(tabId)});`).catch(()=>{});
       });
       newActiveView.webContents.loadURL(targetUrl);
     }
@@ -543,7 +546,7 @@ ipcMain.on('switch-tab', (event, { tabId, url }) => {
     // Trigger resume script and repaint nudge after remounting and un-throttling
     try {
       newActiveView.webContents.executeJavaScript(`
-        if (typeof window.__naptureResume === "function") window.__naptureResume("${tabId}");
+        if (typeof window.__naptureResume === "function") window.__naptureResume(${JSON.stringify(tabId)});
         if (document.body) {
           const oldOp = document.body.style.opacity;
           document.body.style.opacity = '0.9999';
@@ -943,36 +946,39 @@ ipcMain.on('select-suggestion', (event, sug) => {
   }
 });
 
-ipcMain.on('adopt-tab-to-window', (event, { tabId }) => {
+ipcMain.on('adopt-tab-to-window', (event, payload) => {
+  const tabId = payload && payload.tabId;
+  if (!isValidTabId(tabId)) return;
   const targetWin = BrowserWindow.fromWebContents(event.sender);
+  if (!targetWin || targetWin.isDestroyed()) return;
   let sourceWin = null;
   for (const win of browserWindows) {
+    if (!win || win.isDestroyed() || win === targetWin) continue;
     const state = getWindowState(win);
     if (state && state.tabs.has(tabId)) {
       sourceWin = win;
       break;
     }
   }
+  if (!sourceWin) return;
 
-  if (sourceWin && sourceWin !== targetWin) {
-    const sourceState = getWindowState(sourceWin);
-    if (sourceState) {
-      if (sourceState.activeTabId === tabId && typeof hideFindBar === 'function') hideFindBar(sourceWin, { focusPage: false });
-      sourceState.tabs.delete(tabId);
-      const mruIndex = sourceState.mruTabs.indexOf(tabId);
-      if (mruIndex > -1) sourceState.mruTabs.splice(mruIndex, 1);
-      if (sourceState.activeTabId === tabId) {
-        sourceState.activeTabId = null;
-      }
+  const sourceState = getWindowState(sourceWin);
+  if (sourceState) {
+    if (sourceState.activeTabId === tabId && typeof hideFindBar === 'function') hideFindBar(sourceWin, { focusPage: false });
+    sourceState.tabs.delete(tabId);
+    const mruIndex = sourceState.mruTabs.indexOf(tabId);
+    if (mruIndex > -1) sourceState.mruTabs.splice(mruIndex, 1);
+    if (sourceState.activeTabId === tabId) {
+      sourceState.activeTabId = null;
     }
-    const view = tabViews.get(tabId);
-    if (view && sourceWin.contentView) {
-      try { sourceWin.contentView.removeChildView(view); } catch(e) {}
-    }
-    
-    if (!sourceWin.isDestroyed()) {
-      sourceWin.webContents.send('tab-adopted-by-another-window', tabId);
-    }
+  }
+  const view = tabViews.get(tabId);
+  if (view && sourceWin.contentView) {
+    try { sourceWin.contentView.removeChildView(view); } catch(e) {}
+  }
+  
+  if (!sourceWin.isDestroyed()) {
+    sourceWin.webContents.send('tab-adopted-by-another-window', tabId);
   }
 
   const targetState = getWindowState(targetWin);
@@ -981,7 +987,9 @@ ipcMain.on('adopt-tab-to-window', (event, { tabId }) => {
   }
 });
 
-ipcMain.handle('get-tab-owner', (event, { tabId }) => {
+ipcMain.handle('get-tab-owner', (event, payload) => {
+  const tabId = payload && payload.tabId;
+  if (!isValidTabId(tabId)) return { found: false, ownedByRequester: false, activeInOwner: false, url: null, title: null, favicon: null };
   const reqWin = BrowserWindow.fromWebContents(event.sender);
   let ownerWin = null;
   for (const w of browserWindows) {

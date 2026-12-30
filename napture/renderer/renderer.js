@@ -2318,6 +2318,10 @@ const pinnedContainer = document.getElementById('pinned-shortcuts') || document.
 const shortcutsGridEl = document.getElementById('shortcuts-grid');
 const sidebarTopEl = document.querySelector('.sidebar-top');
 
+function isValidTabId(tabId) {
+  return typeof tabId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(tabId);
+}
+
 function handlePinnedDrop(e) {
   if (sidebarWindowDragActive) return;
   if (e) {
@@ -2333,12 +2337,15 @@ function handlePinnedDrop(e) {
       const raw = e.dataTransfer.getData('text/plain');
       if (raw) {
         const parsed = JSON.parse(raw);
-        // Bookmarks and restarted pins have no tabId, so identify the source
-        // explicitly instead of requiring a live tab id.
-        if (parsed.source === 'bookmark') currentTab = parsed;
-        else if (parsed.source === 'pinned') currentPinned = parsed;
-        else if (parsed.tabId && parsed.url) currentTab = parsed;
-        else if (parsed.index !== undefined) currentPinned = parsed;
+        if (parsed && typeof parsed === 'object') {
+          delete parsed.tabId;
+          // Bookmarks and restarted pins have no tabId, so identify the source
+          // explicitly instead of requiring a live tab id.
+          if (parsed.source === 'bookmark') currentTab = parsed;
+          else if (parsed.source === 'pinned') currentPinned = parsed;
+          else if (parsed.url) currentTab = parsed;
+          else if (parsed.index !== undefined) currentPinned = parsed;
+        }
       }
     } catch (err) {}
   }
@@ -2362,7 +2369,8 @@ function handlePinnedDrop(e) {
 
   if (currentTab && currentTab.url) {
     const isBookmarkDrag = currentTab.source === 'bookmark';
-    addPinnedSite(currentTab.title, currentTab.url, currentTab.favicon, currentTab.tabId, currentTab.containerId);
+    const pinTabId = isValidTabId(currentTab.tabId) ? currentTab.tabId : undefined;
+    addPinnedSite(currentTab.title, currentTab.url, currentTab.favicon, pinTabId, currentTab.containerId);
     // Matches the "Move to → Pinned" menu action: the bookmark entry is
     // consumed by the move, while its open tab (if any) becomes the pin's tab.
     if (isBookmarkDrag && currentTab.type !== 'folder' && currentTab.id && typeof window.removeBookmarkById === 'function') {
@@ -2536,14 +2544,23 @@ function executeTabReorder(e) {
       const raw = e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('application/json');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed.source === 'bookmark') {
-          currentTab = parsed;
-        } else if (parsed.source === 'pinned') {
-          currentPinned = parsed;
-        } else if (parsed.tabId) currentTab = parsed;
-        else if (parsed.index !== undefined) currentPinned = parsed;
+        if (parsed && typeof parsed === 'object') {
+          delete parsed.tabId;
+          if (parsed.source === 'bookmark') {
+            currentTab = parsed;
+          } else if (parsed.source === 'pinned') {
+            currentPinned = parsed;
+          } else if (parsed.index !== undefined) currentPinned = parsed;
+        }
       }
     } catch (err) {}
+  }
+
+  if (currentTab && currentTab.tabId !== undefined && currentTab.tabId !== null && !isValidTabId(currentTab.tabId)) {
+    currentTab = null;
+  }
+  if (currentPinned && currentPinned.tabId !== undefined && currentPinned.tabId !== null && !isValidTabId(currentPinned.tabId)) {
+    currentPinned = null;
   }
 
   if (currentTab && (currentTab.tabId || currentTab.url || currentTab.source === 'bookmark')) {
@@ -2622,7 +2639,7 @@ function executeTabReorder(e) {
       switchTab(tabIdToUse);
     }
   } else if (currentPinned) {
-    const pinnedTabId = currentPinned.tabId;
+    const pinnedTabId = isValidTabId(currentPinned.tabId) ? currentPinned.tabId : null;
 
     // An unloaded pin has no tab to move. Recreate it as a sleeping tab so the
     // move keeps the site visible in its unloaded form.
@@ -3777,6 +3794,7 @@ if (window.naptureAPI && typeof window.naptureAPI.onSiteDataChanged === 'functio
 }
 
 function switchTab(tabId) {
+  if (!isValidTabId(tabId)) return;
   if (isToolbarCustomizing) return;
   if (containerPicker && !containerPicker.classList.contains('hidden')) closeContainerPicker();
   activeTabId = tabId;
@@ -10950,6 +10968,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (!localId) return;
     const tab = getTabById(localId);
     const sourceId = currentRemoteSourceId || (tab && tab.remoteSourceId) || localId;
+    if (!isValidTabId(sourceId) || !isValidTabId(localId)) return;
     try {
       if (focusBtn) { focusBtn.disabled = true; focusBtn.textContent = t('remote_tab_focusing'); }
       if (window.naptureAPI && window.naptureAPI.adoptTabToWindow) {

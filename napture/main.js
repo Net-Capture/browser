@@ -116,6 +116,7 @@ const { createMediaWatermark } = require('./main/media-watermark');
 const { MENU_GEOMETRY, menuOuterHeight, menuOuterWidth, menuDepth, menuChainWidth } = require('./styles/design-tokens');
 const { lockNavigation } = require('./main/navigation-lock');
 const sitePalette = require('./site-palette');
+const extensionTabAccess = require('./extension-tab-access');
 const {
   POPUP_PAGE_RADIUS,
   POPUP_FALLBACK_BACKGROUND,
@@ -535,8 +536,9 @@ function recordSitePermission(origin, permissionName, containerId = containerSto
 }
 
 function storedPermissionDecision(origin, names, containerId) {
+  const list = Array.isArray(names) ? names : [];
   return permissionPrompts.summarizeStoredDecisions(
-    names.map((name) => getSitePermissionDecision(origin, name, containerId)).filter(Boolean)
+    list.map((name) => getSitePermissionDecision(origin, name, containerId))
   );
 }
 
@@ -7890,6 +7892,39 @@ function extensionContextMenuLabel(item, info) {
 }
 
 function sendExtensionContextMenuClick(extensionId, item, info, win) {
+  let declared = null;
+  try {
+    if (typeof extensionHost !== 'undefined' && extensionHost && typeof extensionHost.getPermissions === 'function') {
+      declared = extensionHost.getPermissions(extensionId);
+    }
+  } catch (e) { declared = null; }
+  const declaredPermissions = declared && Array.isArray(declared.permissions) ? declared.permissions : [];
+  if (declaredPermissions.indexOf('contextMenus') === -1) return;
+  const accessModule = typeof extensionTabAccess !== 'undefined' && extensionTabAccess ? extensionTabAccess : null;
+  const access = accessModule ? accessModule.createTabAccess(declared) : null;
+  const patterns = [];
+  const hostPermissions = declared && Array.isArray(declared.hostPermissions) ? declared.hostPermissions : [];
+  for (const entry of declaredPermissions.concat(hostPermissions)) {
+    if (typeof entry !== 'string' || (entry !== '<all_urls>' && entry.indexOf('://') === -1)) continue;
+    if (patterns.indexOf(entry) === -1) patterns.push(entry);
+  }
+  const canSeeAllTabs = declaredPermissions.indexOf('tabs') !== -1;
+  const canReadUrl = (url) => {
+    if (typeof url !== 'string' || !url) return false;
+    if (access) return accessModule.canSeeTabUrl(access, url);
+    if (canSeeAllTabs) return true;
+    if (typeof tabUrlMatchesPattern !== 'function') return false;
+    return patterns.some((pattern) => tabUrlMatchesPattern(url, pattern));
+  };
+  const sourceInfo = info && typeof info === 'object' ? info : {};
+  const canReadPage = canReadUrl(sourceInfo.pageUrl);
+  const filteredInfo = Object.assign({}, sourceInfo, {
+    pageUrl: canReadPage ? sourceInfo.pageUrl : '',
+    frameUrl: canReadUrl(sourceInfo.frameUrl) ? sourceInfo.frameUrl : '',
+    selectionText: canReadPage && typeof sourceInfo.selectionText === 'string' ? sourceInfo.selectionText : '',
+    linkUrl: canReadUrl(sourceInfo.linkUrl) ? sourceInfo.linkUrl : undefined,
+    srcUrl: canReadUrl(sourceInfo.srcUrl) ? sourceInfo.srcUrl : undefined
+  });
   let tab = null;
   try {
     const state = win && !win.isDestroyed() ? getWindowState(win) : null;
@@ -7897,9 +7932,13 @@ function sendExtensionContextMenuClick(extensionId, item, info, win) {
       tab = getWindowTabsSnapshot(win).find((entry) => entry.id === state.activeTabId) || null;
     }
   } catch (e) {}
+  if (tab) {
+    if (access) tab = accessModule.tabForAccess(access, tab);
+    else if (!canReadUrl(tab.url)) tab = Object.assign({}, tab, { url: '', title: '' });
+  }
   const payload = {
     type: '__napture_context_menu_clicked',
-    info: Object.assign({}, info, {
+    info: Object.assign({}, filteredInfo, {
       menuItemId: item.id,
       parentMenuItemId: item.parentId === null || item.parentId === undefined ? undefined : item.parentId,
       wasChecked: item.type === 'checkbox' || item.type === 'radio' ? item.checked === true : undefined
@@ -7925,6 +7964,14 @@ function buildExtensionContextMenuEntries(params, targetWebContents, win) {
   const entries = [];
   for (const [extensionId, items] of extensionContextMenus) {
     if (!Array.isArray(items) || !items.length) continue;
+    let declared = null;
+    try {
+      if (typeof extensionHost !== 'undefined' && extensionHost && typeof extensionHost.getPermissions === 'function') {
+        declared = extensionHost.getPermissions(extensionId);
+      }
+    } catch (e) { declared = null; }
+    const declaredPermissions = declared && Array.isArray(declared.permissions) ? declared.permissions : [];
+    if (declaredPermissions.indexOf('contextMenus') === -1) continue;
     const visible = items.filter((item) => item && item.title && item.visible !== false);
     if (!visible.length) continue;
     const childrenOf = (parentId) => visible.filter((item) => {
@@ -10488,10 +10535,7 @@ app.whenReady().then(async () => {
     const permissionContainerId = getContainerIdForSession(webContents && webContents.session);
     const stored = storedPermissionDecision(origin, prompt.names, permissionContainerId);
     if (stored === 'block') return callback(false);
-    if (stored === 'allow') {
-      for (const name of prompt.names) recordSitePermission(origin, name, permissionContainerId, 'allow');
-      return callback(true);
-    }
+    if (stored === 'allow') return callback(true);
     if (hasEphemeralPermission(webContents, origin, prompt.names)) return callback(true);
 
     const win = getWindowFromWebContents(webContents);
