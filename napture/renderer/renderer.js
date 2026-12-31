@@ -1993,11 +1993,29 @@ function normalizePinnedUrl(url) {
 // A favicon event belongs to a pinned site only when it comes from the page
 // the pin points at. A pin can have no live tabId (after a restart or a sync),
 // and a pinned tab can drift to another URL, so match the page URL first.
+// Pinned chat and social sites often change path without changing site
+// (Discord channels, X profiles). Their live tab still owns the pin icon, but
+// a tab that drifted to another site must not overwrite it.
+function pinnedSiteUrlsShareHost(a, b) {
+  try {
+    const left = new URL(String(a || '').trim());
+    const right = new URL(String(b || '').trim());
+    if (left.protocol !== 'http:' && left.protocol !== 'https:') return false;
+    if (right.protocol !== 'http:' && right.protocol !== 'https:') return false;
+    const leftHost = left.hostname.toLowerCase().replace(/^www\./, '') + (left.port ? ':' + left.port : '');
+    const rightHost = right.hostname.toLowerCase().replace(/^www\./, '') + (right.port ? ':' + right.port : '');
+    return leftHost === rightHost;
+  } catch (e) {
+    return false;
+  }
+}
+
 function pinnedMatchesTab(pinnedSite, tabId, pageUrl) {
   if (!pinnedSite) return false;
   const hasPageUrl = typeof pageUrl === 'string' && pageUrl.trim() !== '';
   if (hasPageUrl) {
     if (pinnedSite.url && normalizePinnedUrl(pinnedSite.url) === normalizePinnedUrl(pageUrl)) return true;
+    if (pinnedSite.url && tabId != null && pinnedSite.tabId === tabId && pinnedSiteUrlsShareHost(pinnedSite.url, pageUrl)) return true;
     return !pinnedSite.url && tabId != null && pinnedSite.tabId === tabId;
   }
   return tabId != null && pinnedSite.tabId === tabId;

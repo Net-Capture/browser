@@ -97,6 +97,23 @@ function bookmarkUrlsMatch(a, b) {
   return Boolean(left && right && left === right);
 }
 
+// Chat and social sites change path within the same site (Discord channels,
+// X profiles) while keeping one live bookmarked tab. Its favicon still belongs
+// to the bookmark, but a tab that drifted to another site must not rewrite it.
+function bookmarkUrlsShareHost(a, b) {
+  try {
+    const left = new URL(String(a || '').trim());
+    const right = new URL(String(b || '').trim());
+    if (left.protocol !== 'http:' && left.protocol !== 'https:') return false;
+    if (right.protocol !== 'http:' && right.protocol !== 'https:') return false;
+    const leftHost = left.hostname.toLowerCase().replace(/^www\./, '') + (left.port ? ':' + left.port : '');
+    const rightHost = right.hostname.toLowerCase().replace(/^www\./, '') + (right.port ? ':' + right.port : '');
+    return leftHost === rightHost;
+  } catch (e) {
+    return false;
+  }
+}
+
 // A favicon event belongs to a bookmark only when it comes from the page the
 // bookmark points at. A saved tabId alone is not enough: a bookmarked tab can
 // drift to another URL, and synced bookmarks have no local tabId at all.
@@ -105,6 +122,7 @@ function bookmarkMatchesTab(item, tabId, pageUrl) {
   const hasPageUrl = typeof pageUrl === 'string' && pageUrl.trim() !== '';
   if (hasPageUrl) {
     if (item.url && bookmarkUrlsMatch(item.url, pageUrl)) return true;
+    if (item.url && tabId != null && item.tabId === tabId && bookmarkUrlsShareHost(item.url, pageUrl)) return true;
     return !item.url && tabId != null && item.tabId === tabId;
   }
   return tabId != null && item.tabId === tabId;
@@ -115,7 +133,7 @@ function getBookmarkLiveTabForIcon(item) {
   const list = window.tabs;
   if (item.tabId) {
     const byId = list.find((tab) => tab && tab.id === item.tabId);
-    if (byId && byId.favicon && (!byId.url || !item.url || bookmarkUrlsMatch(byId.url, item.url))) return byId;
+    if (byId && byId.favicon && (!byId.url || !item.url || bookmarkUrlsMatch(byId.url, item.url) || bookmarkUrlsShareHost(item.url, byId.url))) return byId;
   }
   if (item.url) {
     return list.find((tab) => tab && tab.favicon && bookmarkUrlsMatch(tab.url, item.url)) || null;
