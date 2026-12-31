@@ -4,6 +4,7 @@
 // media bookkeeping values are reached through getter/setter pairs.
 const { computeSuggestionOverlayLayout } = require('../../suggestion-layout');
 const { getArchiveFilePath, isValidTabId } = require('../../tab-sleeper');
+const { closeWebContents } = require('../web-contents-teardown');
 const {
   getDisplayUrl,
   getErrorPageRetryTarget,
@@ -782,14 +783,14 @@ ipcMain.on('close-tab', (event, tabId) => {
     } catch (e) {}
   }
 
-  // Cut the sound before the renderer goes away: destroying a WebContents asks
+  // Cut the sound before the renderer goes away: closing a WebContents asks
   // Chromium to end the renderer, which is not instant, and until it finishes
   // the page's audio output could still be heard after the tab had closed
   // (issue #164).
   stopTabPlayback(view.webContents);
 
   try {
-    view.webContents.destroy();
+    closeWebContents(view.webContents);
   } catch (e) {}
 
   tabViews.delete(tabId);

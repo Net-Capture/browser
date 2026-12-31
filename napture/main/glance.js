@@ -3,6 +3,7 @@
 const { isAuthOrSensitiveUrl, unwrapRedirectUrl } = require('../shared-utils');
 const { getDisplayUrl } = require('./error-pages');
 const { attachLoadFailureHandler } = require('./load-failure');
+const { closeWebContents } = require('./web-contents-teardown');
 
 // Glance: a Zen-style preview overlay drawn inside the browser window.
 //
@@ -820,7 +821,7 @@ function createGlanceController(deps) {
         }
       } catch (e) {}
       try {
-        if (view.webContents && !view.webContents.isDestroyed()) view.webContents.destroy();
+        if (view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
       } catch (e) {}
     }
     try { if (typeof flushSession === 'function') flushSession(guestSession); } catch (e) {}
@@ -1322,7 +1323,7 @@ function createGlanceController(deps) {
       overlayView.setBackgroundColor('#00000000');
     } catch (err) {
       warn('[Glance] Could not create the overlay view:', err && err.message);
-      try { pageView.webContents.destroy(); } catch (e) {}
+      try { closeWebContents(pageView.webContents); } catch (e) {}
       return null;
     }
 
@@ -1400,9 +1401,9 @@ function createGlanceController(deps) {
       }
     } catch (err) {
       warn('[Glance] Could not attach the glance views:', err && err.message);
-      try { pageView.webContents.destroy(); } catch (e) {}
-      try { overlayView.webContents.destroy(); } catch (e) {}
-      if (controlsView) { try { controlsView.webContents.destroy(); } catch (e) {} }
+      try { closeWebContents(pageView.webContents); } catch (e) {}
+      try { closeWebContents(overlayView.webContents); } catch (e) {}
+      if (controlsView) { try { closeWebContents(controlsView.webContents); } catch (e) {} }
       return null;
     }
 

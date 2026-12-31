@@ -6,6 +6,7 @@
 
 const { MIN_TAB_AGE_MS } = require('./memory-manager');
 const { getDisplayUrl } = require('./main/error-pages');
+const { closeWebContents } = require('./main/web-contents-teardown');
 
 const TAB_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -164,6 +165,7 @@ function sleepTabToDisk(context, win, state, tabId, view) {
     getWindowState,
     getActiveStreamingTabId,
     clearMediaForTab,
+    closeTabPopups,
     notifyTabSlept,
     flushSessionData
   } = context;
@@ -285,8 +287,11 @@ function sleepTabToDisk(context, win, state, tabId, view) {
     if (typeof clearMediaForTab === 'function') {
       clearMediaForTab(tabId);
     }
+    if (typeof closeTabPopups === 'function') {
+      try { closeTabPopups(tabId); } catch (e) {}
+    }
 
-    try { wc.destroy(); } catch (e) {}
+    try { closeWebContents(wc); } catch (e) {}
     tabViews.delete(tabId);
     if (typeof flushSessionData === 'function') {
       try { flushSessionData(sessionToFlush); } catch (e) {}

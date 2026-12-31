@@ -3,6 +3,7 @@
 // rather than reimplemented here.
 const blockAi = require('../../block-ai');
 const { getPanelLayoutTheme } = require('../../panel-layout-themes');
+const { closeWebContents } = require('../web-contents-teardown');
 
 module.exports = function registerSettingsIpc(deps) {
   const {
@@ -216,7 +217,7 @@ module.exports = function registerSettingsIpc(deps) {
                 if (state.activeTabId === tabId) {
                   win.contentView.removeChildView(view);
                 }
-                view.webContents.destroy();
+                closeWebContents(view.webContents);
               } catch (err) {}
               tabViews.delete(tabId);
             }

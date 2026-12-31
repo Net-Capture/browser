@@ -121,13 +121,13 @@ describe('tab close wiring', () => {
   const tabsSource = fs.readFileSync(path.resolve(__dirname, '../../napture/main/ipc/tabs.js'), 'utf8');
   const closeHandler = tabsSource.slice(tabsSource.indexOf("ipcMain.on('close-tab'"));
   const stopAt = closeHandler.indexOf('stopTabPlayback(view.webContents)');
-  const destroyAt = closeHandler.indexOf('view.webContents.destroy()');
+  const closeAt = closeHandler.indexOf('closeWebContents(view.webContents)');
   const popupsAt = closeHandler.indexOf('closeTabPopupWindows(tabId)');
 
-  test('a closing tab silences its page before the renderer is destroyed', () => {
+  test('a closing tab silences its page before the renderer is closed', () => {
     expect(stopAt).toBeGreaterThan(-1);
-    expect(destroyAt).toBeGreaterThan(-1);
-    expect(stopAt).toBeLessThan(destroyAt);
+    expect(closeAt).toBeGreaterThan(-1);
+    expect(stopAt).toBeLessThan(closeAt);
   });
 
   test('a closing tab takes the windows it opened with it', () => {
