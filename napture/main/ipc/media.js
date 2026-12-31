@@ -347,6 +347,7 @@ ipcMain.handle('start-media-download', (event, payload) => {
 
     if (outcome === 'completed') {
       record.completed = true;
+      record.seen = false;
       record.cancelled = false;
       record.progress = 100;
       record.timeStr = t('status_just_now');

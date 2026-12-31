@@ -86,7 +86,7 @@ const expectedKeys = {
     ],
     'omnibar-popup-preload.js': [
       'activeWidgetsOverlayHover', 'getHistory', 'getRecentDownloads', 'getSuggestions',
-      'hideOmnibarPopup', 'loadFaviconImage', 'omnibarPopupAction', 'onDownloadUpdated',
+      'hideOmnibarPopup', 'loadFaviconImage', 'markDownloadsSeen', 'omnibarPopupAction', 'onDownloadUpdated',
       'setOmnibarPopupHeight', 'startDragDownload', 'updateSuggestionsOverlay'
     ],
     'context-menu-preload.js': [

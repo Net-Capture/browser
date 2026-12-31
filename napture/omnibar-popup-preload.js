@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   startDragDownload: (itemData) => ipcRenderer.send('start-drag-download', itemData),
   loadFaviconImage: (url) => ipcRenderer.invoke('load-favicon-image', url),
   getRecentDownloads: () => ipcRenderer.invoke('get-recent-downloads'),
+  markDownloadsSeen: () => ipcRenderer.invoke('mark-downloads-seen'),
   onDownloadUpdated: (callback) => subscribe('download-updated', (data) => callback(data)),
   getHistory: (query, limit) => ipcRenderer.invoke('get-history', query, limit),
   getSuggestions: (query) => ipcRenderer.invoke('get-suggestions', query),

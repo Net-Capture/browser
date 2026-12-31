@@ -736,6 +736,9 @@ async function renderDownloadsView() {
     });
   }
 
+  if (window.naptureAPI && window.naptureAPI.markDownloadsSeen) {
+    await window.naptureAPI.markDownloadsSeen();
+  }
   await refreshDownloadsList();
 }
 
@@ -1117,8 +1120,12 @@ document.addEventListener('keydown', (e) => {
 
 // Update downloads dynamically if open
 if (window.naptureAPI && window.naptureAPI.onDownloadUpdated) {
-  window.naptureAPI.onDownloadUpdated(() => {
+  window.naptureAPI.onDownloadUpdated((items) => {
     if (currentPopupType === 'downloads') {
+      const hasUnseen = (items || []).some(i => i && i.completed && !i.cancelled && !i.seen);
+      if (hasUnseen && window.naptureAPI.markDownloadsSeen) {
+        window.naptureAPI.markDownloadsSeen();
+      }
       refreshDownloadsList();
     }
   });

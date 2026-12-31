@@ -2125,6 +2125,7 @@ if (isInternalPage()) {
       deleteHistoryItems: (ids) => ipcRenderer.invoke('delete-history-items', ids),
       clearAllHistory: () => ipcRenderer.invoke('clear-all-history'),
       getRecentDownloads: () => ipcRenderer.invoke('get-recent-downloads'),
+      markDownloadsSeen: () => ipcRenderer.invoke('mark-downloads-seen'),
       // Starts a native drag so a downloaded file can be dropped on the
       // desktop, a file manager or a page.
       startDragDownload: (itemData) => ipcRenderer.send('start-drag-download', itemData),

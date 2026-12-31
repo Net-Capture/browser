@@ -10930,6 +10930,7 @@ app.whenReady().then(async () => {
       activeDownloadItems.delete(downloadId);
       if (state === 'completed') {
         newItem.completed = true;
+        newItem.seen = false;
         newItem.paused = false;
         newItem.timeStr = t('status_just_now');
         try {

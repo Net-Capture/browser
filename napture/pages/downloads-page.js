@@ -141,6 +141,9 @@
       } else {
         allDownloads = [];
       }
+      if (window.naptureAPI && window.naptureAPI.markDownloadsSeen) {
+        window.naptureAPI.markDownloadsSeen();
+      }
       renderDownloads();
     }
 
@@ -715,6 +718,10 @@
     if (window.naptureAPI && window.naptureAPI.onDownloadUpdated) {
       window.naptureAPI.onDownloadUpdated((updatedList) => {
         applyDownloadUpdate(updatedList);
+        const hasUnseen = (updatedList || []).some(d => d && d.completed && !d.cancelled && !d.seen);
+        if (hasUnseen && window.naptureAPI.markDownloadsSeen) {
+          window.naptureAPI.markDownloadsSeen();
+        }
       });
     }
 
