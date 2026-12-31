@@ -161,6 +161,23 @@ module.exports = function registerDownloadIpc(deps) {
     return getDownloadHistory();
   });
 
+  // Opening the downloads list marks completed items as viewed, which clears
+  // the green tint on the downloads icon.
+  ipcMain.handle('mark-downloads-seen', () => {
+    let changed = false;
+    getDownloadHistory().forEach((item) => {
+      if (item && item.completed && !item.cancelled && !item.seen) {
+        item.seen = true;
+        changed = true;
+      }
+    });
+    if (changed) {
+      saveDownloadHistory();
+      broadcastDownloadUpdated();
+    }
+    return true;
+  });
+
   ipcMain.handle('pause-download', (event, id) => {
     const item = activeDownloadItems.get(id);
     if (item && !item.isPaused()) {

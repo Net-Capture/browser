@@ -6747,8 +6747,13 @@ function updateDownloadIconState(items) {
   ].filter(Boolean);
 
   const activeItem = activeDownloads.length > 0 ? activeDownloads[0] : null;
+  // Only a finished download the user has not looked at yet tints the icon.
+  const hasUnseenDownload = (items || []).some(i => i && i.completed && !i.cancelled && !i.seen);
 
   targetBtns.forEach(btn => {
+    // Unseen finished downloads leave the idle icon green; the running progress
+    // icon keeps its own colours while a transfer is active.
+    btn.classList.toggle('is-downloaded', !activeItem && hasUnseenDownload);
     if (!activeItem) {
       // Rebuild the idle icon only when an active download was showing; the
       // idle markup otherwise stays exactly as it was rendered.
@@ -10164,6 +10169,9 @@ if (window.naptureAPI && window.naptureAPI.onToolbarFolderItemClicked) {
 
 // Firefox-Style Omnibar Popups
 function toggleOmnibarDownloadsPopup(btn) {
+  if (window.naptureAPI && window.naptureAPI.markDownloadsSeen) {
+    window.naptureAPI.markDownloadsSeen();
+  }
   let targetBtn = btn;
   if (!targetBtn || (targetBtn.getBoundingClientRect && targetBtn.getBoundingClientRect().width === 0)) {
     targetBtn = document.getElementById('toolbar-downloads-btn') || document.getElementById('downloads-btn') || btn;
@@ -10737,6 +10745,9 @@ loadToolbarState();
 loadSidebarBottomState();
 initializePanelLayout();
 loadExtensionDescriptors();
+// Paint the saved download history so a completed download tints the icon
+// green again after a restart.
+updateDownloadsUI();
 
 // Expose the address-bar/security helpers when the controller is loaded as a
 // module (jsdom tests, static tooling). Browsers have no `module`, so this is

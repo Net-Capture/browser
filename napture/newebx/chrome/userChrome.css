@@ -1219,6 +1219,12 @@ body.dragging-bookmark .shortcuts-grid {
   color: var(--text-secondary, #a9b1d6);
 }
 
+/* Idle downloads icon turns green until the finished download is viewed. */
+#downloads-btn.is-downloaded,
+#toolbar-downloads-btn.is-downloaded {
+  color: var(--nb-success, #28a745) !important;
+}
+
 /* Download Item Action Buttons */
 .download-actions {
   display: flex;

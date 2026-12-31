@@ -461,6 +461,7 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   deleteHistoryItems: (ids) => ipcRenderer.invoke('delete-history-items', ids),
   clearAllHistory: () => ipcRenderer.invoke('clear-all-history'),
   getRecentDownloads: () => ipcRenderer.invoke('get-recent-downloads'),
+  markDownloadsSeen: () => ipcRenderer.invoke('mark-downloads-seen'),
   onDownloadUpdated: (callback) => {
     const subscription = (event, data) => callback(data);
     ipcRenderer.on('download-updated', subscription);
