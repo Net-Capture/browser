@@ -1051,12 +1051,57 @@ function ensureContextMenuOverlay(win, state) {
         el.setAttribute('aria-expanded', 'false');
       });
     }
+    // Safe triangle: when the pointer leaves a row toward its submenu, anything
+    // on the way to the near corners of the submenu panel still counts as on
+    // that row, so crossing a sibling row does not close the submenu.
+    const openSubmenus = [];
+    function pointInTriangle(px, py, a, b, c) {
+      const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+      if (Math.abs(area) < 1e-6) return false;
+      const d1 = (px - b.x) * (a.y - b.y) - (a.x - b.x) * (py - b.y);
+      const d2 = (px - c.x) * (b.y - c.y) - (b.x - c.x) * (py - c.y);
+      const d3 = (px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y);
+      const hasNeg = d1 < 0 || d2 < 0 || d3 < 0;
+      const hasPos = d1 > 0 || d2 > 0 || d3 > 0;
+      return !(hasNeg && hasPos);
+    }
+    function inSafeTriangle(entry, point) {
+      if (!entry || !entry.item || !entry.panel || !point) return false;
+      if (typeof entry.panel.getBoundingClientRect !== 'function' || typeof entry.item.getBoundingClientRect !== 'function') return false;
+      if (entry.panel.classList.contains('is-hidden')) return false;
+      const panelRect = entry.panel.getBoundingClientRect();
+      const itemRect = entry.item.getBoundingClientRect();
+      if (!panelRect.width || !panelRect.height) return false;
+      const side = document.body.getAttribute('data-submenu-side') === 'left' ? 'left' : 'right';
+      // The near edge of the submenu faces the parent row.
+      const edgeX = side === 'left' ? panelRect.right : panelRect.left;
+      const itemEdgeX = side === 'left' ? itemRect.left : itemRect.right;
+      const pivot = entry.lastPoint || { x: itemEdgeX, y: itemRect.top + itemRect.height / 2 };
+      return pointInTriangle(
+        point.x,
+        point.y,
+        pivot,
+        { x: edgeX, y: panelRect.top },
+        { x: edgeX, y: panelRect.bottom }
+      );
+    }
+    function pointerHeadingToSubmenu(rowLevel, item, point) {
+      for (let l = rowLevel; l < openSubmenus.length; l++) {
+        const entry = openSubmenus[l];
+        if (!entry || entry.item === item) continue;
+        if (inSafeTriangle(entry, point)) return true;
+      }
+      return false;
+    }
     function closeFrom(level) {
       for (let l = Math.max(1, level); l <= menuDepthLevels; l++) {
         const panel = panelForLevel(l);
         if (!panel) continue;
         panel.classList.add('is-hidden');
         panel.innerHTML = '';
+      }
+      for (let l = Math.max(0, level - 1); l < openSubmenus.length; l++) {
+        openSubmenus[l] = null;
       }
       clearExpanded();
     }
@@ -1081,6 +1126,7 @@ function ensureContextMenuOverlay(win, state) {
       const parentTop = parentPanel ? parentPanel.offsetTop : 0;
       const maxTop = Math.max(0, window.innerHeight - panel.offsetHeight);
       panel.style.top = Math.max(0, Math.min(parentTop + item.offsetTop, maxTop)) + 'px';
+      openSubmenus[level] = { item: item, panel: panel, lastPoint: null };
       clearExpanded();
       item.setAttribute('aria-expanded', 'true');
     }
@@ -1151,14 +1197,21 @@ function ensureContextMenuOverlay(win, state) {
       menuRoot.addEventListener('pointerover', function(event) {
         const item = event.target.closest('.nb-menu__item');
         if (!item) return;
+        const rowLevel = levelOf(item);
+        const point = { x: event.clientX, y: event.clientY };
+        // Inside the safe triangle the pointer still counts as on the row that
+        // opened its submenu, so leave the open submenu alone.
+        if (pointerHeadingToSubmenu(rowLevel, item, point)) return;
         if (item.classList.contains('is-disabled')) {
-          closeFrom(levelOf(item) + 1);
+          closeFrom(rowLevel + 1);
           return;
         }
         if (item.dataset.submenu !== undefined) {
           openSubmenu(Number(item.dataset.submenu), item);
+          const entry = openSubmenus[rowLevel];
+          if (entry && entry.item === item) entry.lastPoint = point;
         } else {
-          closeFrom(levelOf(item) + 1);
+          closeFrom(rowLevel + 1);
         }
       });
       menuRoot.addEventListener('click', function(event) {
@@ -1277,8 +1330,15 @@ function ensureContextMenuOverlay(win, state) {
     });
     // A menu that appears under the cursor may not emit mouseenter until the
     // pointer moves; any movement inside the menu counts as hovering it.
-    document.addEventListener('pointermove', function() {
+    document.addEventListener('pointermove', function(event) {
       if (hoverCloseEnabled) reportMenuHover(true);
+      const row = event.target && event.target.closest ? event.target.closest('.nb-menu__item') : null;
+      if (!row) return;
+      const level = levelOf(row);
+      const entry = openSubmenus[level];
+      if (entry && entry.item === row) {
+        entry.lastPoint = { x: event.clientX, y: event.clientY };
+      }
     }, { passive: true });
     document.addEventListener('mouseleave', function() {
       // A drag that leaves the menu must keep the menu up until the drop lands.

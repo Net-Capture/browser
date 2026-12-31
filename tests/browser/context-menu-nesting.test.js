@@ -153,6 +153,83 @@ describe('context menu panel indices', () => {
   });
 });
 
+describe('context menu safe triangle', () => {
+  const SIMPLE_MENU = [
+    { label: 'Parent', submenu: [{ label: 'Child A', action: 'a' }, { label: 'Child B', action: 'b' }] },
+    { label: 'Other', submenu: [{ label: 'Other child', action: 'c' }] }
+  ];
+
+  function setRect(element, rect) {
+    element.getBoundingClientRect = () => ({
+      left: rect.left,
+      top: rect.top,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+      width: rect.width,
+      height: rect.height
+    });
+  }
+
+  function pointerOver(window, element, x, y) {
+    element.dispatchEvent(new window.MouseEvent('pointerover', { bubbles: true, clientX: x, clientY: y }));
+  }
+
+  it('keeps a submenu open while the pointer crosses a sibling row inside the triangle', () => {
+    const window = loadOverlay();
+    showMenu(window, SIMPLE_MENU);
+    const parent = rowLabeled(window, 0, 'Parent');
+    const other = rowLabeled(window, 0, 'Other');
+    const panel = panelOf(window, 1);
+    setRect(parent, { left: 0, top: 0, width: 215, height: 28 });
+    setRect(other, { left: 0, top: 28, width: 215, height: 28 });
+    setRect(panel, { left: 219, top: 0, width: 215, height: 60 });
+
+    pointerOver(window, parent, 100, 14);
+    expect(parent.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.textContent).toContain('Child A');
+
+    // The pointer is on the way to the submenu's near corners, so the sibling
+    // row must not steal the hover or close the panel.
+    pointerOver(window, other, 210, 40);
+    expect(other.getAttribute('aria-expanded')).not.toBe('true');
+    expect(panel.classList.contains('is-hidden')).toBe(false);
+    expect(panel.textContent).toContain('Child A');
+  });
+
+  it('switches to a sibling row when the pointer is outside the triangle', () => {
+    const window = loadOverlay();
+    showMenu(window, SIMPLE_MENU);
+    const parent = rowLabeled(window, 0, 'Parent');
+    const other = rowLabeled(window, 0, 'Other');
+    const panel = panelOf(window, 1);
+    setRect(parent, { left: 0, top: 0, width: 215, height: 28 });
+    setRect(other, { left: 0, top: 28, width: 215, height: 28 });
+    setRect(panel, { left: 219, top: 0, width: 215, height: 60 });
+
+    pointerOver(window, parent, 100, 14);
+    pointerOver(window, other, 20, 45);
+    expect(other.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.textContent).toContain('Other child');
+  });
+
+  it('mirrors the triangle when the submenu opens to the left', () => {
+    const window = loadOverlay();
+    const { parentHtml, submenus } = renderMenuHtml(SIMPLE_MENU);
+    window.updateContent(parentHtml, true, null, submenus, 'left', menuDepth(SIMPLE_MENU));
+    const parent = rowLabeled(window, 0, 'Parent');
+    const other = rowLabeled(window, 0, 'Other');
+    const panel = panelOf(window, 1);
+    setRect(parent, { left: 219, top: 0, width: 215, height: 28 });
+    setRect(other, { left: 219, top: 28, width: 215, height: 28 });
+    setRect(panel, { left: 0, top: 0, width: 215, height: 60 });
+
+    pointerOver(window, parent, 320, 14);
+    pointerOver(window, other, 225, 40);
+    expect(other.getAttribute('aria-expanded')).not.toBe('true');
+    expect(panel.classList.contains('is-hidden')).toBe(false);
+  });
+});
+
 describe('context menu nesting', () => {
   it('walks Download Media › Audio › MP3 › quality in the overlay', () => {
     const window = loadOverlay();
