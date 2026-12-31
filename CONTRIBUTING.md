@@ -31,11 +31,11 @@ If you plan a large feature, open an issue first so we can agree on the approach
 
 ## Development setup
 
-1. Fork [nebuff/Napture](https://github.com/nebuff/Napture) and clone your fork:
+1. Fork [Net-Capture/browser](https://github.com/Net-Capture/browser) and clone your fork:
 
 ```bash
-git clone https://github.com/<your-username>/Napture.git
-cd Napture
+git clone https://github.com/<your-username>/browser.git
+cd browser
 ```
 
 2. Install dependencies exactly as CI does:

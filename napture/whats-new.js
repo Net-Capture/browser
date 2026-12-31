@@ -14,8 +14,8 @@ const path = require('path');
 const { renderReleaseNotesMarkdown } = require('./release-notes');
 
 const WHATSNEW_DIR = 'WHATSNEW';
-const REPO_OWNER = 'nebuff';
-const REPO_NAME = 'Napture';
+const REPO_OWNER = 'Net-Capture';
+const REPO_NAME = 'browser';
 const REPO_REF = 'main';
 const REPO_RAW_HOST = 'https://raw.githubusercontent.com';
 const REPO_RAW_BASE = `${REPO_RAW_HOST}/${REPO_OWNER}/${REPO_NAME}/${REPO_REF}`;
@@ -195,6 +195,60 @@ function getWhatsNew(version, options) {
   return result;
 }
 
+function parseReleaseVersion(value) {
+  const match = normalizeVersion(value).match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/);
+  if (!match) return null;
+  return {
+    parts: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] || ''
+  };
+}
+
+function compareReleaseVersions(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a.parts[i] !== b.parts[i]) return a.parts[i] - b.parts[i];
+  }
+  // A stable release sorts above a prerelease of the same version.
+  if (a.prerelease === b.prerelease) return 0;
+  if (!a.prerelease) return 1;
+  if (!b.prerelease) return -1;
+  return a.prerelease < b.prerelease ? -1 : 1;
+}
+
+// The dev console preview falls back to the newest bundled announcement when
+// the running version has no directory of its own (for example after a version
+// bump that has not added release notes yet).
+function findLatestWhatsNewVersion(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const root = resolveWhatsNewRoot(opts.root);
+  let entries;
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch (e) {
+    return '';
+  }
+  let bestName = '';
+  let bestVersion = null;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const parsed = parseReleaseVersion(entry.name);
+    if (!parsed) continue;
+    const versionDir = resolveVersionDirectory(root, entry.name);
+    const markdownPath = versionDir ? findMarkdownFile(versionDir.path) : null;
+    if (!markdownPath) continue;
+    try {
+      if (!fs.readFileSync(markdownPath, 'utf8').trim()) continue;
+    } catch (e) {
+      continue;
+    }
+    if (!bestVersion || compareReleaseVersions(parsed, bestVersion) > 0) {
+      bestName = entry.name;
+      bestVersion = parsed;
+    }
+  }
+  return bestName;
+}
+
 // The popup opens by itself only for content the user has not dismissed yet.
 // Once dismissed, the sidebar card carries the same announcement until the user
 // dismisses that too; both states are stored per version.
@@ -223,5 +277,6 @@ module.exports = {
   normalizeGithubImageUrl,
   createImageResolver,
   getWhatsNew,
+  findLatestWhatsNewVersion,
   resolveWhatsNewState
 };

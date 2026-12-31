@@ -258,3 +258,24 @@ describe('shared-utils', () => {
     });
   });
 });
+
+describe('resolveAddressInput', () => {
+  const { resolveAddressInput } = require('../../napture/shared-utils');
+
+  test('keeps full URLs and adds https to bare domains', () => {
+    expect(resolveAddressInput('https://example.com/a?b=1', 'duckduckgo')).toBe('https://example.com/a?b=1');
+    expect(resolveAddressInput('example.com', 'duckduckgo')).toBe('https://example.com');
+    expect(resolveAddressInput('localhost:3000/path', 'duckduckgo')).toBe('https://localhost:3000/path');
+    expect(resolveAddressInput('127.0.0.1:8080', 'duckduckgo')).toBe('https://127.0.0.1:8080');
+    expect(resolveAddressInput('about:blank', 'duckduckgo')).toBe('about:blank');
+    expect(resolveAddressInput('welcome', 'duckduckgo')).toBe('napture://welcome');
+  });
+
+  test('turns other text into a search with the chosen engine', () => {
+    expect(resolveAddressInput('hello world', 'duckduckgo')).toBe('https://duckduckgo.com/?q=hello%20world');
+    expect(resolveAddressInput('hello world', 'google')).toBe('https://google.com/search?q=hello%20world');
+    expect(resolveAddressInput('hello', 'bing')).toBe('https://www.bing.com/search?q=hello');
+    expect(resolveAddressInput('hello', 'unknown')).toBe('https://duckduckgo.com/?q=hello');
+    expect(resolveAddressInput('   ', 'google')).toBe('');
+  });
+});

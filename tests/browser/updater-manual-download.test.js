@@ -28,7 +28,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
 const INSTALLER = 'napture-0.22.7-beta-x86_64-linux.rpm';
-const INSTALLER_URL = `https://github.com/nebuff/Napture/releases/download/v0.22.7-beta/${INSTALLER}`;
+const INSTALLER_URL = `https://github.com/Net-Capture/browser/releases/download/v0.22.7-beta/${INSTALLER}`;
 const MANUAL_RESULT = {
   updateAvailable: true,
   manual: true,
@@ -38,7 +38,7 @@ const MANUAL_RESULT = {
   installer_name: INSTALLER,
   installer_size: 104857600,
   last_download_speed_bps: 10485760,
-  release_url: 'https://github.com/nebuff/Napture/releases'
+  release_url: 'https://github.com/Net-Capture/browser/releases'
 };
 
 describe('sanitizeInstallerName', () => {
@@ -226,7 +226,7 @@ describe('settings Download button', () => {
   });
 
   test('a release with no package still opens the release page instead', async () => {
-    const releaseUrl = 'https://github.com/nebuff/Napture/releases';
+    const releaseUrl = 'https://github.com/Net-Capture/browser/releases';
     const api = makeApi({
       checkForUpdates: jest.fn(() => Promise.resolve({
         updateAvailable: true,
@@ -277,7 +277,7 @@ describe('settings Download button', () => {
         manual: false,
         version: '0.24.0',
         install_action: 'extract',
-        download_url: 'https://github.com/nebuff/Napture/releases/download/v0.24.0/napture-update.zip',
+        download_url: 'https://github.com/Net-Capture/browser/releases/download/v0.24.0/napture-update.zip',
         download_size: 1048576,
         release_notes: 'Background download',
         background_download: { state: 'downloading', version: '0.24.0', percent: 45 }

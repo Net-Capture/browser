@@ -1653,6 +1653,7 @@ function showTabContextMenu(e, targetType, targetId, tabData = null) {
     }
 
     if (targetType === 'regular') {
+      menuItems.push({ label: t('move_to_mini_napture'), action: 'move-to-mini', enabled: canOpen });
       menuItems.push({ label: t('close_tab_title'), action: 'close-tab' });
       menuItems.push({ label: t('close_other_tabs'), action: 'close-other-tabs' });
     }
@@ -2204,6 +2205,21 @@ function handleContextAction(action, payload) {
     } else if (typeof window !== 'undefined' && window.naptureAPI && window.naptureAPI.openSettingsWindow) {
       window.naptureAPI.openSettingsWindow({ section: 'containers' });
     }
+  } else if (action === 'move-to-mini') {
+    const url = target.data && target.data.url;
+    const api = typeof window !== 'undefined' ? window.naptureAPI : null;
+    if (!url || !api || typeof api.openMiniWindow !== 'function') return;
+    const closeMovedTab = () => {
+      if (target.type === 'regular' && typeof closeTab === 'function') closeTab(target.id);
+    };
+    try {
+      const result = api.openMiniWindow({ url, containerId: target.data.containerId });
+      if (result && typeof result.then === 'function') {
+        result.then((opened) => { if (opened !== false) closeMovedTab(); }).catch(() => {});
+      } else if (result !== false) {
+        closeMovedTab();
+      }
+    } catch (e) {}
   } else if (action === 'close-tab') {
     const tabToClose = (target.type === 'regular') ? target.id : (target.data && target.data.tabId);
     if (tabToClose && typeof closeTab === 'function') {

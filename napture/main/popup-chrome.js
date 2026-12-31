@@ -3,7 +3,7 @@
 // Geometry for real popup windows: a slim mini toolbar at the top and the page
 // below it, inset so the window's dynamic background shows around the page card.
 
-const POPUP_TOOLBAR_HEIGHT = 42;
+const POPUP_TOOLBAR_HEIGHT = 44;
 const POPUP_PAGE_INSETS = Object.freeze({ left: 4, top: 4, right: 12, bottom: 12 });
 const POPUP_PAGE_RADIUS = 12;
 // Extra height the toolbar view borrows while the site-information card is
@@ -13,6 +13,9 @@ const POPUP_POPOVER_EXTRA_HEIGHT = 200;
 const POPUP_FALLBACK_BACKGROUND = '#171720';
 const POPUP_MIN_WIDTH = 320;
 const POPUP_MIN_HEIGHT = 240;
+// Default dev mini window size. Only the link bar inside it is compact.
+const POPUP_DEFAULT_WIDTH = 520;
+const POPUP_DEFAULT_HEIGHT = 640;
 
 function normalizeContentBounds(bounds) {
   const source = bounds && typeof bounds === 'object' ? bounds : {};
@@ -55,6 +58,8 @@ module.exports = {
   POPUP_FALLBACK_BACKGROUND,
   POPUP_MIN_WIDTH,
   POPUP_MIN_HEIGHT,
+  POPUP_DEFAULT_WIDTH,
+  POPUP_DEFAULT_HEIGHT,
   popupToolbarBounds,
   popupPageBounds
 };

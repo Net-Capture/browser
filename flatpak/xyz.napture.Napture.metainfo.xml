@@ -24,8 +24,8 @@
   </description>
   <launchable type="desktop-id">xyz.napture.Napture.desktop</launchable>
   <url type="homepage">https://napture.xyz</url>
-  <url type="bugtracker">https://github.com/nebuff/Napture/issues</url>
-  <url type="vcs-browser">https://github.com/nebuff/Napture</url>
+  <url type="bugtracker">https://github.com/Net-Capture/browser/issues</url>
+  <url type="vcs-browser">https://github.com/Net-Capture/browser</url>
   <screenshots>
     <screenshot type="default">
       <caption>Napture with its sidebar, tab bar and start page</caption>

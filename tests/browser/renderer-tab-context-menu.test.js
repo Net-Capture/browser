@@ -60,6 +60,7 @@ beforeEach(() => {
   window.naptureAPI.switchTab = jest.fn();
   window.naptureAPI.closeTab = jest.fn();
   window.naptureAPI.toggleMuteTab = jest.fn();
+  window.naptureAPI.openMiniWindow = jest.fn(() => Promise.resolve(true));
   window.customBookmarks = [];
   clipboardWriteText = jest.fn(() => Promise.resolve());
   Object.defineProperty(window.navigator, 'clipboard', {
@@ -99,6 +100,41 @@ describe('Tab context menu actions', () => {
       duplicated.id,
       'https://duplicate.example/page'
     );
+  });
+
+  it('offers Move to Mini Napture for a tab and moves it out of the window', async () => {
+    renderer.createTab('napture://welcome', true);
+    const targetId = renderer.createTab('https://mini.example/page', true);
+    const miniItem = menuAction(openMenuFor(targetId), 'move-to-mini');
+
+    expect(miniItem).toBeDefined();
+    expect(miniItem.label).toBe('Move to Mini Napture');
+    expect(miniItem.enabled).toBe(true);
+
+    sendTabContextMenuAction('move-to-mini', miniItem.payload);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(window.naptureAPI.openMiniWindow).toHaveBeenCalledWith({
+      url: 'https://mini.example/page',
+      containerId: 'none'
+    });
+    expect(window.naptureAPI.closeTab).toHaveBeenCalledWith(targetId);
+    expect(window.tabs.some((tab) => tab.id === targetId)).toBe(false);
+  });
+
+  it('keeps the tab when the mini window does not open', async () => {
+    renderer.createTab('napture://welcome', true);
+    const targetId = renderer.createTab('https://mini.example/fail', true);
+    window.naptureAPI.openMiniWindow = jest.fn(() => Promise.resolve(false));
+    const miniItem = menuAction(openMenuFor(targetId), 'move-to-mini');
+
+    sendTabContextMenuAction('move-to-mini', miniItem.payload);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(window.naptureAPI.closeTab).not.toHaveBeenCalled();
+    expect(window.tabs.some((tab) => tab.id === targetId)).toBe(true);
   });
 
   it('toggles mute for the tab through the preload bridge', () => {

@@ -111,8 +111,8 @@ describe('update signature verification', () => {
   });
 
   test('drops a query string from the download URL', () => {
-    expect(signatureUrlFor('https://github.com/nebuff/Napture/releases/download/v1.0.0/napture-1.0.0-x64-linux.AppImage?download=1'))
-      .toBe('https://github.com/nebuff/Napture/releases/download/v1.0.0/napture-1.0.0-x64-linux.AppImage.sig');
+    expect(signatureUrlFor('https://github.com/Net-Capture/browser/releases/download/v1.0.0/napture-1.0.0-x64-linux.AppImage?download=1'))
+      .toBe('https://github.com/Net-Capture/browser/releases/download/v1.0.0/napture-1.0.0-x64-linux.AppImage.sig');
     expect(signatureUrlFor('https://example.test/pkg?token=abc#frag'))
       .toBe('https://example.test/pkg.sig');
   });

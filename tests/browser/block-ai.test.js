@@ -254,7 +254,7 @@ describe('Block AI per-site IPC', () => {
       blocking: true
     });
 
-    const unsupported = setup({}, { url: 'https://github.com/nebuff/Napture' });
+    const unsupported = setup({}, { url: 'https://github.com/Net-Capture/browser' });
     expect(unsupported.stateHandler(null)).toEqual({
       ok: true,
       host: 'github.com',

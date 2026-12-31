@@ -9,6 +9,8 @@ const {
   POPUP_TOOLBAR_HEIGHT,
   POPUP_PAGE_RADIUS,
   POPUP_POPOVER_EXTRA_HEIGHT,
+  POPUP_DEFAULT_WIDTH,
+  POPUP_DEFAULT_HEIGHT,
   popupToolbarBounds,
   popupPageBounds
 } = require('../../napture/main/popup-chrome');
@@ -101,6 +103,7 @@ describe('popup mini toolbar theme', () => {
 
 describe('popup mini toolbar layout', () => {
   test('places the slim toolbar at the top and the page below it', () => {
+    const css = read('napture/renderer/popup-chrome.css');
     const content = { x: 0, y: 0, width: 600, height: 700 };
     expect(popupToolbarBounds(content, false)).toEqual({
       x: 0,
@@ -115,6 +118,18 @@ describe('popup mini toolbar layout', () => {
       height: 700 - POPUP_TOOLBAR_HEIGHT - 4 - 12
     });
     expect(POPUP_PAGE_RADIUS).toBe(12);
+    expect(POPUP_TOOLBAR_HEIGHT).toBe(44);
+    expect(css).toContain('height: 44px;');
+    expect(css).toContain('flex: 0 1 300px;');
+    expect(css).toContain('width: 300px;');
+    expect(css).toContain('height: 36px;');
+    expect(css).toContain('.popup-address-input');
+    expect(css).toContain('.popup-address-suggestions');
+  });
+
+  test('keeps the mini window at its default size', () => {
+    expect(POPUP_DEFAULT_WIDTH).toBe(520);
+    expect(POPUP_DEFAULT_HEIGHT).toBe(640);
   });
 
   test('lets the toolbar view extend for the site-information card', () => {
@@ -141,12 +156,14 @@ describe('popup mini toolbar files', () => {
     expect(html).toContain('id="popup-security"');
     expect(html).toContain('id="popup-address-host"');
     expect(html).toContain('id="popup-address-path"');
+    expect(html).toContain('id="popup-address-input"');
+    expect(html).toContain('id="popup-address-suggestions"');
     expect(html).toContain('id="popup-security-card"');
     expect(html).toContain('id="popup-security-status"');
     expect(html).toContain('id="popup-security-url"');
     expect(html).toContain('popup-chrome-theme.js');
     expect(html).toContain('site-palette.js');
-    expect(html).not.toMatch(/download|bookmark|three[- ]dot|page-actions|address-input/i);
+    expect(html).not.toMatch(/download|bookmark|three[- ]dot|page-actions/i);
   });
 
   test('styles the toolbar with the dynamic background in light and dark themes', () => {
@@ -177,9 +194,28 @@ describe('popup mini toolbar files', () => {
     expect(preload).toContain("'popup-chrome:popover'");
   });
 
+  test('makes the address bar editable, searchable and suggested', () => {
+    expect(html).toContain('id="popup-address-input"');
+    expect(html).toContain('placeholder="Search or type URL..."');
+    expect(html).toContain('id="popup-address-suggestions"');
+    expect(renderer).toContain('function showAddressInput()');
+    expect(renderer).toContain('function submitAddressValue(raw)');
+    expect(renderer).toContain('api.navigate(value)');
+    expect(renderer).toContain("key === 'Enter'");
+    expect(renderer).toContain("key === 'ArrowDown'");
+    expect(renderer).toContain('api.getSuggestions(typed)');
+    expect(renderer).toContain('renderAddressSuggestions');
+    expect(preload).toContain("'popup-chrome:navigate'");
+    expect(preload).toContain("'get-suggestions'");
+    expect(main).toContain("ipcMain.on('popup-chrome:navigate'");
+    expect(main).toContain('resolveAddressInput(rawValue, engine)');
+    expect(main).toContain("getSetting('searchEngine', 'duckduckgo')");
+  });
+
   test('matches popup view backgrounds and resizes without repaint churn', () => {
     expect(main).toContain('function setPopupChromeViewBackground(view, color)');
     expect(main).toContain('function updatePopupChromeBackground(record)');
+    expect(main).toContain('setPopupChromeViewBackground(record.backdropView, background);');
     expect(main).toContain('setPopupChromeViewBackground(record.pageView, background);');
     expect(main).toContain("setPopupChromeViewBackground(record.toolbarView, record.popoverOpen ? '#00000000' : background);");
     expect(main).toContain('setPopupChromeViewBackground(pageView, POPUP_FALLBACK_BACKGROUND);');

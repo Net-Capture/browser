@@ -76,6 +76,8 @@ function createDevConsoleHandlers(deps) {
     getWhatsNewPreviewInfo,
     openWhatsNewWindow,
     closeWhatsNewWindow,
+    openMiniWindow,
+    closeMiniWindow,
     openOnboardingWindow,
     closeOnboardingWindow,
     openTutorial,
@@ -322,6 +324,26 @@ function createDevConsoleHandlers(deps) {
       ];
     },
 
+    'miniWindow:set': ({ value }) => {
+      let enabled;
+      if (value === 'toggle') enabled = !devState.miniWindow;
+      else if (value === 'true' || value === 'on') enabled = true;
+      else if (value === 'false' || value === 'off') enabled = false;
+      else return ['Usage: miniWindow:true|false|toggle'];
+
+      if (!enabled) {
+        devState.miniWindow = false;
+        const closed = typeof closeMiniWindow === 'function' ? closeMiniWindow() : 0;
+        return [closed > 0 ? 'Mini Napture window closed.' : 'No mini Napture window was open.'];
+      }
+
+      if (typeof openMiniWindow !== 'function') return ['The mini Napture window is unavailable.'];
+      const win = openMiniWindow();
+      if (!win) return ['Could not open the mini Napture window.'];
+      devState.miniWindow = true;
+      return ['Mini Napture window opened.'];
+    },
+
     'onboarding:set': ({ action }) => {
       if (action === 'open' || action === 'reset') {
         if (typeof openOnboardingWindow !== 'function') return ['The setup window is unavailable.'];
@@ -422,6 +444,7 @@ function createDevConsoleHandlers(deps) {
       '  fake update:    ' + (devState.fakeUpdateVersion || 'none'),
       '  layout bounds:  ' + (devState.layoutBounds ? 'on' : 'off'),
       '  what\'s new:     ' + (devState.whatsNew ? 'previewing' : 'off'),
+      '  mini window:    ' + (devState.miniWindow ? 'open' : 'off'),
       '  onboarding:     ' + (typeof getSetting === 'function' && getSetting('onboardingComplete', true) === false ? 'pending (opens on next launch)' : 'complete'),
       '  sync server:    ' + (syncEngine && typeof syncEngine.getServerUrl === 'function'
         ? syncEngine.getServerUrl() + (typeof syncEngine.getServerUrlOverride === 'function' && syncEngine.getServerUrlOverride() ? ' (dev override)' : '')
@@ -435,6 +458,8 @@ function createDevConsoleHandlers(deps) {
       if (typeof clearDevUpdate === 'function') clearDevUpdate();
       devState.whatsNew = false;
       if (typeof closeWhatsNewWindow === 'function') closeWhatsNewWindow();
+      devState.miniWindow = false;
+      if (typeof closeMiniWindow === 'function') closeMiniWindow();
       if (syncEngine && typeof syncEngine.setServerUrlOverride === 'function') syncEngine.setServerUrlOverride('');
       devState.widgets.clear();
       broadcastMediaState({ tabId: DEV_MEDIA_TAB_ID, state: 'stopped', mediaInfo: null });

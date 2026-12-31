@@ -190,7 +190,7 @@ describe('page-actions menu model', () => {
     expect(aiOn.accelerator).toBe('On');
 
     const unsupported = pageActions.buildPageActionsMenu({
-      url: 'https://github.com/nebuff/Napture',
+      url: 'https://github.com/Net-Capture/browser',
       containers,
       currentContainerId: 'none'
     });

@@ -318,6 +318,7 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   readClipboardText: () => ipcRenderer.invoke('clipboard:read-text'),
   openShortcutsWindow: () => ipcRenderer.send('open-shortcuts-window'),
   openNewWindow: () => ipcRenderer.send('open-new-window'),
+  openMiniWindow: (options) => ipcRenderer.invoke('mini-window:open', options),
   openAboutWindow: () => ipcRenderer.send('open-about-window'),
   openSettingsWindow: (options) => ipcRenderer.send('open-settings-window', options),
   onSettingsNavigate: (callback) => {
