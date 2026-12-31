@@ -167,10 +167,12 @@ function sleepTabToDisk(context, win, state, tabId, view) {
     clearMediaForTab,
     closeTabPopups,
     notifyTabSlept,
-    flushSessionData
+    flushSessionData,
+    getTabContainerId,
+    releaseContainerExtensions
   } = context;
 
-  if (!view || !view.webContents || view.webContents.isDestroyed() || view._isArchiving) return Promise.resolve();
+  if (!view || !view.webContents || view.webContents.isDestroyed() || view._isArchiving || view._naptureFrozen) return Promise.resolve();
   const archiveFile = getArchiveFilePath(context, tabId);
   if (!archiveFile) return Promise.resolve();
   // Defensive guard for direct callers: never archive a tab that was used
@@ -296,6 +298,9 @@ function sleepTabToDisk(context, win, state, tabId, view) {
     if (typeof flushSessionData === 'function') {
       try { flushSessionData(sessionToFlush); } catch (e) {}
     }
+    if (typeof releaseContainerExtensions === 'function' && typeof getTabContainerId === 'function') {
+      try { releaseContainerExtensions(getTabContainerId(tabId)); } catch (e) {}
+    }
   }).catch(() => {
     view._isArchiving = false;
   });
@@ -340,6 +345,9 @@ async function runMemorySaver(context, { forcedPressure = null } = {}) {
 
         const view = tabViews.get(tabId);
         if (!view || !view.webContents || view.webContents.isDestroyed()) continue;
+        // A frozen tab is already paused for memory pressure without losing
+        // its live page state; never archive it behind the user's back.
+        if (view._naptureFrozen) continue;
 
         const lastActiveAt = Number(view._lastActiveAt || 0);
         const createdAt = Number(view._createdAt || 0);

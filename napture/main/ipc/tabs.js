@@ -56,6 +56,7 @@ module.exports = function registerTabIpc(deps) {
     path,
     presentTabView,
     rehydrateArchivedTab,
+    releaseContainerExtensions,
     rememberTabContainer,
     replenishViewPool,
     resizeActiveView,
@@ -74,15 +75,37 @@ module.exports = function registerTabIpc(deps) {
     tabFavicons,
     tabThemeColors,
     tabViews,
+    unfreezeTab,
     zoomPercentFor,
     getCachedMediaInfo,
     setCachedMediaInfo,
     getLastActiveMediaTabId,
     setLastActiveMediaTabId,
     getActiveStreamingTabId,
-    isWarmWindowReady
+    isWarmWindowReady,
+    whenContainerExtensionsReady
   } = deps;
 
+  // A container session loads its extension copies when it is first used. Hold
+  // the first page load until they are ready so content scripts run on that
+  // document too; if loading fails, open the page anyway.
+  function runWhenContainerExtensionsReady(containerId, fn) {
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      try { fn(); } catch (e) {}
+    };
+    if (typeof whenContainerExtensionsReady !== 'function') {
+      run();
+      return;
+    }
+    try {
+      Promise.resolve(whenContainerExtensionsReady(containerId)).then(run, run);
+    } catch (e) {
+      run();
+    }
+  }
 ipcMain.on('create-tab', (event, { tabId, url, defer, title, containerId, activate }) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   const state = getWindowState(win);
@@ -145,8 +168,11 @@ ipcMain.on('create-tab', (event, { tabId, url, defer, title, containerId, activa
   setupTabView(view, tabId, win);
   view._lastActiveAt = Date.now();
 
-  // Load the initial page
-  view.webContents.loadURL(url);
+  // Load the initial page once this container's extension copies are ready.
+  runWhenContainerExtensionsReady(tabContainerId, () => {
+    if (tabViews.get(tabId) !== view || !view.webContents || view.webContents.isDestroyed()) return;
+    view.webContents.loadURL(url);
+  });
 });
 
 ipcMain.on('warmup-tab', (event, { tabId, url }) => {
@@ -175,16 +201,20 @@ ipcMain.on('warmup-tab', (event, { tabId, url }) => {
       view._isWarmingUp = false;
     });
 
-    const archiveFile = getArchiveFilePath({ path, getArchivePath }, tabId);
-    if (archiveFile && fs.existsSync(archiveFile)) {
-      rehydrateArchivedTab(view, tabId, url);
-    } else {
-      view.webContents.loadURL(url);
-    }
+    runWhenContainerExtensionsReady(warmContainerId, () => {
+      if (tabViews.get(tabId) !== view || !view.webContents || view.webContents.isDestroyed()) return;
+      const archiveFile = getArchiveFilePath({ path, getArchivePath }, tabId);
+      if (archiveFile && fs.existsSync(archiveFile)) {
+        rehydrateArchivedTab(view, tabId, url);
+      } else {
+        view.webContents.loadURL(url);
+      }
+    });
   }
 
-  // Preemptively wake up frozen view
-  if (view && view.webContents) {
+  // Preemptively wake up a warm view. A frozen tab stays frozen until the user
+  // actually selects it; hovering must not undo the memory saving.
+  if (view && view.webContents && !view._naptureFrozen) {
     try {
       setViewBackgroundThrottled(view, false);
       view.webContents.setAudioMuted(false);
@@ -388,6 +418,15 @@ ipcMain.on('switch-tab', (event, payload) => {
     state.tabs.add(tabId);
   }
 
+  // Resume a frozen background tab before it is shown or receives input. The
+  // page keeps all of its state; it does not reload.
+  if (typeof unfreezeTab === 'function') {
+    const switchedView = tabViews.get(tabId);
+    if (switchedView && switchedView._naptureFrozen) {
+      try { unfreezeTab(switchedView); } catch (e) {}
+    }
+  }
+
   // Activating a slept tab hydrates it below from its archive (or URL).
   state.sleptTabs.delete(tabId);
   state.sleepingTabInfo.delete(tabId);
@@ -459,15 +498,18 @@ ipcMain.on('switch-tab', (event, payload) => {
     if (shopInstaller && shopInstaller.handleShopNavigationUrl(win, targetUrl)) {
       targetUrl = 'napture://welcome';
     }
-    const archiveFile = getArchiveFilePath({ path, getArchivePath }, tabId);
-    if (archiveFile && fs.existsSync(archiveFile)) {
-      rehydrateArchivedTab(newActiveView, tabId, targetUrl);
-    } else {
-      newActiveView.webContents.once('did-finish-load', () => {
-          newActiveView.webContents.executeJavaScript(`if (typeof window.__naptureResume === "function") window.__naptureResume(${JSON.stringify(tabId)});`).catch(()=>{});
-      });
-      newActiveView.webContents.loadURL(targetUrl);
-    }
+    runWhenContainerExtensionsReady(tabContainerId, () => {
+      if (tabViews.get(tabId) !== newActiveView || !newActiveView.webContents || newActiveView.webContents.isDestroyed()) return;
+      const archiveFile = getArchiveFilePath({ path, getArchivePath }, tabId);
+      if (archiveFile && fs.existsSync(archiveFile)) {
+        rehydrateArchivedTab(newActiveView, tabId, targetUrl);
+      } else {
+        newActiveView.webContents.once('did-finish-load', () => {
+            newActiveView.webContents.executeJavaScript(`if (typeof window.__naptureResume === "function") window.__naptureResume(${JSON.stringify(tabId)});`).catch(()=>{});
+        });
+        newActiveView.webContents.loadURL(targetUrl);
+      }
+    });
   } else if (newActiveView && newActiveView.webContents) {
     // Resume frozen view
     try {
@@ -746,6 +788,7 @@ ipcMain.on('close-tab', (event, tabId) => {
   syncMediaStateToWindows();
   broadcastMediaState({ tabId, state: 'stopped', mediaInfo: null });
 
+  const closedContainerId = getTabContainerId(tabId);
   tabFavicons.delete(tabId);
   tabThemeColors.delete(tabId);
   tabContainers.delete(tabId);
@@ -769,6 +812,9 @@ ipcMain.on('close-tab', (event, tabId) => {
     const archiveFile = getArchiveFilePath({ path, getArchivePath }, tabId);
     if (archiveFile) {
       try { fs.unlinkSync(archiveFile); } catch (e) {}
+    }
+    if (typeof releaseContainerExtensions === 'function') {
+      try { releaseContainerExtensions(closedContainerId); } catch (e) {}
     }
     return;
   }
@@ -794,6 +840,9 @@ ipcMain.on('close-tab', (event, tabId) => {
   } catch (e) {}
 
   tabViews.delete(tabId);
+  if (typeof releaseContainerExtensions === 'function') {
+    try { releaseContainerExtensions(closedContainerId); } catch (e) {}
+  }
 });
 
 ipcMain.on('navigate', (event, url) => {
@@ -841,8 +890,16 @@ ipcMain.on('navigate', (event, url) => {
     resizeActiveView(win);
   }
   if (activeView && !activeView.webContents.isDestroyed()) {
-    activeView.webContents.loadURL(url).catch(err => {
-      console.error(`Failed to load URL: ${url}`, err);
+    if (typeof unfreezeTab === 'function' && activeView._naptureFrozen) {
+      try { unfreezeTab(activeView); } catch (e) {}
+    }
+    const viewToNavigate = activeView;
+    const navContainerId = state.activeTabId ? getTabContainerId(state.activeTabId) : null;
+    runWhenContainerExtensionsReady(navContainerId, () => {
+      if (!viewToNavigate.webContents || viewToNavigate.webContents.isDestroyed()) return;
+      viewToNavigate.webContents.loadURL(url).catch(err => {
+        console.error(`Failed to load URL: ${url}`, err);
+      });
     });
   }
 });
