@@ -83,7 +83,7 @@ modules:
       # Local builds take the current git checkout. For Flathub, replace this
       # entry with:
       # - type: git
-      #   url: https://github.com/nebuff/Napture.git
+      #   url: https://github.com/Net-Capture/browser.git
       #   commit: <full commit sha>
       - type: dir
         path: ..

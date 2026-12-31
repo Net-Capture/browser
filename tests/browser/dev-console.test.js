@@ -36,6 +36,7 @@ describe('dev console parsing and help', () => {
     expect(help).toContain('popup:open:microphoneAsk');
     expect(help).toContain('widget:multiMedia:playing:true');
     expect(help).toContain('whatsNew:true');
+    expect(help).toContain('miniWindow:true');
     expect(help).toContain('onboarding:reset');
     expect(help).toContain('tutorial:open');
   });
@@ -46,6 +47,7 @@ describe('dev console parsing and help', () => {
     expect(parseDevConsoleLine('layoutBounds:?')).toEqual({ kind: 'group-help', group: 'layoutBounds' });
     expect(parseDevConsoleLine('popup:?')).toEqual({ kind: 'group-help', group: 'popup' });
     expect(parseDevConsoleLine('whatsNew:?')).toEqual({ kind: 'group-help', group: 'whatsNew' });
+    expect(parseDevConsoleLine('miniWindow:?')).toEqual({ kind: 'group-help', group: 'miniWindow' });
     expect(parseDevConsoleLine('onboarding:?')).toEqual({ kind: 'group-help', group: 'onboarding' });
   });
 
@@ -95,6 +97,24 @@ describe('dev console parsing and help', () => {
     expect(parseDevConsoleLine('whatsNew:toggle')).toEqual({
       kind: 'command',
       key: 'whatsNew:set',
+      args: { action: 'toggle', value: 'toggle' }
+    });
+  });
+
+  test('miniWindow accepts true, false and toggle', () => {
+    expect(parseDevConsoleLine('miniWindow:true')).toEqual({
+      kind: 'command',
+      key: 'miniWindow:set',
+      args: { action: 'true', value: 'true' }
+    });
+    expect(parseDevConsoleLine('miniWindow:false')).toEqual({
+      kind: 'command',
+      key: 'miniWindow:set',
+      args: { action: 'false', value: 'false' }
+    });
+    expect(parseDevConsoleLine('miniWindow:toggle')).toEqual({
+      kind: 'command',
+      key: 'miniWindow:set',
       args: { action: 'toggle', value: 'toggle' }
     });
   });
@@ -190,7 +210,7 @@ describe('dev console parsing and help', () => {
       dev: true
     });
     expect(result.release_notes).toContain('Simulated update 0.24.6');
-    expect(result.release_url).toMatch(/^https:\/\/github\.com\/nebuff\/Napture\/releases$/);
+    expect(result.release_url).toMatch(/^https:\/\/github\.com\/Net-Capture\/browser\/releases$/);
   });
 
   test('the prompt presets cover every documented popup name', () => {
@@ -227,12 +247,14 @@ function makeHandlerDeps() {
   const clearDevUpdate = jest.fn();
   const requestSitePermissionDecision = jest.fn(async () => true);
   const cancelActivePermissionPrompt = jest.fn();
-  const devState = { fakeUpdateVersion: null, layoutBounds: false, whatsNew: false, widgets: new Set() };
+  const devState = { fakeUpdateVersion: null, layoutBounds: false, whatsNew: false, miniWindow: false, widgets: new Set() };
   const settings = { onboardingComplete: true };
   const setSetting = jest.fn((key, value) => { settings[key] = value; });
   const getSetting = (key, fallback) => (key in settings ? settings[key] : fallback);
   const openWhatsNewWindow = jest.fn(() => true);
   const closeWhatsNewWindow = jest.fn(() => true);
+  const openMiniWindow = jest.fn(() => ({ isDestroyed: () => false }));
+  const closeMiniWindow = jest.fn(() => 1);
   const openOnboardingWindow = jest.fn(() => true);
   const closeOnboardingWindow = jest.fn(() => true);
   const openTutorial = jest.fn(() => true);
@@ -260,6 +282,8 @@ function makeHandlerDeps() {
     getWhatsNewPreviewInfo,
     openWhatsNewWindow,
     closeWhatsNewWindow,
+    openMiniWindow,
+    closeMiniWindow,
     openOnboardingWindow,
     closeOnboardingWindow,
     openTutorial,
@@ -282,6 +306,8 @@ function makeHandlerDeps() {
     cancelActivePermissionPrompt,
     openWhatsNewWindow,
     closeWhatsNewWindow,
+    openMiniWindow,
+    closeMiniWindow,
     openOnboardingWindow,
     closeOnboardingWindow,
     openTutorial,
@@ -481,6 +507,64 @@ describe('dev console main-process commands', () => {
     expect(closed.join(' ')).toContain('Closed the permission prompt');
   });
 
+  test('miniWindow:true opens a mini window and false or toggle closes it', async () => {
+    const deps = makeHandlerDeps();
+    const opened = await deps.handlers['miniWindow:set']({ value: 'true' });
+
+    expect(deps.openMiniWindow).toHaveBeenCalledTimes(1);
+    expect(deps.devState.miniWindow).toBe(true);
+    expect(opened.join(' ')).toContain('Mini Napture window opened');
+
+    const closed = await deps.handlers['miniWindow:set']({ value: 'false' });
+    expect(deps.closeMiniWindow).toHaveBeenCalledTimes(1);
+    expect(deps.devState.miniWindow).toBe(false);
+    expect(closed.join(' ')).toContain('Mini Napture window closed');
+
+    await deps.handlers['miniWindow:set']({ value: 'toggle' });
+    expect(deps.devState.miniWindow).toBe(true);
+    expect(deps.openMiniWindow).toHaveBeenCalledTimes(2);
+    await deps.handlers['miniWindow:set']({ value: 'toggle' });
+    expect(deps.devState.miniWindow).toBe(false);
+  });
+
+  test('miniWindow:true reports a window that could not open', async () => {
+    const deps = makeHandlerDeps();
+    deps.openMiniWindow.mockReturnValueOnce(null);
+
+    const lines = await deps.handlers['miniWindow:set']({ value: 'true' });
+    expect(deps.devState.miniWindow).toBe(false);
+    expect(lines.join(' ')).toContain('Could not open the mini Napture window');
+  });
+
+  test('miniWindow:true opens a mini window and false or toggle closes it', async () => {
+    const deps = makeHandlerDeps();
+    const opened = await deps.handlers['miniWindow:set']({ value: 'true' });
+
+    expect(deps.openMiniWindow).toHaveBeenCalledTimes(1);
+    expect(deps.devState.miniWindow).toBe(true);
+    expect(opened.join(' ')).toContain('Mini Napture window opened');
+
+    const closed = await deps.handlers['miniWindow:set']({ value: 'false' });
+    expect(deps.closeMiniWindow).toHaveBeenCalledTimes(1);
+    expect(deps.devState.miniWindow).toBe(false);
+    expect(closed.join(' ')).toContain('Mini Napture window closed');
+
+    await deps.handlers['miniWindow:set']({ value: 'toggle' });
+    expect(deps.devState.miniWindow).toBe(true);
+    expect(deps.openMiniWindow).toHaveBeenCalledTimes(2);
+    await deps.handlers['miniWindow:set']({ value: 'toggle' });
+    expect(deps.devState.miniWindow).toBe(false);
+  });
+
+  test('miniWindow:true reports a window that could not open', async () => {
+    const deps = makeHandlerDeps();
+    deps.openMiniWindow.mockReturnValueOnce(null);
+
+    const lines = await deps.handlers['miniWindow:set']({ value: 'true' });
+    expect(deps.devState.miniWindow).toBe(false);
+    expect(lines.join(' ')).toContain('Could not open the mini Napture window');
+  });
+
   test('onboarding:open opens the setup window without touching the completion flag', async () => {
     const deps = makeHandlerDeps();
     const lines = await deps.handlers['onboarding:set']({ action: 'open' });
@@ -572,6 +656,7 @@ describe('dev console main-process commands', () => {
     expect(status).toContain('0.24.9-beta');
     expect(status).toContain('fake update:    0.24.6');
     expect(status).toContain("what's new:     off");
+    expect(status).toContain('mini window:    off');
     expect(status).toContain('onboarding:     complete');
     expect(status).toContain('multiMedia');
 
@@ -581,6 +666,8 @@ describe('dev console main-process commands', () => {
     expect(deps.devState.layoutBounds).toBe(false);
     expect(deps.devState.whatsNew).toBe(false);
     expect(deps.closeWhatsNewWindow).toHaveBeenCalled();
+    expect(deps.devState.miniWindow).toBe(false);
+    expect(deps.closeMiniWindow).toHaveBeenCalled();
     expect(cleared.join(' ')).toContain('All dev overrides cleared');
   });
 });

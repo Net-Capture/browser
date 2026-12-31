@@ -60,7 +60,7 @@ describe('Address bar submit decisions', () => {
     it.each([
       ['example.com', 'https://example.com'],
       ['neflare.ne', 'https://neflare.ne'],
-      ['github.com/nebuff/Napture', 'https://github.com/nebuff/Napture'],
+      ['github.com/Net-Capture/browser', 'https://github.com/Net-Capture/browser'],
       ['example.com:8080', 'https://example.com:8080'],
       ['example.com:8080/docs?lang=en', 'https://example.com:8080/docs?lang=en'],
       ['example.com?q=napture', 'https://example.com?q=napture'],

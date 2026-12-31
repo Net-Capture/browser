@@ -63,6 +63,18 @@ describe("What's New content", () => {
     expect(whatsNew.getWhatsNew('9.9.9', { root }).available).toBe(false);
   });
 
+  test('finds the newest bundled announcement for the dev preview fallback', () => {
+    const root = makeRoot({
+      'WHATSNEW/0.28.0/NEW.md': '# Older',
+      'WHATSNEW/0.29.0/NEW.md': '# Newer',
+      'WHATSNEW/0.30.0-beta/NEW.md': '# Beta',
+      'WHATSNEW/0.29.1/README.md': 'no release file'
+    });
+
+    expect(whatsNew.findLatestWhatsNewVersion({ root })).toBe('0.30.0-beta');
+    expect(whatsNew.findLatestWhatsNewVersion()).toBe('0.29.0');
+  });
+
   test('uses a bundled image when it exists', () => {
     const root = makeRoot({
       'WHATSNEW/2.0.0/NEW.md': '# Release\n\n![Shot](./images/shot.png)',
@@ -84,21 +96,21 @@ describe("What's New content", () => {
     const result = whatsNew.getWhatsNew('2.0.0', { root });
 
     expect(result.html).toContain(
-      'src="https://raw.githubusercontent.com/nebuff/Napture/main/WHATSNEW/2.0.0/images/shot.png"'
+      'src="https://raw.githubusercontent.com/Net-Capture/browser/main/WHATSNEW/2.0.0/images/shot.png"'
     );
   });
 
   test('rewrites GitHub blob image links to raw URLs', () => {
     const root = makeRoot({
-      'WHATSNEW/2.0.0/NEW.md': '![Shot](https://github.com/nebuff/Napture/blob/main/WHATSNEW/2.0.0/shot.png)'
+      'WHATSNEW/2.0.0/NEW.md': '![Shot](https://github.com/Net-Capture/browser/blob/main/WHATSNEW/2.0.0/shot.png)'
     });
 
     const result = whatsNew.getWhatsNew('2.0.0', { root });
 
     expect(result.html).toContain(
-      'src="https://raw.githubusercontent.com/nebuff/Napture/main/WHATSNEW/2.0.0/shot.png"'
+      'src="https://raw.githubusercontent.com/Net-Capture/browser/main/WHATSNEW/2.0.0/shot.png"'
     );
-    expect(result.html).not.toContain('github.com/nebuff/Napture/blob');
+    expect(result.html).not.toContain('github.com/Net-Capture/browser/blob');
   });
 
   test('does not render unsafe image URLs', () => {
@@ -184,6 +196,9 @@ describe("What's New content", () => {
     expect(main).toContain('notifyWhatsNewCard(owner, !acknowledged, version, { preview: true })');
     expect(main).toContain("require('./main/ipc/whats-new')");
     expect(main).toContain('scheduleWhatsNewPrompt');
+    expect(main).toContain('findLatestWhatsNewVersion');
+    expect(main).toContain('function openMiniWindow(');
+    expect(main).toContain('openMiniWindow,');
     expect(main).toContain('acknowledgeWhatsNewWindow');
     expect(main).toContain('if (acknowledged)');
     expect(main).toContain("setSetting('whatsNewWidgetDismissedVersion', normalized)");

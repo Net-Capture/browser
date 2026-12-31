@@ -34,6 +34,16 @@ contextBridge.exposeInMainWorld('napturePopupChrome', {
     if (!action || typeof action !== 'string') return;
     try { ipcRenderer.send('popup-chrome:action', { action }); } catch (e) {}
   },
+  navigate: (value) => {
+    const text = String(value == null ? '' : value).trim();
+    if (!text) return;
+    try { ipcRenderer.send('popup-chrome:navigate', { value: text }); } catch (e) {}
+  },
+  getSuggestions: (query) => {
+    try { return ipcRenderer.invoke('get-suggestions', String(query == null ? '' : query)); } catch (e) {
+      return Promise.resolve(['', []]);
+    }
+  },
   setSecurityPopover: (open) => {
     try { ipcRenderer.send('popup-chrome:popover', { open: !!open }); } catch (e) {}
   },

@@ -42,7 +42,7 @@
     "privacy"
   ],
   "author": "Napture Team",
-  "homepage": "https://github.com/nebuff/Napture",
+  "homepage": "https://github.com/Net-Capture/browser",
   "license": "MIT",
   "devDependencies": {
     "electron": "46.0.0-beta.7",

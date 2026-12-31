@@ -49,7 +49,7 @@ const DEV_TABS = [
   { url: 'https://linear.app/napture/team/ENG/active', title: 'Active issues · ENG · Napture', containerId: 'work', pinned: true },
   { url: 'https://docs.google.com/document/d/1Q4r9mX2vJ8kLp0sT3wY/edit', title: 'Q4 Roadmap — draft', containerId: 'work' },
   { url: 'https://slack.com/app_redirect?channel=eng-memory', title: '#eng-memory - Napture', containerId: 'work' },
-  { url: 'https://github.com/nebuff/Napture/pulls', title: 'Pull requests · nebuff/Napture', containerId: 'dev', pinned: true },
+  { url: 'https://github.com/Net-Capture/browser/pulls', title: 'Pull requests · Net-Capture/browser', containerId: 'dev', pinned: true },
   { url: 'http://localhost:8000/', title: 'Napture Dev Server', containerId: 'dev' },
   { url: 'napture://settings/#containers', title: 'Settings — Containers', containerId: 'dev' },
   { url: 'napture://settings/#memory', title: 'Settings — Memory', containerId: 'dev' },
@@ -78,9 +78,9 @@ const DEV_TEST_SETTINGS = {
 };
 
 const DEV_HISTORY = [
-  ['https://github.com/nebuff/Napture', 'nebuff/Napture: Fast, modern, lightweight desktop web browser', 34, 0],
-  ['https://github.com/nebuff/Napture/commits/main', 'Commits · nebuff/Napture', 12, 0],
-  ['https://github.com/nebuff/Napture/actions', 'Workflows · nebuff/Napture', 9, 1],
+  ['https://github.com/Net-Capture/browser', 'Net-Capture/browser: Fast, modern, lightweight desktop web browser', 34, 0],
+  ['https://github.com/Net-Capture/browser/commits/main', 'Commits · Net-Capture/browser', 12, 0],
+  ['https://github.com/Net-Capture/browser/actions', 'Workflows · Net-Capture/browser', 9, 1],
   ['https://www.electronjs.org/docs/latest/tutorial/performance', 'Performance | Electron', 7, 1],
   ['https://www.electronjs.org/docs/latest/api/web-contents', 'webContents | Electron', 11, 2],
   ['https://www.electronjs.org/docs/latest/api/browser-window', 'BrowserWindow | Electron', 9, 3],
@@ -170,7 +170,7 @@ function buildSeedBookmarksTree(createdAt = Date.now()) {
   return [
     folder('Dev seeds', [
       folder('Testing', [
-        link('Napture test suite', 'https://github.com/nebuff/Napture/tree/main/tests'),
+        link('Napture test suite', 'https://github.com/Net-Capture/browser/tree/main/tests'),
         link('Jest — Getting started', 'https://jestjs.io/docs/getting-started'),
         link('Electron WebContents API', 'https://www.electronjs.org/docs/latest/api/web-contents'),
         folder('Memory management', [
@@ -178,9 +178,9 @@ function buildSeedBookmarksTree(createdAt = Date.now()) {
           link('Node process.memoryUsage()', 'https://nodejs.org/api/process.html'),
           link('app.getAppMetrics() | Electron', 'https://www.electronjs.org/docs/latest/api/app#appgetappmetrics'),
           folder('Regression fixtures', [
-            link('Issue #115 — session flush after sleep', 'https://github.com/nebuff/Napture/issues/115'),
-            link('tab-sleeper tests', 'https://github.com/nebuff/Napture/blob/main/tests/tab-sleeper.test.js'),
-            link('memory-manager tests', 'https://github.com/nebuff/Napture/blob/main/tests/memory-manager.test.js')
+            link('Issue #115 — session flush after sleep', 'https://github.com/Net-Capture/browser/issues/115'),
+            link('tab-sleeper tests', 'https://github.com/Net-Capture/browser/blob/main/tests/tab-sleeper.test.js'),
+            link('memory-manager tests', 'https://github.com/Net-Capture/browser/blob/main/tests/memory-manager.test.js')
           ])
         ], true),
         folder('Containers', [
@@ -211,8 +211,8 @@ function buildSeedBookmarksTree(createdAt = Date.now()) {
         folder('2025', [
           folder('Q1', [
             folder('Old projects', [
-              link('Prototype window tabs', 'https://github.com/nebuff/Napture/blob/main/scripts/prototype-window-tab.js'),
-              link('Widevine smoke test', 'https://github.com/nebuff/Napture/blob/main/scripts/smoke-ecs-widevine.js')
+              link('Prototype window tabs', 'https://github.com/Net-Capture/browser/blob/main/scripts/prototype-window-tab.js'),
+              link('Widevine smoke test', 'https://github.com/Net-Capture/browser/blob/main/scripts/smoke-ecs-widevine.js')
             ])
           ])
         ])

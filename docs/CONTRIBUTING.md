@@ -7,7 +7,7 @@ By contributing, you agree that your work uses the [MIT License](../LICENSE) and
 ## Before you start
 
 * Use Node.js 22 to match CI. npm is the only supported package manager.
-* Fork [nebuff/Napture](https://github.com/nebuff/Napture) and clone your fork.
+* Fork [Net-Capture/browser](https://github.com/Net-Capture/browser) and clone your fork.
 * Branch from `main`.
 * Open an issue first for a large feature. Small fixes can go straight to a pull request.
 * Keep one logical change in each pull request.
@@ -16,8 +16,8 @@ By contributing, you agree that your work uses the [MIT License](../LICENSE) and
 ## Set up the project
 
 ```bash
-git clone https://github.com/<your-username>/Napture.git
-cd Napture
+git clone https://github.com/<your-username>/browser.git
+cd browser
 npm ci --no-audit --no-fund
 npm run verify:engine
 npm start
@@ -108,7 +108,7 @@ CI runs the full test suite on every push and pull request. Wait for all checks 
 ## Open a pull request
 
 1. Push your branch to your fork.
-2. Open a pull request against `main` on [nebuff/Napture](https://github.com/nebuff/Napture).
+2. Open a pull request against `main` on [Net-Capture/browser](https://github.com/Net-Capture/browser).
 3. Give it a clear, plain title.
 4. Fill in the body with what changed, why it changed and how you tested it. Do not include keys, tokens or private security details.
 5. Add a screenshot or a short recording for visible UI changes.

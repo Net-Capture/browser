@@ -513,6 +513,7 @@ const TRANSLATIONS = {
     // Context menus
     search_google_for: 'Search Google for "{query}"',
     open_link_new_tab: 'Open link in new tab',
+    open_link_mini_napture: 'Open link in Mini Napture',
     open_link_container_tab: 'Open link in container tab',
     open_in_glance: 'Open in Glance',
     copy_link_address: 'Copy link address',
@@ -548,6 +549,7 @@ const TRANSLATIONS = {
     pinned: 'Pinned',
     tabs: 'Tabs',
     move_to: 'Move to',
+    move_to_mini_napture: 'Move to Mini Napture',
     revert_to_bookmarked_page: 'Revert to bookmarked page',
     bookmark: 'Bookmark',
     folder: 'Folder',
@@ -1580,6 +1582,7 @@ const TRANSLATIONS = {
     // Context menus
     search_google_for: 'Search Google for "{query}"',
     open_link_new_tab: 'Open link in new tab',
+    open_link_mini_napture: 'Open link in Mini Napture',
     open_link_container_tab: 'Open link in container tab',
     open_in_glance: 'Open in Glance',
     copy_link_address: 'Copy link address',
@@ -1615,6 +1618,7 @@ const TRANSLATIONS = {
     pinned: 'Pinned',
     tabs: 'Tabs',
     move_to: 'Move to',
+    move_to_mini_napture: 'Move to Mini Napture',
     revert_to_bookmarked_page: 'Revert to bookmarked page',
     bookmark: 'Bookmark',
     folder: 'Folder',
@@ -2650,6 +2654,7 @@ const TRANSLATIONS = {
     // Context menus
     search_google_for: 'Seawch Googwe fow "{query}"',
     open_link_new_tab: 'Open wink in nyew tab',
+    open_link_mini_napture: 'Open wink in Mini Naptuwe',
     open_link_container_tab: 'Open wink in containew tab',
     open_in_glance: 'Open in Gwance',
     copy_link_address: 'Copy wink addwess',
@@ -2685,6 +2690,7 @@ const TRANSLATIONS = {
     pinned: 'Pinned',
     tabs: 'Tabs',
     move_to: 'Move to',
+    move_to_mini_napture: 'Move to Mini Naptuwe',
     revert_to_bookmarked_page: 'Wevewt to bookmawked page',
     bookmark: 'Bookmawk',
     folder: 'Fowdew',

@@ -320,9 +320,46 @@ function popupWindowBounds(features) {
   };
 }
 
+const SEARCH_ENGINE_URLS = {
+  google: 'https://google.com/search?q=',
+  duckduckgo: 'https://duckduckgo.com/?q=',
+  bing: 'https://www.bing.com/search?q=',
+  brave: 'https://search.brave.com/search?q=',
+  ecosia: 'https://www.ecosia.org/search?q='
+};
+
+// Turn what the user typed in an address bar into a URL to load. A full URL or
+// a bare domain goes to that site; anything else becomes a search query with
+// the selected search engine.
+function resolveAddressInput(rawValue, searchEngine) {
+  let url = String(rawValue == null ? '' : rawValue).trim();
+  if (!url) return '';
+
+  const protocolPattern = /^[a-zA-Z0-9+-.]+:\/\//;
+  const naptureShortPattern = /^(about|settings|keyboard|shortcuts|welcome|start|newtab|history)$/i;
+  const schemePattern = /^(?:about|file|napture):/i;
+  const domainPattern = /^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?::\d+)?(?:[/?#].*)?$/i;
+  const localhostPattern = /^localhost(?::\d+)?(?:[/?#].*)?$/i;
+  const ipPattern = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?::\d+)?(?:[/?#].*)?$/;
+
+  if (protocolPattern.test(url) || schemePattern.test(url)) {
+    // Already a URL.
+  } else if (naptureShortPattern.test(url)) {
+    url = 'napture://' + url;
+  } else if (domainPattern.test(url) || localhostPattern.test(url) || ipPattern.test(url)) {
+    url = 'https://' + url;
+  } else {
+    const engine = String(searchEngine || 'duckduckgo').toLowerCase();
+    const base = SEARCH_ENGINE_URLS[engine] || SEARCH_ENGINE_URLS.duckduckgo;
+    url = base + encodeURIComponent(url);
+  }
+  return url;
+}
+
 module.exports = {
   getLogoDataUrl,
   getAppVersions,
+  resolveAddressInput,
   isBlurBackgroundEnabled,
   unwrapRedirectUrl,
   siteDomainOf,

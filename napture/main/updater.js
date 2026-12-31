@@ -133,7 +133,7 @@ function fetchGitHubReleases(url = GITHUB_RELEASES_URL, redirectsLeft = MAX_GITH
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
-        'User-Agent': `Napture/${app.getVersion()} (+https://github.com/nebuff/Napture)`,
+        'User-Agent': `Napture/${app.getVersion()} (+https://github.com/Net-Capture/browser)`,
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28'
       }
@@ -1339,7 +1339,7 @@ async function performInstallUpdate() {
   if (isUpdating) return { cancelled: true };
   if (!latestUpdateInfo) throw new Error("No update information available. Check for updates first.");
   if (!latestUpdateInfo.download_url) {
-    throw new Error(`Version ${latestUpdateInfo.version} has no automatic update package for this platform. Download it from ${latestUpdateInfo.release_url || 'https://github.com/nebuff/Napture/releases'}.`);
+    throw new Error(`Version ${latestUpdateInfo.version} has no automatic update package for this platform. Download it from ${latestUpdateInfo.release_url || 'https://github.com/Net-Capture/browser/releases'}.`);
   }
 
   const action = latestUpdateInfo.install_action || 'extract';

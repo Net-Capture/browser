@@ -446,6 +446,18 @@ describe('Context Menu Handling', () => {
     expect(currentBounds).toEqual({ x: 200, y: 250, width: 215, height: 100 });
   });
 
+  it('offers Open link in Mini Napture on link menus', () => {
+    const mainJsContent = readMainSource();
+    const start = mainJsContent.indexOf("label: t('open_link_mini_napture')");
+    expect(start).toBeGreaterThan(-1);
+    const itemEnd = mainJsContent.indexOf("label: t('open_link_container_tab')", start);
+    expect(itemEnd).toBeGreaterThan(start);
+    const miniItem = mainJsContent.slice(start, itemEnd);
+
+    expect(miniItem).toContain('openMiniWindow({');
+    expect(miniItem).toContain('url: params.linkURL');
+  });
+
   it('offers Copy clean link on link menus', () => {
     const mainJsContent = readMainSource();
     const start = mainJsContent.indexOf("label: t('copy_link_address')");

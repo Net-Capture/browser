@@ -76,7 +76,8 @@ const {
   stripTrackingParams,
   isPopupWindowRequest,
   popupWindowBounds,
-  getAppVersions
+  getAppVersions,
+  resolveAddressInput
 } = require('./shared-utils');
 const {
   detectWindowMaterial,
@@ -125,6 +126,8 @@ const {
   POPUP_FALLBACK_BACKGROUND,
   POPUP_MIN_WIDTH,
   POPUP_MIN_HEIGHT,
+  POPUP_DEFAULT_WIDTH,
+  POPUP_DEFAULT_HEIGHT,
   popupToolbarBounds,
   popupPageBounds
 } = require('./main/popup-chrome');
@@ -1175,6 +1178,19 @@ const handleContextMenu = (e, params, targetWebContents) => {
           click: () => openUrlInNewTab(params.linkURL, sourceContainerId)
         },
         {
+          label: t('open_link_mini_napture'),
+          click: () => {
+            try {
+              openMiniWindow({
+                url: params.linkURL,
+                containerId: containerStore.resolveOpenContainerId(params.linkURL, sourceContainerId)
+              });
+            } catch (err) {
+              console.error('[ContextMenu] Open in mini Napture error:', err);
+            }
+          }
+        },
+        {
           label: t('open_link_container_tab'),
           submenu: containerMenuItems(params.linkURL)
         },
@@ -1671,6 +1687,9 @@ function updatePopupChromeBackground(record) {
   if (!isPopupChromeRecordAlive(record)) return;
   const background = popupChromeThemeBackground(record);
   try { record.win.setBackgroundColor(background); } catch (e) {}
+  // The native BaseWindow background is white on some Linux desktops, so paint
+  // the surface with our own backdrop view behind the inset page card.
+  setPopupChromeViewBackground(record.backdropView, background);
   // WebContentsView defaults to white. On Windows and KDE/X11 the native
   // window and child views are painted on separate surfaces, so a white or
   // transparent view shows through as a flash while the window resizes or
@@ -1751,6 +1770,7 @@ function layoutPopupChromeWindow(record, options = {}) {
   const key = popupChromeLayoutKey(record, contentBounds);
   if (options.skipIfUnchanged && record.lastLayoutKey === key) return;
   record.lastLayoutKey = key;
+  try { record.backdropView.setBounds({ x: 0, y: 0, width: Math.max(1, contentBounds.width), height: Math.max(1, contentBounds.height) }); } catch (e) {}
   try { record.toolbarView.setBounds(popupToolbarBounds(contentBounds, record.popoverOpen)); } catch (e) {}
   try { record.pageView.setBounds(popupPageBounds(contentBounds)); } catch (e) {}
 }
@@ -1862,6 +1882,11 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   });
 
   try { ensureContainerSessionConfigured(containerId); } catch (e) {}
+  // Opaque backdrop behind the page card so the gap around it never shows the
+  // native window's default white surface.
+  const backdropView = new View();
+  setPopupChromeViewBackground(backdropView, POPUP_FALLBACK_BACKGROUND);
+  win.contentView.addChildView(backdropView);
   let pageView;
   try {
     pageView = source.webContents
@@ -1900,6 +1925,7 @@ function createChromePopupWindow(options, details, containerId, tabId) {
 
   const record = {
     win,
+    backdropView,
     pageView,
     toolbarView,
     pageContents,
@@ -2018,6 +2044,66 @@ function createChromePopupWindow(options, details, containerId, tabId) {
   return pageContents;
 }
 
+// Dev-only mini Napture window: a compact popup-chrome window opened straight
+// from the terminal console, without a site calling window.open().
+const DEV_MINI_WINDOW_URL = 'https://example.com';
+const devMiniWindows = new Set();
+
+function openMiniWindow(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const target = typeof opts.url === 'string' && opts.url.trim() ? opts.url.trim() : DEV_MINI_WINDOW_URL;
+  const width = Math.max(POPUP_MIN_WIDTH, Number(opts.width) > 0 ? Number(opts.width) : POPUP_DEFAULT_WIDTH);
+  const height = Math.max(POPUP_MIN_HEIGHT, Number(opts.height) > 0 ? Number(opts.height) : POPUP_DEFAULT_HEIGHT);
+  const containerId = opts.containerId != null
+    ? containerStore.normalizeContainerId(opts.containerId)
+    : containerStore.DEFAULT_CONTAINER_ID;
+  let pageContents;
+  try {
+    pageContents = createChromePopupWindow(
+      { width, height },
+      { features: `width=${width},height=${height}`, url: target },
+      containerId,
+      null
+    );
+  } catch (e) {
+    return null;
+  }
+  if (!pageContents) return null;
+  const record = popupChromeByContents.get(pageContents);
+  const win = record && record.win ? record.win : null;
+  if (!win) return null;
+  devMiniWindows.add(win);
+  win.once('closed', () => devMiniWindows.delete(win));
+  try {
+    const pending = pageContents.loadURL(target);
+    if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+  } catch (e) {}
+  return win;
+}
+
+function closeMiniWindows() {
+  let closed = 0;
+  for (const win of Array.from(devMiniWindows)) {
+    devMiniWindows.delete(win);
+    if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) continue;
+    try {
+      win.close();
+      closed += 1;
+    } catch (e) {}
+  }
+  return closed;
+}
+
+// Open a page in a mini Napture window from the browser UI (tab and link
+// context menus). Returns true when the mini window was created.
+ipcMain.handle('mini-window:open', (event, options) => {
+  const opts = options && typeof options === 'object' ? options : {};
+  const containerId = opts.containerId != null
+    ? opts.containerId
+    : getContainerForWebContents(event && event.sender);
+  return !!openMiniWindow({ url: opts.url, containerId });
+});
+
 ipcMain.on('popup-chrome:init', (event) => {
   const record = popupChromeByContents.get(event.sender);
   if (!isPopupChromeRecordAlive(record) || record.toolbarContents !== event.sender) {
@@ -2062,6 +2148,23 @@ ipcMain.on('popup-chrome:action', (event, payload) => {
   } else if (action === 'close') {
     try { record.win.close(); } catch (e) {}
   }
+});
+
+ipcMain.on('popup-chrome:navigate', (event, payload) => {
+  const record = popupChromeByContents.get(event.sender);
+  if (!isPopupChromeRecordAlive(record) || record.toolbarContents !== event.sender) return;
+  const page = record.pageContents;
+  if (!page || page.isDestroyed()) return;
+  const rawValue = payload && typeof payload === 'object' ? payload.value : payload;
+  let engine = 'duckduckgo';
+  try { engine = getSetting('searchEngine', 'duckduckgo') || 'duckduckgo'; } catch (e) {}
+  const target = resolveAddressInput(rawValue, engine);
+  if (!target) return;
+  record.lastThemeUrl = '';
+  try {
+    const pending = page.loadURL(target);
+    if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+  } catch (e) {}
 });
 
 ipcMain.on('popup-chrome:popover', (event, payload) => {
@@ -6966,24 +7069,43 @@ function closeWhatsNewWindow() {
   return true;
 }
 
-function getWhatsNewPreviewInfo() {
+function resolveWhatsNewPreview() {
   const version = getWhatsNewVersion();
-  const content = whatsNew.getWhatsNew(version);
+  let content = whatsNew.getWhatsNew(version);
+  let previewVersion = version;
+  if (!content.available) {
+    const latest = whatsNew.findLatestWhatsNewVersion();
+    if (latest) {
+      previewVersion = whatsNew.normalizeVersion(latest);
+      content = whatsNew.getWhatsNew(previewVersion);
+    }
+  }
+  return { version: previewVersion, content };
+}
+
+function getWhatsNewPreviewInfo() {
+  const preview = resolveWhatsNewPreview();
+  const content = preview.content;
   return {
-    version,
+    version: preview.version,
     available: content.available,
     reason: content.reason,
-    markdownPath: path.join(content.root, content.directory || version, whatsNew.MARKDOWN_FILE)
+    markdownPath: path.join(content.root, content.directory || preview.version, whatsNew.MARKDOWN_FILE)
   };
 }
 
 function openWhatsNewWindow(options = {}) {
-  const version = whatsNew.normalizeVersion(options.version || getWhatsNewVersion());
-  const content = whatsNew.getWhatsNew(version);
-  if (!content.available) return false;
   // The dev console preview reads the same local NEW.md, but must not change
   // the user's seen/dismissed state or spawn the follow-up card.
   const preview = !!options.preview;
+  let version = whatsNew.normalizeVersion(options.version || getWhatsNewVersion());
+  let content = whatsNew.getWhatsNew(version);
+  if (!content.available && preview && !options.version) {
+    const fallback = resolveWhatsNewPreview();
+    version = fallback.version;
+    content = fallback.content;
+  }
+  if (!content.available) return false;
   whatsNewAcknowledged = false;
 
   const parent = options.parent && !options.parent.isDestroyed()
@@ -7107,11 +7229,11 @@ function scheduleWhatsNewPrompt(win) {
     if (!win || win.isDestroyed()) return;
     const version = getWhatsNewVersion();
     const content = whatsNew.getWhatsNew(version);
-    if (!content.available) return;
     if (devConsoleState.whatsNew) {
-      openWhatsNewWindow({ parent: win, version, preview: true });
+      openWhatsNewWindow({ parent: win, preview: true });
       return;
     }
+    if (!content.available) return;
     const state = whatsNew.resolveWhatsNewState(
       version,
       content,
@@ -11190,7 +11312,7 @@ app.whenReady().then(async () => {
 
 // Development-only overrides driven by the terminal console that `npm start`
 // attaches to. The updater reads the fake version from this shared object.
-const devConsoleState = { fakeUpdateVersion: null, layoutBounds: false, whatsNew: false, widgets: new Set() };
+const devConsoleState = { fakeUpdateVersion: null, layoutBounds: false, whatsNew: false, miniWindow: false, widgets: new Set() };
 
 // Auto updater: update check, download, install and restart bookkeeping.
 const updater = require('./main/updater')({
@@ -11236,6 +11358,8 @@ if (!app.isPackaged) {
       getWhatsNewPreviewInfo,
       openWhatsNewWindow,
       closeWhatsNewWindow,
+      openMiniWindow,
+      closeMiniWindow: closeMiniWindows,
       openOnboardingWindow,
       closeOnboardingWindow,
       openTutorial: () => tourOverlay.start(getMainWindow()),

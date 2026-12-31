@@ -73,7 +73,7 @@ describe('NetWatch domain matching', () => {
     const active = catalog();
     for (const url of [
       'https://example.com/',
-      'https://github.com/nebuff/Napture',
+      'https://github.com/Net-Capture/browser',
       'https://www.google.com/search?q=test',
       'https://accounts.google.com/signin',
       'https://store.steampowered.com/',

@@ -21,7 +21,7 @@ function makeRelease(version, options = {}) {
     body,
     prerelease,
     draft,
-    html_url: `https://github.com/nebuff/Napture/releases/tag/v${version}`,
+    html_url: `https://github.com/Net-Capture/browser/releases/tag/v${version}`,
     assets
   };
 }
@@ -30,7 +30,7 @@ function asset(name) {
   return {
     name,
     size: 1024,
-    browser_download_url: `https://github.com/nebuff/Napture/releases/download/v1/${name}`
+    browser_download_url: `https://github.com/Net-Capture/browser/releases/download/v1/${name}`
   };
 }
 

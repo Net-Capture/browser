@@ -1,6 +1,6 @@
 /* Mini Napture toolbar for real popup windows. The window itself paints the
    dynamic background; this view stays transparent outside the toolbar so the
-   site-information card can extend over the top of the page without hiding it. */
+   site-information card and address suggestions can extend over the page. */
 
 * {
   box-sizing: border-box;
@@ -30,10 +30,11 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 5px;
   width: 100%;
-  height: 42px;
-  padding: 0 10px;
+  height: 44px;
+  padding: 0 7px;
   background-color: var(--popup-chrome-bg, var(--nb-bg-panel-solid, #171720));
   -webkit-app-region: drag;
   transition: background-color 0.15s ease, color 0.3s ease;
@@ -42,7 +43,7 @@ body {
 .popup-nav-buttons {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   flex: 0 0 auto;
   -webkit-app-region: no-drag;
 }
@@ -53,11 +54,11 @@ body {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
-  border-radius: var(--nb-radius-chrome, 10px);
+  border-radius: var(--nb-radius-chrome, 7px);
   background: transparent;
   color: var(--popup-chrome-text-secondary, var(--nb-text-secondary));
   cursor: pointer;
@@ -108,21 +109,24 @@ body.is-loading #popup-reload .popup-reload-icon {
   to { transform: rotate(360deg); }
 }
 
-/* Mini copy of the normal address bar. */
+/* Compact copy of the normal address bar: narrower than the toolbar, with
+   the full height of the browser link bar. */
 .popup-address {
   position: relative;
   display: flex;
   align-items: center;
   gap: 7px;
-  flex: 1 1 auto;
+  flex: 0 1 300px;
+  width: 300px;
   min-width: 0;
-  height: 32px;
+  height: 36px;
   padding: 0 10px 0 8px;
   overflow: hidden;
   border: 1px solid var(--popup-chrome-address-border, rgba(255, 255, 255, 0.09));
-  border-radius: var(--nb-radius-chrome, 10px);
+  border-radius: var(--nb-radius-chrome, 7px);
   background-color: var(--popup-chrome-address-bg, rgba(255, 255, 255, 0.05));
   color: var(--popup-chrome-text, var(--nb-text-primary));
+  cursor: text;
   -webkit-app-region: no-drag;
   transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -130,6 +134,10 @@ body.is-loading #popup-reload .popup-reload-icon {
 .popup-address:hover {
   border-color: var(--popup-chrome-border, rgba(255, 255, 255, 0.14));
   background-color: var(--popup-chrome-address-hover, rgba(255, 255, 255, 0.1));
+}
+
+.popup-address.is-editing {
+  border-color: var(--popup-chrome-accent, var(--nb-accent));
 }
 
 body.is-loading .popup-address {
@@ -161,11 +169,11 @@ body.is-loading .popup-address-loading-bar {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--popup-chrome-text-secondary, var(--nb-text-secondary));
   cursor: pointer;
@@ -201,10 +209,42 @@ body.is-loading .popup-address-loading-bar {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  font-size: var(--nb-text-base, 13px);
+  font-size: 13px;
   font-weight: 450;
   letter-spacing: -0.01em;
   line-height: 1;
+}
+
+.popup-address-text[hidden],
+.popup-address-input[hidden],
+.popup-address-suggestions[hidden] {
+  display: none !important;
+}
+
+.popup-address-input {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--popup-chrome-text, var(--nb-text-primary));
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  cursor: text;
+  -webkit-app-region: no-drag;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.popup-address-input::placeholder {
+  color: var(--popup-chrome-text-muted, var(--nb-text-muted));
+  opacity: 0.85;
 }
 
 .popup-address-host {
@@ -225,23 +265,54 @@ body.is-loading .popup-address-loading-bar {
   font-weight: var(--nb-weight-regular, 400);
 }
 
+.popup-address-suggestions {
+  position: fixed;
+  z-index: 30;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--nb-popup-border, rgba(255, 255, 255, 0.12));
+  border-radius: var(--nb-radius-xl, 10px);
+  background: var(--nb-popup-bg, #12131a);
+  color: var(--nb-popup-text, var(--nb-text-primary));
+  box-shadow: var(--nb-shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35));
+  -webkit-app-region: no-drag;
+}
+
+.popup-suggestion {
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nb-popup-text, var(--nb-text-primary));
+  cursor: pointer;
+}
+
+.popup-suggestion:hover,
+.popup-suggestion.is-selected {
+  background: var(--nb-popup-hover, rgba(255, 255, 255, 0.1));
+}
+
 .popup-window-controls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   flex: 0 0 auto;
   -webkit-app-region: no-drag;
 }
 
 .popup-win-btn {
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
 }
 
 /* Site-information card, opened from the lock/site-info button. */
 .popup-security-card {
   position: absolute;
-  top: 38px;
+  top: 41px;
   left: 8px;
   width: min(320px, calc(100vw - 16px));
   padding: var(--nb-space-5, 12px);

@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only the [latest official release](https://github.com/nebuff/Napture/releases/latest) of Napture receives security updates. Older versions are not supported and do not receive backported security fixes.
+Only the [latest official release](https://github.com/Net-Capture/browser/releases/latest) of Napture receives security updates. Older versions are not supported and do not receive backported security fixes.
 
 Pre-release builds may include security patches that have not yet landed in a stable release, so they can offer the same or higher level of security coverage. However, pre-release builds may also contain regressions or breakage. For daily use, always use the latest stable release.
 

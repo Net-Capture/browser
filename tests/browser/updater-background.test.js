@@ -103,7 +103,7 @@ describe('background update download and fast finalize', () => {
       body: 'Background updates',
       prerelease: false,
       draft: false,
-      html_url: 'https://github.com/nebuff/Napture/releases/tag/v0.24.0',
+      html_url: 'https://github.com/Net-Capture/browser/releases/tag/v0.24.0',
       assets: [{
         name: ASSET_NAME,
         size: zip.toBuffer().length,

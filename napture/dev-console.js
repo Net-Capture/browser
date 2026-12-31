@@ -64,6 +64,16 @@ const GROUPS = [
     ]
   },
   {
+    name: 'miniWindow',
+    summary: 'Open a small standalone Napture window with the mini toolbar.',
+    commands: [
+      ['miniWindow:true', 'Open a mini Napture window.'],
+      ['miniWindow:false', 'Close the mini Napture window.'],
+      ['miniWindow:toggle', 'Open or close the mini window.'],
+      ['miniWindow:?', 'List these commands.']
+    ]
+  },
+  {
     name: 'onboarding',
     summary: 'Show the first-run setup window for this profile.',
     commands: [
@@ -130,7 +140,7 @@ function buildDevUpdateResult({ version, currentVersion }) {
     currentVersion,
     channel: 'dev',
     manual: false,
-    release_url: 'https://github.com/nebuff/Napture/releases',
+    release_url: 'https://github.com/Net-Capture/browser/releases',
     release_notes: [
       '### Simulated update ' + version,
       '',
@@ -167,6 +177,7 @@ function formatHelp() {
     '  layoutBounds:true',
     '  widget:multiMedia:playing:true',
     '  whatsNew:true',
+    '  miniWindow:true',
     '  onboarding:reset',
     '  tutorial:open',
     '  sync:local',
@@ -234,6 +245,10 @@ function parseDevConsoleLine(raw) {
   if (group.toLowerCase() === 'whatsnew') {
     const flag = action.toLowerCase();
     return { kind: 'command', key: 'whatsNew:set', args: { action: flag, value: flag } };
+  }
+  if (group.toLowerCase() === 'miniwindow') {
+    const flag = action.toLowerCase();
+    return { kind: 'command', key: 'miniWindow:set', args: { action: flag, value: flag } };
   }
   if (group.toLowerCase() === 'onboarding') {
     // onboarding:close is accepted alongside open/reset/complete.

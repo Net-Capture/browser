@@ -2,7 +2,7 @@
 
 Napture is a free, open source desktop web browser for Linux, Windows and macOS. It uses Electron and Chromium. It aims to use little memory, protect your privacy and let you change the interface to suit your workflow.
 
-To install a release, go to [napture.xyz](https://napture.xyz/) or the [latest release page](https://github.com/nebuff/Napture/releases/latest).
+To install a release, go to [napture.xyz](https://napture.xyz/) or the [latest release page](https://github.com/Net-Capture/browser/releases/latest).
 
 This folder holds the project docs. This page is the starting point.
 
@@ -54,8 +54,8 @@ versions.json  Napture and engine version data
 ### Setup
 
 ```bash
-git clone https://github.com/nebuff/Napture.git
-cd Napture
+git clone https://github.com/Net-Capture/browser.git
+cd browser
 npm ci --no-audit --no-fund
 npm run verify:engine
 ```

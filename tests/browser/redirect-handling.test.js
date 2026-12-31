@@ -14,8 +14,8 @@ const mainSource = fs.readFileSync(path.join(__dirname, '../../napture/main.js')
 describe('Redirect Handling & Window/Tab Routing Logic', () => {
   describe('unwrapRedirectUrl', () => {
     it('unwraps Google redirect URL using "url" query parameter', () => {
-      const input = 'https://www.google.com/url?sa=t&rct=j&q=&esrc=s&source=web&cd=&ved=2ahUKEwi&url=https%3A%2F%2Fgithub.com%2Fnebuff%2FNaptureDEV&usg=AOvVaw2';
-      expect(unwrapRedirectUrl(input)).toBe('https://github.com/nebuff/NaptureDEV');
+      const input = 'https://www.google.com/url?sa=t&rct=j&q=&esrc=s&source=web&cd=&ved=2ahUKEwi&url=https%3A%2F%2Fgithub.com%2FNet-Capture%2FbrowserDEV&usg=AOvVaw2';
+      expect(unwrapRedirectUrl(input)).toBe('https://github.com/Net-Capture/browserDEV');
     });
 
     it('unwraps Google redirect URL using "q" query parameter', () => {
@@ -112,8 +112,8 @@ describe('Redirect Handling & Window/Tab Routing Logic', () => {
 
     it('NEVER classifies YouTube, normal GitHub pages, or Apple product pages as auth endpoints', () => {
       expect(isAuthOrSensitiveUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false);
-      expect(isAuthOrSensitiveUrl('https://github.com/nebuff/NaptureDEV')).toBe(false);
-      expect(isAuthOrSensitiveUrl('https://github.com/nebuff/NaptureDEV/issues/1')).toBe(false);
+      expect(isAuthOrSensitiveUrl('https://github.com/Net-Capture/browserDEV')).toBe(false);
+      expect(isAuthOrSensitiveUrl('https://github.com/Net-Capture/browserDEV/issues/1')).toBe(false);
       expect(isAuthOrSensitiveUrl('https://www.apple.com/macbook-pro/')).toBe(false);
     });
 
@@ -255,7 +255,7 @@ describe('Redirect Handling & Window/Tab Routing Logic', () => {
     it('denies window creation and dispatches Google redirects to open-url-in-new-tab with unwrapped URL', () => {
       const mockWin = liveWindow();
       const details = {
-        url: 'https://www.google.com/url?sa=t&url=https%3A%2F%2Fgithub.com%2Fnebuff%2FNaptureDEV',
+        url: 'https://www.google.com/url?sa=t&url=https%3A%2F%2Fgithub.com%2FNet-Capture%2FbrowserDEV',
         disposition: 'foreground-tab',
         frameName: '',
         features: ''
@@ -266,7 +266,7 @@ describe('Redirect Handling & Window/Tab Routing Logic', () => {
       expect(result.action).toBe('deny');
       expect(result.isPopup).toBe(false);
       expect(mockWin.webContents.send).toHaveBeenCalledWith('open-url-in-new-tab', {
-        url: 'https://github.com/nebuff/NaptureDEV'
+        url: 'https://github.com/Net-Capture/browserDEV'
       });
     });
 
