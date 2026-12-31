@@ -11,7 +11,6 @@
       });
       const canvas = document.getElementById('page-color-canvas');
       const context = canvas ? canvas.getContext('2d', { willReadFrequently: true }) : null;
-      const urlEl = document.getElementById('picker-url');
       const hintEl = document.getElementById('picker-hint');
       const swatchEl = document.getElementById('sample-swatch');
       const valueEl = document.getElementById('sample-value');
@@ -39,7 +38,6 @@
       window.showShot = function (shot) {
         if (!shot || !canvas || !context) return;
         currentUrl = shot.url || '';
-        if (urlEl) urlEl.textContent = currentUrl;
         if (subdomainsEl) subdomainsEl.checked = !!shot.includeSubdomains;
         resetSample();
 
