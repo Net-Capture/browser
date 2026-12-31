@@ -21,7 +21,7 @@
 
 'use strict';
 
-const SHIM_MARKER = '/* napture-extension-api-shim:v11 */';
+const SHIM_MARKER = '/* napture-extension-api-shim:v12 */';
 
 function installExtensionApiShim() {
   const api = typeof chrome !== 'undefined' ? chrome : null;
@@ -1726,15 +1726,355 @@ function installNaptureTabsShim() {
   return tabs.__naptureShimVersion === 10;
 }
 
+// chrome.proxy exists in Electron 46 only as a shell: proxy.settings.get/
+// set/clear fail with "Access to extension API denied" and never call their
+// callbacks, so VPN extensions such as Proton VPN cannot connect. Keep what
+// the extension sets in its own storage (the main process reads it through a
+// hidden extension page and applies it with session.setProxy) and report the
+// ChromeSetting shape extensions expect. Also capture webRequest.onAuthRequired
+// listeners: Electron never fires that event for proxy challenges, so the main
+// process asks for credentials over a runtime port when a proxy returns 407.
+function installNaptureProxyShim() {
+  const api = typeof chrome !== 'undefined' ? chrome : null;
+  if (!api) return false;
+  try {
+    const root = typeof globalThis !== 'undefined' ? globalThis : null;
+    if (root) {
+      if (!root.browser) root.browser = api;
+      else if (root.browser !== api) {
+        for (const key of Object.keys(api)) {
+          try { root.browser[key] = api[key]; } catch (e) {}
+        }
+      }
+    }
+  } catch (e) {}
+  let proxy = api.proxy;
+  if (!proxy) {
+    try { api.proxy = proxy = {}; } catch (e) { return false; }
+    if (!proxy) return false;
+  }
+  try {
+    if (proxy.__naptureShimVersion === 10) return true;
+  } catch (e) {}
+  try {
+    if (proxy.settings && proxy.settings.onChange && proxy.settings.onChange.__naptureProxyShim === true) return true;
+  } catch (e) {}
+
+  const KEY = '__napture_proxy_settings_v1';
+  const clone = (value) => {
+    if (value === undefined) return undefined;
+    try { return JSON.parse(JSON.stringify(value)); } catch (e) { return value; }
+  };
+  const makeEvent = () => {
+    const listeners = [];
+    return {
+      addListener(fn) { if (typeof fn === 'function' && listeners.indexOf(fn) === -1) listeners.push(fn); },
+      removeListener(fn) {
+        const index = listeners.indexOf(fn);
+        if (index !== -1) listeners.splice(index, 1);
+      },
+      hasListener(fn) { return listeners.indexOf(fn) !== -1; },
+      hasListeners() { return listeners.length > 0; },
+      __naptureEmit(args) {
+        listeners.slice().forEach((fn) => {
+          try { fn.apply(null, args); } catch (e) {}
+        });
+      }
+    };
+  };
+  const changeEvent = makeEvent();
+  changeEvent.__naptureProxyShim = true;
+  const notifyChange = (value, levelOfControl) => {
+    changeEvent.__naptureEmit([{ value: clone(value), levelOfControl: levelOfControl }]);
+  };
+
+  const localStore = () => (api.storage && api.storage.local && typeof api.storage.local.get === 'function')
+    ? api.storage.local
+    : null;
+  const normalizeRecord = (raw) => (raw && typeof raw === 'object' && raw.value &&
+      typeof raw.value === 'object' && typeof raw.value.mode === 'string')
+    ? raw
+    : null;
+  let cached = null;
+  let loaded = false;
+
+  const readStored = () => new Promise((resolve) => {
+    const store = localStore();
+    if (!store) { resolve(cached); return; }
+    let settled = false;
+    const done = (data) => {
+      if (settled) return;
+      settled = true;
+      if (data && typeof data === 'object') {
+        cached = normalizeRecord(data[KEY]);
+        loaded = true;
+        resolve(cached);
+        return;
+      }
+      resolve(cached);
+    };
+    try {
+      const pending = store.get(KEY, done);
+      if (pending && typeof pending.then === 'function') pending.then(done, () => done(null));
+      if (typeof setTimeout === 'function') setTimeout(() => done(null), 250);
+    } catch (e) {
+      done(null);
+    }
+  });
+
+  const writeStored = (record) => {
+    cached = record;
+    loaded = true;
+    const store = localStore();
+    if (!store || typeof store.set !== 'function') return;
+    try {
+      const pending = store.set({ [KEY]: record });
+      if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+    } catch (e) {}
+  };
+
+  const getSetting = (details, callback) => {
+    const done = typeof details === 'function' ? details : callback;
+    return readStored().then((record) => {
+      const result = record && record.value
+        ? { value: clone(record.value), levelOfControl: 'controlled_by_this_extension' }
+        : { value: { mode: 'system' }, levelOfControl: 'controllable_by_this_extension' };
+      if (typeof done === 'function') {
+        try { done(result); } catch (e) {}
+      }
+      return result;
+    });
+  };
+
+  const setSetting = (details, callback) => {
+    const options = details && typeof details === 'object' ? details : {};
+    const value = options.value && typeof options.value === 'object' &&
+        typeof options.value.mode === 'string'
+      ? clone(options.value)
+      : null;
+    if (value) {
+      writeStored({
+        value,
+        scope: typeof options.scope === 'string' && options.scope ? options.scope : 'regular',
+        updatedAt: Date.now()
+      });
+      notifyChange(value, 'controlled_by_this_extension');
+    }
+    return Promise.resolve(undefined).then(() => {
+      if (typeof callback === 'function') {
+        try { callback(); } catch (e) {}
+      }
+      return undefined;
+    });
+  };
+
+  const clearSetting = (details, callback) => {
+    const options = details && typeof details === 'object' ? details : {};
+    writeStored({
+      value: null,
+      scope: typeof options.scope === 'string' && options.scope ? options.scope : 'regular',
+      updatedAt: Date.now(),
+      cleared: true
+    });
+    notifyChange({ mode: 'system' }, 'controllable_by_this_extension');
+    return Promise.resolve(true).then((ok) => {
+      if (typeof callback === 'function') {
+        try { callback(ok); } catch (e) {}
+      }
+      return ok;
+    });
+  };
+
+  const settings = { get: getSetting, set: setSetting, clear: clearSetting, onChange: changeEvent };
+  try {
+    const nativeSettings = api.proxy.settings;
+    if (nativeSettings) {
+      nativeSettings.get = getSetting;
+      nativeSettings.set = setSetting;
+      nativeSettings.clear = clearSetting;
+      nativeSettings.onChange = changeEvent;
+    }
+  } catch (e) {}
+  try {
+    const current = api.proxy.settings;
+    if (!current || current.get !== getSetting || current.set !== setSetting ||
+        current.clear !== clearSetting || current.onChange !== changeEvent) {
+      api.proxy.settings = settings;
+    }
+  } catch (e) {
+    try { api.proxy.settings = settings; } catch (e2) {}
+  }
+  try {
+    if (!api.proxy.onProxyError || typeof api.proxy.onProxyError.addListener !== 'function') {
+      api.proxy.onProxyError = makeEvent();
+    }
+  } catch (e) {}
+
+  // chrome.storage is shared with extension pages; follow writes made from a
+  // popup or options page so get() and onChange stay current in the worker.
+  try {
+    const storageApi = api.storage;
+    if (storageApi && storageApi.onChanged && typeof storageApi.onChanged.addListener === 'function') {
+      storageApi.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !changes || !changes[KEY]) return;
+        const nextRaw = changes[KEY].newValue;
+        let before = 'null';
+        let after = 'null';
+        try {
+          before = JSON.stringify(cached || null);
+          after = JSON.stringify(nextRaw || null);
+        } catch (e) {}
+        if (before === after) return;
+        cached = normalizeRecord(nextRaw);
+        loaded = true;
+        if (cached && cached.value) {
+          notifyChange(cached.value, 'controlled_by_this_extension');
+        } else {
+          notifyChange({ mode: 'system' }, 'controllable_by_this_extension');
+        }
+      });
+    }
+  } catch (e) {}
+
+  // Electron only fires webRequest.onAuthRequired for page logins, not for
+  // proxy 407 challenges. Capture the listeners so the main process can ask
+  // them through the runtime port opened by the hidden extension broker page.
+  try {
+    const webRequest = api.webRequest;
+    const nativeAuth = webRequest && webRequest.onAuthRequired;
+    if (webRequest && nativeAuth) {
+      const authEntries = [];
+      const authEvent = {
+        addListener(fn, filter, extraInfoSpec) {
+          if (typeof fn === 'function' && !authEntries.some((entry) => entry.fn === fn)) {
+            const specs = Array.isArray(extraInfoSpec) ? extraInfoSpec.map(String) : [];
+            authEntries.push({
+              fn,
+              filter: filter && typeof filter === 'object' ? filter : { urls: ['<all_urls>'] },
+              async: specs.indexOf('asyncBlocking') !== -1
+            });
+          }
+          if (typeof nativeAuth.addListener === 'function') {
+            try { nativeAuth.addListener(fn, filter, extraInfoSpec); } catch (e) {}
+          }
+        },
+        removeListener(fn) {
+          const index = authEntries.findIndex((entry) => entry.fn === fn);
+          if (index !== -1) authEntries.splice(index, 1);
+          if (typeof nativeAuth.removeListener === 'function') {
+            try { nativeAuth.removeListener(fn); } catch (e) {}
+          }
+        },
+        hasListener(fn) {
+          if (authEntries.some((entry) => entry.fn === fn)) return true;
+          try {
+            return typeof nativeAuth.hasListener === 'function' ? Boolean(nativeAuth.hasListener(fn)) : false;
+          } catch (e) { return false; }
+        },
+        hasListeners() {
+          if (authEntries.length > 0) return true;
+          try {
+            return typeof nativeAuth.hasListeners === 'function' ? Boolean(nativeAuth.hasListeners()) : false;
+          } catch (e) { return false; }
+        }
+      };
+      try { webRequest.onAuthRequired = authEvent; } catch (e) {}
+
+      const sanitizeResponse = (raw) => {
+        if (!raw || typeof raw !== 'object') return {};
+        const out = {};
+        if (raw.cancel === true) out.cancel = true;
+        const creds = raw.authCredentials;
+        if (creds && typeof creds === 'object' &&
+            typeof creds.username === 'string' && typeof creds.password === 'string') {
+          out.authCredentials = { username: creds.username, password: creds.password };
+        }
+        return out;
+      };
+
+      const dispatchAuth = (details) => new Promise((resolve) => {
+        if (!authEntries.length) { resolve(null); return; }
+        let finished = false;
+        let fallback = null;
+        const finish = (response) => {
+          if (finished) return;
+          finished = true;
+          if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+          resolve(response || {});
+        };
+        const timer = typeof setTimeout === 'function'
+          ? setTimeout(() => finish(fallback), 20500)
+          : null;
+        const entries = authEntries.slice();
+        let pending = entries.length;
+        entries.forEach((entry) => {
+          const state = { done: false };
+          const respond = (response) => {
+            if (finished || state.done) return;
+            state.done = true;
+            pending -= 1;
+            const clean = sanitizeResponse(response);
+            if (clean.authCredentials || clean.cancel === true) { finish(clean); return; }
+            if (!fallback) fallback = clean;
+            if (pending <= 0) finish(fallback);
+          };
+          try {
+            const returned = entry.fn(details, respond);
+            if (returned && typeof returned.then === 'function') {
+              returned.then(respond, () => respond({}));
+            } else if (returned !== undefined) {
+              respond(returned);
+            } else if (!entry.async) {
+              respond({});
+            }
+          } catch (e) { respond({}); }
+        });
+      });
+
+      const handlePort = (port) => {
+        if (!port || port.name !== '__napture_proxy_auth' || !port.onMessage ||
+            typeof port.onMessage.addListener !== 'function') return;
+        let handled = false;
+        port.onMessage.addListener((message) => {
+          if (handled || !message || message.type !== '__napture_proxy_auth') return;
+          handled = true;
+          const details = message.details && typeof message.details === 'object' ? message.details : {};
+          dispatchAuth(details).then((response) => {
+            try { port.postMessage(response || {}); } catch (e) {}
+            try { port.disconnect(); } catch (e) {}
+          }, () => {
+            try { port.postMessage({}); } catch (e) {}
+            try { port.disconnect(); } catch (e) {}
+          });
+        });
+      };
+      const runtime = api.runtime;
+      if (runtime) {
+        if (runtime.onConnect && typeof runtime.onConnect.addListener === 'function') {
+          runtime.onConnect.addListener(handlePort);
+        } else if (!runtime.onConnect) {
+          const onConnect = makeEvent();
+          onConnect.addListener(handlePort);
+          try { runtime.onConnect = onConnect; } catch (e) {}
+        }
+      }
+    }
+  } catch (e) {}
+
+  try { proxy.__naptureShimVersion = 10; } catch (e) {}
+  return true;
+}
+
 // The whole shim sits inside one IIFE so its function declarations stay out of
 // the extension's global scope. extensions.js replaces an older block with this
 // one when it patches the worker, so only one copy runs.
-const SHIM_SOURCE = `${SHIM_MARKER}\n(function () {\n${installExtensionApiShim.toString()}\n${installNapturePermissionsShim.toString()}\n${installNapturePrivacyShim.toString()}\n${installNaptureTabsShim.toString()}\n${installNaptureWindowsShim.toString()}\n${installNaptureContextMenusShim.toString()}\ntry { installExtensionApiShim(); } catch (e) {}\nvar permissionAttempts = 0;\n(function runPermissions() {\n  var ready = false;\n  try { ready = installNapturePermissionsShim(); } catch (e) {}\n  if (!ready && ++permissionAttempts < 100 && typeof setTimeout === 'function') setTimeout(runPermissions, 100);\n})();\nvar privacyAttempts = 0;\n(function runPrivacy() {\n  var ready = false;\n  try { ready = installNapturePrivacyShim(); } catch (e) {}\n  if (!ready && ++privacyAttempts < 100 && typeof setTimeout === 'function') setTimeout(runPrivacy, 100);\n})();\nvar tabAttempts = 0;\n(function runTabs() {\n  var ready = false;\n  try { ready = installNaptureTabsShim(); } catch (e) {}\n  if (!ready && ++tabAttempts < 100 && typeof setTimeout === 'function') setTimeout(runTabs, 150);\n})();\nvar windowAttempts = 0;\n(function runWindows() {\n  var ready = false;\n  try { ready = installNaptureWindowsShim(); } catch (e) {}\n  if (!ready && ++windowAttempts < 100 && typeof setTimeout === 'function') setTimeout(runWindows, 150);\n})();\nvar menuAttempts = 0;\n(function runMenus() {\n  var ready = false;\n  try { ready = installNaptureContextMenusShim(); } catch (e) {}\n  if (!ready && ++menuAttempts < 100 && typeof setTimeout === 'function') setTimeout(runMenus, 150);\n})();\n})();\n`;
+const SHIM_SOURCE = `${SHIM_MARKER}\n(function () {\n${installExtensionApiShim.toString()}\n${installNaptureProxyShim.toString()}\n${installNapturePermissionsShim.toString()}\n${installNapturePrivacyShim.toString()}\n${installNaptureTabsShim.toString()}\n${installNaptureWindowsShim.toString()}\n${installNaptureContextMenusShim.toString()}\ntry { installExtensionApiShim(); } catch (e) {}\ntry { installNaptureProxyShim(); } catch (e) {}\nvar permissionAttempts = 0;\n(function runPermissions() {\n  var ready = false;\n  try { ready = installNapturePermissionsShim(); } catch (e) {}\n  if (!ready && ++permissionAttempts < 100 && typeof setTimeout === 'function') setTimeout(runPermissions, 100);\n})();\nvar privacyAttempts = 0;\n(function runPrivacy() {\n  var ready = false;\n  try { ready = installNapturePrivacyShim(); } catch (e) {}\n  if (!ready && ++privacyAttempts < 100 && typeof setTimeout === 'function') setTimeout(runPrivacy, 100);\n})();\nvar tabAttempts = 0;\n(function runTabs() {\n  var ready = false;\n  try { ready = installNaptureTabsShim(); } catch (e) {}\n  if (!ready && ++tabAttempts < 100 && typeof setTimeout === 'function') setTimeout(runTabs, 150);\n})();\nvar windowAttempts = 0;\n(function runWindows() {\n  var ready = false;\n  try { ready = installNaptureWindowsShim(); } catch (e) {}\n  if (!ready && ++windowAttempts < 100 && typeof setTimeout === 'function') setTimeout(runWindows, 150);\n})();\nvar menuAttempts = 0;\n(function runMenus() {\n  var ready = false;\n  try { ready = installNaptureContextMenusShim(); } catch (e) {}\n  if (!ready && ++menuAttempts < 100 && typeof setTimeout === 'function') setTimeout(runMenus, 150);\n})();\n})();\n`;
 
 module.exports = {
   SHIM_MARKER,
   SHIM_SOURCE,
   installExtensionApiShim,
+  installNaptureProxyShim,
   installNapturePermissionsShim,
   installNapturePrivacyShim,
   installNaptureTabsShim,

@@ -146,6 +146,7 @@ function getDesignSystemCss() {
 }
 
 // Isolate user data and single-instance locks in development to prevent clobbering or killing regular running Napture instances
+let devDirectProxy = false;
 if (app && !app.isPackaged) {
   try {
     app.setName('napture-dev');
@@ -162,7 +163,10 @@ if (app && !app.isPackaged) {
   ) || ['http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']
     .some((name) => Boolean(process.env[name]));
   if (!hasExplicitProxy) {
-    try { app.commandLine.appendSwitch('no-proxy-server'); } catch (e) {}
+    try {
+      app.commandLine.appendSwitch('no-proxy-server');
+      devDirectProxy = true;
+    } catch (e) {}
   }
 }
 
@@ -2343,6 +2347,21 @@ function t(key, params) {
 }
 const { buildSettingsPage, DEFAULT_TOOLBAR_LAYOUT } = require('./settings-ui');
 const extensionHost = require('./extensions');
+// chrome.proxy is only a shell in Electron 46 (settings.get/set/clear fail
+// with "Access to extension API denied"), so the extension shim keeps the
+// setting in the extension's own storage and this controller applies it with
+// session.setProxy() across every browser session. It also answers proxy 407
+// challenges from the extension's webRequest.onAuthRequired listener.
+const { createExtensionProxyController } = require('./main/extension-proxy');
+const extensionProxy = createExtensionProxyController({
+  ipcMain,
+  app,
+  WebContentsView,
+  extensionHost,
+  getSessions: () => getAllBrowserSessions(),
+  getDefaultProxyConfig: () => (devDirectProxy ? { mode: 'direct' } : { mode: 'system' }),
+  preloadPath: path.join(__dirname, 'extension-broker-preload.js')
+});
 // Installs an extension from a Napture Extension Shop link. The download, the
 // confirm dialog and the existing installFromZip path live in main/shop-install.
 const { createShopInstaller } = require('./main/shop-install');
@@ -7349,6 +7368,7 @@ function removeExtensionToolbarButton(extensionId) {
 
 function broadcastExtensionsChanged() {
   const payload = extensionHost.list();
+  try { extensionProxy.syncExtensions(); } catch (e) {}
   for (const win of BrowserWindow.getAllWindows()) {
     if (win && !win.isDestroyed()) {
       win.webContents.send('extensions-changed', payload);
@@ -10983,6 +11003,7 @@ app.whenReady().then(async () => {
     if (adBlocker) registerAdblockPreload(targetSession);
     registerCookieConsentPreload(targetSession);
     networkLimiter.attachSession(targetSession);
+    try { extensionProxy.applyActiveProxyToSession(targetSession); } catch (e) {}
 
   }
 
@@ -11004,6 +11025,8 @@ app.whenReady().then(async () => {
         await extensionHost.addSession(containerSession);
       } catch (e) {}
     }
+    // Apply any proxy an installed VPN extension persisted before tabs open.
+    try { await extensionProxy.start(); } catch (e) {}
     // Installed folders never change on their own, so fetch newer Chrome Web
     // Store builds and Napture Extension Shop builds before tabs open. This
     // brings fixes into Napture without a manual reinstall.

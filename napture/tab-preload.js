@@ -1450,6 +1450,206 @@ function installExtensionChromeShim() {
   return true;
 }
 
+// Keep in sync with napture/extension-api-shim.js (installNaptureProxyShim).
+// Electron's chrome.proxy is a shell: settings.get/set/clear fail with
+// "Access to extension API denied" and never call their callbacks. Keep the
+// setting in the extension's own storage so extension pages read what the
+// worker set and the main process can apply it.
+function installNaptureProxyShim() {
+  const api = typeof chrome !== 'undefined' ? chrome : null;
+  if (!api) return false;
+  try {
+    if (typeof window !== 'undefined' && window) {
+      if (window.browser && window.browser !== api) {
+        if (!window.__naptureBrowserAlias) window.__naptureBrowserAlias = window.browser;
+        for (const key of Object.keys(api)) {
+          try { window.__naptureBrowserAlias[key] = api[key]; } catch (e) {}
+        }
+      }
+      if (window.browser !== api) window.browser = api;
+    }
+  } catch (e) {}
+  let proxy = api.proxy;
+  if (!proxy) {
+    try { api.proxy = proxy = {}; } catch (e) { return false; }
+    if (!proxy) return false;
+  }
+  try {
+    if (proxy.__naptureShimVersion === 10) return true;
+  } catch (e) {}
+  try {
+    if (proxy.settings && proxy.settings.onChange && proxy.settings.onChange.__naptureProxyShim === true) return true;
+  } catch (e) {}
+
+  const KEY = '__napture_proxy_settings_v1';
+  const clone = (value) => {
+    if (value === undefined) return undefined;
+    try { return JSON.parse(JSON.stringify(value)); } catch (e) { return value; }
+  };
+  const makeEvent = () => {
+    const listeners = [];
+    return {
+      addListener(fn) { if (typeof fn === 'function' && listeners.indexOf(fn) === -1) listeners.push(fn); },
+      removeListener(fn) {
+        const index = listeners.indexOf(fn);
+        if (index !== -1) listeners.splice(index, 1);
+      },
+      hasListener(fn) { return listeners.indexOf(fn) !== -1; },
+      hasListeners() { return listeners.length > 0; },
+      __naptureEmit(args) {
+        listeners.slice().forEach((fn) => {
+          try { fn.apply(null, args); } catch (e) {}
+        });
+      }
+    };
+  };
+  const changeEvent = makeEvent();
+  changeEvent.__naptureProxyShim = true;
+  const notifyChange = (value, levelOfControl) => {
+    changeEvent.__naptureEmit([{ value: clone(value), levelOfControl: levelOfControl }]);
+  };
+  const localStore = () => (api.storage && api.storage.local && typeof api.storage.local.get === 'function')
+    ? api.storage.local
+    : null;
+  const normalizeRecord = (raw) => (raw && typeof raw === 'object' && raw.value &&
+      typeof raw.value === 'object' && typeof raw.value.mode === 'string')
+    ? raw
+    : null;
+  let cached = null;
+  let loaded = false;
+  const readStored = () => new Promise((resolve) => {
+    const store = localStore();
+    if (!store) { resolve(cached); return; }
+    let settled = false;
+    const done = (data) => {
+      if (settled) return;
+      settled = true;
+      if (data && typeof data === 'object') {
+        cached = normalizeRecord(data[KEY]);
+        loaded = true;
+        resolve(cached);
+        return;
+      }
+      resolve(cached);
+    };
+    try {
+      const pending = store.get(KEY, done);
+      if (pending && typeof pending.then === 'function') pending.then(done, () => done(null));
+      if (typeof setTimeout === 'function') setTimeout(() => done(null), 250);
+    } catch (e) {
+      done(null);
+    }
+  });
+  const writeStored = (record) => {
+    cached = record;
+    loaded = true;
+    const store = localStore();
+    if (!store || typeof store.set !== 'function') return;
+    try {
+      const pending = store.set({ [KEY]: record });
+      if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+    } catch (e) {}
+  };
+  const getSetting = (details, callback) => {
+    const done = typeof details === 'function' ? details : callback;
+    return readStored().then((record) => {
+      const result = record && record.value
+        ? { value: clone(record.value), levelOfControl: 'controlled_by_this_extension' }
+        : { value: { mode: 'system' }, levelOfControl: 'controllable_by_this_extension' };
+      if (typeof done === 'function') {
+        try { done(result); } catch (e) {}
+      }
+      return result;
+    });
+  };
+  const setSetting = (details, callback) => {
+    const options = details && typeof details === 'object' ? details : {};
+    const value = options.value && typeof options.value === 'object' &&
+        typeof options.value.mode === 'string'
+      ? clone(options.value)
+      : null;
+    if (value) {
+      writeStored({
+        value,
+        scope: typeof options.scope === 'string' && options.scope ? options.scope : 'regular',
+        updatedAt: Date.now()
+      });
+      notifyChange(value, 'controlled_by_this_extension');
+    }
+    return Promise.resolve(undefined).then(() => {
+      if (typeof callback === 'function') {
+        try { callback(); } catch (e) {}
+      }
+      return undefined;
+    });
+  };
+  const clearSetting = (details, callback) => {
+    const options = details && typeof details === 'object' ? details : {};
+    writeStored({
+      value: null,
+      scope: typeof options.scope === 'string' && options.scope ? options.scope : 'regular',
+      updatedAt: Date.now(),
+      cleared: true
+    });
+    notifyChange({ mode: 'system' }, 'controllable_by_this_extension');
+    return Promise.resolve(true).then((ok) => {
+      if (typeof callback === 'function') {
+        try { callback(ok); } catch (e) {}
+      }
+      return ok;
+    });
+  };
+  const settings = { get: getSetting, set: setSetting, clear: clearSetting, onChange: changeEvent };
+  try {
+    const nativeSettings = api.proxy.settings;
+    if (nativeSettings) {
+      nativeSettings.get = getSetting;
+      nativeSettings.set = setSetting;
+      nativeSettings.clear = clearSetting;
+      nativeSettings.onChange = changeEvent;
+    }
+  } catch (e) {}
+  try {
+    const current = api.proxy.settings;
+    if (!current || current.get !== getSetting || current.set !== setSetting ||
+        current.clear !== clearSetting || current.onChange !== changeEvent) {
+      api.proxy.settings = settings;
+    }
+  } catch (e) {
+    try { api.proxy.settings = settings; } catch (e2) {}
+  }
+  try {
+    if (!api.proxy.onProxyError || typeof api.proxy.onProxyError.addListener !== 'function') {
+      api.proxy.onProxyError = makeEvent();
+    }
+  } catch (e) {}
+  try {
+    const storageApi = api.storage;
+    if (storageApi && storageApi.onChanged && typeof storageApi.onChanged.addListener === 'function') {
+      storageApi.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !changes || !changes[KEY]) return;
+        const nextRaw = changes[KEY].newValue;
+        let before = 'null';
+        let after = 'null';
+        try {
+          before = JSON.stringify(cached || null);
+          after = JSON.stringify(nextRaw || null);
+        } catch (e) {}
+        if (before === after) return;
+        cached = normalizeRecord(nextRaw);
+        loaded = true;
+        if (cached && cached.value) {
+          notifyChange(cached.value, 'controlled_by_this_extension');
+        } else {
+          notifyChange({ mode: 'system' }, 'controllable_by_this_extension');
+        }
+      });
+    }
+  } catch (e) {}
+  try { proxy.__naptureShimVersion = 10; } catch (e) {}
+  return true;
+}
+
 if (isExtensionPage()) {
   try {
     contextBridge.exposeInMainWorld('__naptureExtensionTabs', {
@@ -1579,6 +1779,7 @@ if (isExtensionPage()) {
       contextBridge.executeInMainWorld({ func: installExtensionChromeShim });
       contextBridge.executeInMainWorld({ func: installNapturePermissionsShim });
       contextBridge.executeInMainWorld({ func: installNapturePrivacyShim });
+      contextBridge.executeInMainWorld({ func: installNaptureProxyShim });
       contextBridge.executeInMainWorld({ func: installNaptureExtensionApiShim });
     }
   } catch (e) {
@@ -1595,6 +1796,7 @@ if (isExtensionPage()) {
       if (contextBridge.executeInMainWorld) {
         contextBridge.executeInMainWorld({ func: installNapturePermissionsShim });
         contextBridge.executeInMainWorld({ func: installNapturePrivacyShim });
+        contextBridge.executeInMainWorld({ func: installNaptureProxyShim });
         contextBridge.executeInMainWorld({ func: installNaptureExtensionApiShim });
       }
     } catch (e) {}
