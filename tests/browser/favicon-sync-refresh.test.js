@@ -170,6 +170,32 @@ describe('Renderer favicon refresh for bookmarks and pinned sites', () => {
     expect(icon.getAttribute('src')).toBe('https://site.example/new.ico');
   });
 
+  test('refreshes a bookmark and pin when their live tab moves to another path on the same site', () => {
+    window.customBookmarks = [{
+      id: 'b-chat',
+      type: 'link',
+      title: 'Discord',
+      url: 'https://discord.com/channels/@me',
+      favicon: 'https://discord.com/old.ico',
+      tabId: 'tab-discord'
+    }];
+    window.tabs = [
+      { id: 'tab-discord', url: 'https://discord.com/channels/123/456', title: 'Discord', favicon: 'https://discord.com/old.ico' },
+      { id: 'tab-x', url: 'https://x.com/profile', title: 'X', favicon: 'https://x.com/old.ico' }
+    ];
+    bookmarks.renderCustomBookmarks();
+    renderer.addPinnedSite('X', 'https://x.com/home', 'https://x.com/old.ico', 'tab-x');
+
+    sendTabFaviconUpdated({ tabId: 'tab-discord', favicon: 'data:image/png;base64,AAAA' });
+    sendTabFaviconUpdated({ tabId: 'tab-x', favicon: 'data:image/png;base64,BBBB' });
+
+    expect(window.customBookmarks[0].favicon).toBe('data:image/png;base64,AAAA');
+    const pin = JSON.parse(localStorage.getItem('pinned-sites'))[0];
+    expect(pin.favicon).toBe('data:image/png;base64,BBBB');
+    expect(document.querySelector('#shortcuts-grid .shortcut-btn[data-index="0"] .shortcut-icon img').getAttribute('src'))
+      .toBe('data:image/png;base64,BBBB');
+  });
+
   test('refreshes a pinned site icon from a matching tab even when the pin has no live tab id', () => {
     sendBrowserDataImported({
       importedPinnedSites: [{

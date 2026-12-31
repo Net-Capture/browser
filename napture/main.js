@@ -270,10 +270,23 @@ function normalizePageFaviconList(favicons) {
   return list;
 }
 
+function faviconUrlsShareOrigin(a, b) {
+  try {
+    const left = new URL(String(a || ''));
+    const right = new URL(String(b || ''));
+    if (left.protocol !== 'http:' && left.protocol !== 'https:') return false;
+    if (right.protocol !== 'http:' && right.protocol !== 'https:') return false;
+    return left.origin === right.origin;
+  } catch (e) {
+    return false;
+  }
+}
+
 function choosePageFavicon(candidates, previous) {
   const list = normalizePageFaviconList(candidates);
   if (list.length === 0) return '';
-  if (!previous) return list[0];
+  const isInlineIcon = (url) => /^(?:data:|blob:)/i.test(url);
+  if (!previous) return list.find(isInlineIcon) || list[0];
   const previousList = normalizePageFaviconList(previous.favicons);
   const previousSet = new Set(previousList);
   const nextSet = new Set(list);
@@ -281,8 +294,14 @@ function choosePageFavicon(candidates, previous) {
   if (added.length > 0) {
     // Chat badges are usually inline data URLs (or blob URLs); prefer one when
     // a page updates both a base icon link and its badge link together.
-    const inlineIcon = added.find((url) => /^(?:data:|blob:)/i.test(url));
-    return inlineIcon || added[0];
+    const inlineIcon = added.find(isInlineIcon);
+    if (inlineIcon) return inlineIcon;
+    // Keep a live inline badge when another size/theme icon is added or comes
+    // back in one candidate list (several chat apps keep multiple links).
+    if (previous.favicon && nextSet.has(previous.favicon) && isInlineIcon(previous.favicon)) {
+      return previous.favicon;
+    }
+    return added[0];
   }
   if (previous.favicon && nextSet.has(previous.favicon)) return previous.favicon;
   return list[0];
@@ -3824,7 +3843,13 @@ function setupTabView(view, tabId, win) {
   let pageFaviconSeq = 0;
   const applyPageFaviconUpdate = (pageUrl, rawCandidates, options = {}) => {
     const lastIcon = lastPageFaviconByContents.get(webContents);
-    const previous = lastIcon && lastIcon.url === pageUrl ? lastIcon : null;
+    // A single-page app changes its path without loading a new document (for
+    // example a Discord channel or an X profile), so keep the candidate
+    // history across in-page same-origin navigations. Otherwise a background
+    // badge update starts from a blank history and can pick a base icon first.
+    const previous = lastIcon && (
+      lastIcon.url === pageUrl || faviconUrlsShareOrigin(lastIcon.url, pageUrl)
+    ) ? lastIcon : null;
     const candidates = normalizePageFaviconList(rawCandidates);
     let favicon = choosePageFavicon(candidates, previous);
     // An extension page reports a chrome-extension:// icon URL, which the
@@ -3854,8 +3879,14 @@ function setupTabView(view, tabId, win) {
     const unchanged = !!(previous && previous.favicon === favicon);
     if (unchanged) {
       // Remember the current candidates even when the chosen icon did not
-      // change, so a later change to another link is still detected.
-      previous.favicons = candidates;
+      // change, so a later change to another link is still detected. Keep
+      // earlier links too: Chromium can briefly report a subset of the icon
+      // links, and forgetting the rest made a later full report look new.
+      const merged = previous.favicons.slice();
+      for (const url of candidates) {
+        if (merged.indexOf(url) === -1) merged.push(url);
+      }
+      previous.favicons = merged.slice(0, 64);
       return;
     }
     lastPageFaviconByContents.set(webContents, { favicon, url: pageUrl, favicons: candidates });

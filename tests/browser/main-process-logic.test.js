@@ -145,10 +145,11 @@ describe('overlay favicon URL filter', () => {
 });
 
 describe('main.js favicon selection for live page updates', () => {
-  const { choosePageFavicon, normalizePageFaviconList } = loadFunctions([
+  const { choosePageFavicon, normalizePageFaviconList, faviconUrlsShareOrigin } = loadFunctions([
     'normalizePageFaviconList',
-    'choosePageFavicon'
-  ]);
+    'choosePageFavicon',
+    'faviconUrlsShareOrigin'
+  ], { URL });
   const base = 'https://chat.example/favicon.ico';
   const badge = 'data:image/png;base64,AAAA';
   const badge2 = 'data:image/png;base64,BBBB';
@@ -158,6 +159,21 @@ describe('main.js favicon selection for live page updates', () => {
     expect(choosePageFavicon([base, badge], previous)).toBe(badge);
     const badgeVisible = { favicon: badge, favicons: [badge, base] };
     expect(choosePageFavicon([base, badge2], badgeVisible)).toBe(badge2);
+  });
+
+  test('keeps an inline badge when another size or theme icon is added', () => {
+    const previous = { favicon: badge, favicons: [badge, base] };
+    expect(choosePageFavicon([badge, base, 'https://chat.example/light.ico'], previous)).toBe(badge);
+  });
+
+  test('picks an inline badge even when no earlier candidate list exists', () => {
+    expect(choosePageFavicon([base, badge], null)).toBe(badge);
+  });
+
+  test('keeps favicon history across same-origin page changes only', () => {
+    expect(faviconUrlsShareOrigin('https://discord.com/channels/@me', 'https://discord.com/channels/123/456')).toBe(true);
+    expect(faviconUrlsShareOrigin('https://x.com/home', 'https://x.com/profile')).toBe(true);
+    expect(faviconUrlsShareOrigin('https://discord.com/channels/@me', 'https://evil.example/channels')).toBe(false);
   });
 
   test('keeps the current icon when the same candidates are repeated or reordered', () => {
