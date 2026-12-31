@@ -105,6 +105,7 @@ const {
   rankTabsForDiscard
 } = require('./memory-manager');
 const tabSleeper = require('./tab-sleeper');
+const { closeWebContents } = require('./main/web-contents-teardown');
 const { createTabPopupRegistry } = require('./main/tab-popups');
 // Windows page scripts opened with window.open, tracked against their tab so a
 // closed tab (or a quit) takes them with it (issue #164).
@@ -1798,8 +1799,8 @@ function cleanupPopupChromeRecord(record) {
     const pageSession = record.pageSession || (record.pageContents && !record.pageContents.isDestroyed() ? record.pageContents.session : null);
     flushSessionData(pageSession);
   } catch (e) {}
-  try { if (record.toolbarContents && !record.toolbarContents.isDestroyed()) record.toolbarContents.destroy(); } catch (e) {}
-  try { if (record.pageContents && !record.pageContents.isDestroyed()) record.pageContents.destroy(); } catch (e) {}
+  try { if (record.toolbarContents && !record.toolbarContents.isDestroyed()) closeWebContents(record.toolbarContents); } catch (e) {}
+  try { if (record.pageContents && !record.pageContents.isDestroyed()) closeWebContents(record.pageContents); } catch (e) {}
 }
 
 function routePopupChromeWindowOpen(record, details) {
@@ -2797,7 +2798,7 @@ function broadcastContainersChanged() {
 }
 
 // A tab that is going away has to stop making noise before its renderer is
-// torn down. webContents.destroy() asks Chromium to end the renderer, which is
+// torn down. webContents.close() asks Chromium to end the renderer, which is
 // not instant: a page that is playing audio (a YouTube player, a WebAudio
 // engine) can still be heard while the teardown is pending, and on some systems
 // that audio output outlived the tab until the whole Napture process stopped
@@ -2855,7 +2856,7 @@ function cleanupSidePagesForWindow(win, state) {
       try {
         if (view.webContents && !view.webContents.isDestroyed()) {
           stopTabPlayback(view.webContents);
-          view.webContents.destroy();
+          closeWebContents(view.webContents);
         }
       } catch (e) {}
     }
@@ -2884,7 +2885,7 @@ function closeTabsInContainer(containerId) {
         try {
           if (win.contentView && win.contentView.children.includes(view)) win.contentView.removeChildView(view);
           stopTabPlayback(view.webContents);
-          if (view.webContents && !view.webContents.isDestroyed()) view.webContents.destroy();
+          if (view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
         } catch (e) {}
         tabViews.delete(tabId);
       }
@@ -3234,7 +3235,7 @@ function claimWarmWindow(x, y, width, height) {
         if (view) {
           try { sessionsToFlush.add(view.webContents.session); } catch (e) {}
           stopTabPlayback(view.webContents);
-          try { view.webContents.destroy(); } catch(e) {}
+          try { closeWebContents(view.webContents); } catch(e) {}
           tabViews.delete(tabId);
         }
         tabFavicons.delete(tabId);
@@ -3242,11 +3243,11 @@ function claimWarmWindow(x, y, width, height) {
         tabContainers.delete(tabId);
       }
       if (state.suggestionsView) {
-        try { state.suggestionsView.webContents.destroy(); } catch(e) {}
+        try { closeWebContents(state.suggestionsView.webContents); } catch(e) {}
         state.suggestionsView = null;
       }
       if (state.omnibarPopupView) {
-        try { state.omnibarPopupView.webContents.destroy(); } catch(e) {}
+        try { closeWebContents(state.omnibarPopupView.webContents); } catch(e) {}
         state.omnibarPopupView = null;
       }
       cleanupSidePagesForWindow(win, state);
@@ -3448,27 +3449,27 @@ function createBrowserWindow(options = {}) {
           if (view) {
             try { closedTabSessions.add(view.webContents.session); } catch (e) {}
             stopTabPlayback(view.webContents);
-            try { view.webContents.destroy(); } catch(e) {}
+            try { closeWebContents(view.webContents); } catch(e) {}
             tabViews.delete(tabId);
           }
           tabFavicons.delete(tabId);
           tabThemeColors.delete(tabId);
         }
         if (state.suggestionsView) {
-          try { state.suggestionsView.webContents.destroy(); } catch(e) {}
+          try { closeWebContents(state.suggestionsView.webContents); } catch(e) {}
           state.suggestionsView = null;
         }
         if (state.omnibarPopupView) {
-          try { state.omnibarPopupView.webContents.destroy(); } catch(e) {}
+          try { closeWebContents(state.omnibarPopupView.webContents); } catch(e) {}
           state.omnibarPopupView = null;
         }
         cleanupSidePagesForWindow(win, state);
         if (state.pageColorPickerView) {
-          try { state.pageColorPickerView.webContents.destroy(); } catch(e) {}
+          try { closeWebContents(state.pageColorPickerView.webContents); } catch(e) {}
           state.pageColorPickerView = null;
         }
         if (state.permissionPromptView) {
-          try { state.permissionPromptView.webContents.destroy(); } catch(e) {}
+          try { closeWebContents(state.permissionPromptView.webContents); } catch(e) {}
           state.permissionPromptView = null;
         }
         for (const closedTabSession of closedTabSessions) {
@@ -3726,7 +3727,7 @@ function destroyViewPool(containerId = null) {
     const pool = viewPools.get(id) || [];
     for (const view of pool) {
       try {
-        if (view && view.webContents && !view.webContents.isDestroyed()) view.webContents.destroy();
+        if (view && view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
       } catch (e) {}
     }
     viewPools.delete(id);
@@ -4112,7 +4113,7 @@ function setupTabView(view, tabId, win) {
       }
     } else {
       // Background tab: delete view so it gets cleanly recreated from the pool on switch
-      try { webContents.destroy(); } catch(e) {}
+      try { closeWebContents(webContents); } catch(e) {}
       tabViews.delete(tabId);
     }
   });
@@ -7555,7 +7556,7 @@ function hideExtensionPopup(win, options) {
     suspendExtensionPopup(parentWin, { view, frame, extensionId, containerId, zoom, size: appliedSize }));
   if (view && !suspended) {
     try {
-      if (view.webContents && !view.webContents.isDestroyed()) view.webContents.destroy();
+      if (view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
     } catch (e) {}
   }
   if (parentWin && !parentWin.isDestroyed()) {
@@ -7624,7 +7625,7 @@ function destroySuspendedExtensionPopup(key) {
   } catch (e) {}
   try {
     if (record.view && record.view.webContents && !record.view.webContents.isDestroyed()) {
-      record.view.webContents.destroy();
+      closeWebContents(record.view.webContents);
     }
   } catch (e) {}
 }
@@ -9990,6 +9991,9 @@ function getTabSleeperRuntime() {
       if (cachedMediaInfo && cachedMediaInfo.tabId === tabId) cachedMediaInfo = null;
       if (lastActiveMediaTabId === tabId) lastActiveMediaTabId = null;
       if (activeStreamingTabId === tabId) { try { stopMediaVideoStream(tabId); } catch (e) {} }
+    },
+    closeTabPopups: (tabId) => {
+      try { tabPopups.closeForTab(tabId); } catch (e) {}
     }
   };
 }

@@ -90,7 +90,8 @@ describe('keeping logins in the profile across restarts (issue #115)', () => {
     test('hands the sleeper the flush before it destroys a sleeping renderer', () => {
       expect(mainSource).toContain('flushSessionData,\n    getActiveStreamingTabId:');
       expect(sleeperSource).toContain('flushSessionData(sessionToFlush)');
-      expect(sleeperSource.indexOf('wc.destroy()')).toBeLessThan(
+      expect(sleeperSource.indexOf('closeWebContents(wc)')).toBeGreaterThan(-1);
+      expect(sleeperSource.indexOf('closeWebContents(wc)')).toBeLessThan(
         sleeperSource.indexOf('flushSessionData(sessionToFlush)')
       );
     });

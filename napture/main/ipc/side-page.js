@@ -3,6 +3,8 @@
 // uses the same view setup as a tab (preload, container session, media
 // tracking, shortcuts), and closing it only hides the live view. Opening the
 // same Custom Link again shows the page exactly as it was, without reloading.
+const { closeWebContents } = require('../web-contents-teardown');
+
 module.exports = function registerSidePageIpc(deps) {
   const {
     ipcMain,
@@ -251,7 +253,7 @@ module.exports = function registerSidePageIpc(deps) {
     if (isViewAlive(view)) {
       try {
         if (stopTabPlayback) stopTabPlayback(view.webContents);
-        view.webContents.destroy();
+        closeWebContents(view.webContents);
       } catch (e) {}
     }
   }

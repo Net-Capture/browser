@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const tour = require('../tour');
+const { closeWebContents } = require('./web-contents-teardown');
 
 const STEP_TIMEOUT = 6000;
 const RESIZE_DELAY = 120;
@@ -297,7 +298,7 @@ function createTourOverlay(deps) {
       if (win && !win.isDestroyed() && win.contentView) win.contentView.removeChildView(session.view);
     } catch (e) {}
     try {
-      if (session.view.webContents && !session.view.webContents.isDestroyed()) session.view.webContents.destroy();
+      if (session.view.webContents && !session.view.webContents.isDestroyed()) closeWebContents(session.view.webContents);
     } catch (e) {}
     if (typeof hideContextMenu === 'function') {
       try { hideContextMenu(win); } catch (e) {}

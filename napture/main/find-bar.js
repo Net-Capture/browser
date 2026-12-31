@@ -1,5 +1,7 @@
 'use strict';
 
+const { closeWebContents } = require('./web-contents-teardown');
+
 // In-page find bar. The page is a native WebContentsView, so the bar also
 // needs its own small WebContentsView above the page. Electron's findInPage
 // API does the matching, highlighting and scrolling inside the page.
@@ -71,7 +73,7 @@ module.exports = function createFindBar(deps) {
     if (!view) return;
     detachViewFromWindow(win, view);
     try {
-      if (isAlive(view.webContents)) view.webContents.destroy();
+      if (isAlive(view.webContents)) closeWebContents(view.webContents);
     } catch (e) {}
   }
 

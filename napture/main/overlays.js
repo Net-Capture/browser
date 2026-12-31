@@ -4,6 +4,7 @@
 // factory contract so this module never reaches back into main.js.
 const { getAlphaSafeBlurScript, getFaviconContrastScript } = require('../src/components/shared-ui');
 const { lockNavigation } = require('./navigation-lock');
+const { closeWebContents } = require('./web-contents-teardown');
 
 // Menu rows are built as trusted HTML. Favicons can come from pages or history,
 // so keep only https icons and raster data:image URLs; callers must also escape
@@ -209,7 +210,7 @@ function scheduleOverlayTeardown(win, state, key, delayMs = 60000) {
       }
     } catch (e) {}
     try {
-      if (view.webContents && !view.webContents.isDestroyed()) view.webContents.destroy();
+      if (view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
     } catch (e) {}
 
     if (key === 'omnibar') {
@@ -1935,7 +1936,7 @@ function destroyPermissionPromptView(win, state) {
     }
   } catch (e) {}
   try {
-    if (view.webContents && !view.webContents.isDestroyed()) view.webContents.destroy();
+    if (view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
   } catch (e) {}
   if (win && !win.isDestroyed()) {
     const active = getActiveView(win);

@@ -11,6 +11,7 @@
 // the window or the pane changes.
 
 const { WebContentsView, session } = require('electron');
+const { closeWebContents } = require('./web-contents-teardown');
 
 // One in-memory session per page that hosts a Live view: its cookie is the Kindle's session, and it
 // is gone with the view (nothing is written to disk).
@@ -99,9 +100,7 @@ function createGrimoireLive({ getActiveView, log }) {
         win.contentView.removeChildView(view);
       }
     } catch (e) {}
-    try { view.webContents.close(); } catch (e) {
-      try { view.webContents.destroy(); } catch (err) {}
-    }
+    try { closeWebContents(view.webContents); } catch (e) {}
     try { entry.session.clearStorageData(); } catch (e) {}
   }
 
