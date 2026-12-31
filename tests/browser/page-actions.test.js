@@ -456,7 +456,7 @@ describe('link-bar page actions wiring', () => {
     expect(preload).toContain('savePageAs');
   });
 
-  it('renders a full-page screenshot picker with scope and apply controls', () => {
+  it('renders a full-page screenshot picker with a floating pill and apply controls', () => {
     expect(picker).toContain('id="page-color-canvas"');
     expect(picker).toContain('window.showShot');
     expect(picker).toContain('getImageData');
@@ -464,5 +464,11 @@ describe('link-bar page actions wiring', () => {
     expect(picker).toContain('id="btn-apply"');
     expect(picker).toContain('finishPageColorPick');
     expect(picker).toContain('cancelPageColorPick');
+    expect(picker).toContain('id="color-picker-pill"');
+    expect(picker).toContain('border-radius: 999px');
+    expect(picker).not.toContain('id="picker-head"');
+    expect(picker).not.toContain('id="picker-foot"');
+    expect(picker).not.toContain('id="picker-url"');
+    expect(picker).not.toContain('color_picker_title');
   });
 });
