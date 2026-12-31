@@ -678,6 +678,7 @@ PAGE_DATA.releaseNotesSource
       'setting-askSaveLocation': 'askSaveLocation',
       'setting-language': 'language',
       'setting-hardwareAcceleration': 'hardwareAcceleration',
+      'setting-v24MemoryManagement': 'v24MemoryManagement',
       'setting-updateChannel': 'updateChannel',
       'setting-autoDownloadUpdates': 'autoDownloadUpdates'
     };

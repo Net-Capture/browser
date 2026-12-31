@@ -298,6 +298,7 @@ function getDefaultSettings() {
     batterySaver: false,
     performanceMode: 'balanced',
     hardwareAcceleration: true,
+    v24MemoryManagement: false,
 
     // 9. Quick Site Snippets
     snippets: JSON.stringify([]),
@@ -2941,6 +2942,16 @@ function buildSettingsPage(options = {}) {
                 <div class="row-desc">${t('hw_accel_desc')}</div>
               </div>
               ${elements.switchControl({ id: 'setting-hardwareAcceleration', checked: settings.hardwareAcceleration })}
+            </div>
+          </div>
+
+          <div class="card-group">
+            <div class="card-row">
+              <div class="row-info">
+                <div class="row-label">v24 Memory Management <span class="alpha-badge">Alpha</span></div>
+                <div class="row-desc">Freezes idle background tabs so the system can move their memory to disk. Tabs resume as they were, without reloading.</div>
+              </div>
+              ${elements.switchControl({ id: 'setting-v24MemoryManagement', checked: settings.v24MemoryManagement })}
             </div>
           </div>
         </div>

@@ -112,6 +112,7 @@ module.exports = function registerSettingsIpc(deps) {
       batterySaver: false,
       performanceMode: 'balanced',
       hardwareAcceleration: true,
+      v24MemoryManagement: false,
       liveCaptions: false,
       caretBrowsing: false,
       highContrastOutline: false,

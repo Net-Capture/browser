@@ -75,6 +75,7 @@ module.exports = function registerTabIpc(deps) {
     tabFavicons,
     tabThemeColors,
     tabViews,
+    unfreezeTab,
     zoomPercentFor,
     getCachedMediaInfo,
     setCachedMediaInfo,
@@ -211,8 +212,9 @@ ipcMain.on('warmup-tab', (event, { tabId, url }) => {
     });
   }
 
-  // Preemptively wake up frozen view
-  if (view && view.webContents) {
+  // Preemptively wake up a warm view. A frozen tab stays frozen until the user
+  // actually selects it; hovering must not undo the memory saving.
+  if (view && view.webContents && !view._naptureFrozen) {
     try {
       setViewBackgroundThrottled(view, false);
       view.webContents.setAudioMuted(false);
@@ -414,6 +416,15 @@ ipcMain.on('switch-tab', (event, payload) => {
   if (!state.tabs.has(tabId)) {
     if (!tabViews.has(tabId)) return;
     state.tabs.add(tabId);
+  }
+
+  // Resume a frozen background tab before it is shown or receives input. The
+  // page keeps all of its state; it does not reload.
+  if (typeof unfreezeTab === 'function') {
+    const switchedView = tabViews.get(tabId);
+    if (switchedView && switchedView._naptureFrozen) {
+      try { unfreezeTab(switchedView); } catch (e) {}
+    }
   }
 
   // Activating a slept tab hydrates it below from its archive (or URL).
@@ -879,6 +890,9 @@ ipcMain.on('navigate', (event, url) => {
     resizeActiveView(win);
   }
   if (activeView && !activeView.webContents.isDestroyed()) {
+    if (typeof unfreezeTab === 'function' && activeView._naptureFrozen) {
+      try { unfreezeTab(activeView); } catch (e) {}
+    }
     const viewToNavigate = activeView;
     const navContainerId = state.activeTabId ? getTabContainerId(state.activeTabId) : null;
     runWhenContainerExtensionsReady(navContainerId, () => {

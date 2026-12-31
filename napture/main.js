@@ -105,6 +105,7 @@ const {
   rankTabsForDiscard
 } = require('./memory-manager');
 const tabSleeper = require('./tab-sleeper');
+const tabFreezer = require('./tab-freezer');
 const { closeWebContents } = require('./main/web-contents-teardown');
 const { createTabPopupRegistry } = require('./main/tab-popups');
 // Windows page scripts opened with window.open, tracked against their tab so a
@@ -4882,6 +4883,8 @@ function presentTabView(win, state, tabId, view) {
   if (!win || win.isDestroyed() || !state || !view) return false;
   const webContents = view.webContents;
   if (!webContents || webContents.isDestroyed()) return false;
+  // A frozen background tab must resume before it is shown, focused or painted.
+  try { if (view._naptureFrozen) tabFreezer.unfreezeTab(view); } catch (e) {}
   sendGlanceLinkModeForView(view, tabId);
 
   // Park the tab that was showing, exactly like a normal switch does. Skipping
@@ -10082,6 +10085,26 @@ function runMemorySaver(options = {}) {
     .finally(() => { memorySaverInFlight = false; });
 }
 
+let tabFreezerInFlight = false;
+
+function runTabFreezer(options = {}) {
+  if (tabFreezerInFlight) return Promise.resolve([]);
+  tabFreezerInFlight = true;
+  return tabFreezer.runTabFreezer({
+    app,
+    os,
+    fs,
+    browserWindows,
+    tabViews,
+    getWindowState,
+    getSetting,
+    getMemoryTargetBytes,
+    defaultMemoryTargetMB: DEFAULT_MEMORY_TARGET_MB,
+    getActiveStreamingTabId: () => activeStreamingTabId,
+    logger: console
+  }, options).finally(() => { tabFreezerInFlight = false; });
+}
+
 // App Lifecycle
 
 app.on('memory-pressure', (event, level) => {
@@ -10100,7 +10123,10 @@ app.on('memory-pressure', (event, level) => {
   }
 
   if (app.isReady()) {
-    runMemorySaver({ forcedPressure: level === 'critical' ? 'critical' : 'high' });
+    // Freeze idle tabs first (lossless), then let the memory saver run if the
+    // profile still has it enabled.
+    runTabFreezer({ forcedPressure: level === 'critical' ? 'critical' : 'high' })
+      .finally(() => runMemorySaver({ forcedPressure: level === 'critical' ? 'critical' : 'high' }));
   }
 });
 
@@ -10237,6 +10263,12 @@ app.whenReady().then(async () => {
     runMemorySaver();
   }, 60000);
   if (memorySaverTimer.unref) memorySaverTimer.unref();
+
+  // Tab freezer: pause idle background tabs without ending their process. A
+  // frozen tab keeps its live page state and stops touching its memory, so the
+  // OS can swap it to disk under pressure. It resumes in place when selected.
+  const tabFreezerTimer = setInterval(() => runTabFreezer(), tabFreezer.FREEZE_CHECK_INTERVAL_MS);
+  if (tabFreezerTimer.unref) tabFreezerTimer.unref();
 
   // Intercept HTTP request headers to remove Electron identifiers and sanitize Client Hints.
   // Preserves X-Requested-With: XMLHttpRequest required by GitHub merge status / AJAX fragments.
@@ -11324,6 +11356,7 @@ require('./main/ipc/tabs')({
   getTabContainerId,
   releaseContainerExtensions: (containerId) => releaseContainerSessionExtensions(containerId),
   whenContainerExtensionsReady: (containerId) => whenContainerExtensionsReady(containerId),
+  unfreezeTab: (view) => tabFreezer.unfreezeTab(view),
   getWindowFromWebContents,
   getWindowState,
   hideContextMenu,
