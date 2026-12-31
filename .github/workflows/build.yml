@@ -53,7 +53,46 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  build-linux:
+  # One runner per Linux package format, so the formats build in parallel.
+  build-linux-appimage:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run dist:linux:appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: |
+            dist/*.AppImage
+            dist/*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux-deb:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run dist:linux:deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb
+          path: |
+            dist/*.deb
+            dist/*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux-rpm:
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -64,15 +103,31 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # rpmbuild is what electron-builder's fpm uses for the .rpm target.
       - run: sudo apt-get update && sudo apt-get install -y rpm
-      - run: npm run dist:linux
+      - run: npm run dist:linux:rpm
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
+          name: linux-rpm
           path: |
-            dist/*.AppImage
-            dist/*.tar.gz
-            dist/*.deb
             dist/*.rpm
+            dist/*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux-tar:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm run dist:linux:tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-tar
+          path: |
+            dist/*.tar.gz
             dist/*.yml
           if-no-files-found: error
           retention-days: 14

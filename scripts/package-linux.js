@@ -3,6 +3,29 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
+// Optional target selection for CI so each package format can build on its own
+// runner: node scripts/package-linux.js deb rpm
+const LINUX_TARGETS = {
+  appimage: 'AppImage',
+  deb: 'deb',
+  rpm: 'rpm',
+  tar: 'tar.gz',
+  'tar.gz': 'tar.gz'
+};
+
+function parseCliTargets() {
+  const targets = [];
+  for (const arg of process.argv.slice(2)) {
+    const target = LINUX_TARGETS[arg.toLowerCase()];
+    if (!target) {
+      console.error(`[X] Unknown Linux target: ${arg}. Valid targets: appimage, deb, rpm, tar`);
+      process.exit(1);
+    }
+    if (!targets.includes(target)) targets.push(target);
+  }
+  return targets;
+}
+
 function isWSLAvailable() {
   if (process.platform !== 'win32') return false;
   try {
@@ -95,6 +118,7 @@ console.log('Starting build for Linux x86 (x64) & ARM (arm64)...');
 console.log('Bundling Napture for Wayland, X11, Fedora, Ubuntu, Debian, Arch, openSUSE...\n');
 
 const isWin = process.platform === 'win32';
+const selectedTargets = parseCliTargets();
 const electronBuilderBin = path.resolve(__dirname, '..', 'node_modules', '.bin', isWin ? 'electron-builder.cmd' : 'electron-builder');
 
 function cleanTmpDirs() {
@@ -161,8 +185,11 @@ if (isWin && isWSLAvailable()) {
     LD_LIBRARY_PATH: `${localLib}:${process.env.LD_LIBRARY_PATH || ''}`
   };
 
-  console.log('Packaging Linux x64 binaries...');
-  const x64Res = spawnSync(electronBuilderBin, ['--linux', '--x64', '--publish', 'never'], {
+  const targetArgs = selectedTargets.length ? ['--linux', ...selectedTargets] : ['--linux'];
+  const targetLabel = selectedTargets.length ? ` (${selectedTargets.join(', ')})` : '';
+
+  console.log(`Packaging Linux x64 binaries${targetLabel}...`);
+  const x64Res = spawnSync(electronBuilderBin, [...targetArgs, '--x64', '--publish', 'never'], {
     stdio: 'inherit',
     cwd: path.resolve(__dirname, '..'),
     env: customEnv
@@ -171,8 +198,8 @@ if (isWin && isWSLAvailable()) {
   if (x64Res.status !== 0) {
     result = x64Res;
   } else {
-    console.log('\nPackaging Linux ARM64 binaries...');
-    const arm64Res = spawnSync(electronBuilderBin, ['--linux', '--arm64', '--publish', 'never'], {
+    console.log(`\nPackaging Linux ARM64 binaries${targetLabel}...`);
+    const arm64Res = spawnSync(electronBuilderBin, [...targetArgs, '--arm64', '--publish', 'never'], {
       stdio: 'inherit',
       cwd: path.resolve(__dirname, '..'),
       env: customEnv
@@ -185,10 +212,18 @@ if (isWin && isWSLAvailable()) {
 if (result.status === 0) {
   console.log('\n[OK] Linux packaging completed successfully!');
   console.log('    Generated target packages:');
-  console.log('      • .AppImage (Universal standalone executable)');
-  console.log('      • .deb      (Debian, Ubuntu, Mint, Pop!_OS)');
-  console.log('      • .rpm      (Fedora, RHEL, CentOS, openSUSE)');
-  console.log('      • .tar.gz   (Universal archive)');
+  if (!selectedTargets.length || selectedTargets.includes('AppImage')) {
+    console.log('      • .AppImage (Universal standalone executable)');
+  }
+  if (!selectedTargets.length || selectedTargets.includes('deb')) {
+    console.log('      • .deb      (Debian, Ubuntu, Mint, Pop!_OS)');
+  }
+  if (!selectedTargets.length || selectedTargets.includes('rpm')) {
+    console.log('      • .rpm      (Fedora, RHEL, CentOS, openSUSE)');
+  }
+  if (!selectedTargets.length || selectedTargets.includes('tar.gz')) {
+    console.log('      • .tar.gz   (Universal archive)');
+  }
   console.log('    Output directory: dist/');
 } else {
   console.error('\n[X] Linux packaging failed.');

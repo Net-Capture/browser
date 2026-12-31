@@ -36,7 +36,7 @@ describe('release workflow version inputs', () => {
     expect(resolver.env.RELEASE_VERSION).toContain('inputs.version');
     expect(resolver.env.RELEASE_BETA).toContain('inputs.beta');
 
-    for (const name of ['build-windows', 'build-linux', 'build-macos']) {
+    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar', 'build-macos']) {
       const steps = jobs[name].steps.filter((step) => step.run);
       const commands = steps.map((step) => step.run);
       const writer = steps.find(
@@ -63,7 +63,7 @@ describe('release workflow version inputs', () => {
     expect(tagCheck.run).toContain('gh release view');
     expect(tagCheck.run).toContain('exit 1');
 
-    for (const name of ['build-windows', 'build-linux', 'build-macos']) {
+    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar', 'build-macos']) {
       const commands = jobs[name].steps.filter((step) => step.run).map((step) => step.run);
       expect(commands.some((cmd) => cmd.includes('sign-assets.sh'))).toBe(true);
     }

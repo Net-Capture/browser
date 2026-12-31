@@ -5,6 +5,10 @@
 #
 #   ./scripts/publish/ci-publish.sh --ensure-only     # create/find the draft
 #   ./scripts/publish/ci-publish.sh windows|linux|macos
+#   ./scripts/publish/ci-publish.sh linux <appimage|deb|rpm|tar>
+#
+# The optional Linux format uploads and verifies only that package type, so
+# each package format can publish from its own parallel job.
 #
 # Needs GH_TOKEN (or a signed-in `gh`) and dist/ already populated by
 # `npm run dist:<platform>`. Set ALLOW_PUBLISHED=1 to upload into a release that
@@ -14,10 +18,18 @@ set -euo pipefail
 source "$(dirname -- "$0")/lib.sh"
 
 TARGET="${1:-}"
+FORMAT="${2:-}"
 case "$TARGET" in
   --ensure-only|windows|linux|macos) ;;
-  *) die "usage: ci-publish.sh --ensure-only|windows|linux|macos" ;;
+  *) die "usage: ci-publish.sh --ensure-only|windows|linux|macos [linux-format]" ;;
 esac
+if [ -n "$FORMAT" ]; then
+  [ "$TARGET" = "linux" ] || die "a format argument is only valid for linux"
+  case "$FORMAT" in
+    appimage|deb|rpm|tar) ;;
+    *) die "unknown linux format: $FORMAT (expected appimage, deb, rpm or tar)" ;;
+  esac
+fi
 
 load_release
 require_gh
@@ -41,8 +53,17 @@ if [ "$TARGET" != "--ensure-only" ]; then
       upload_assets "Windows" "napture-$VERSION-*windows*.exe"
       ;;
     linux)
-      upload_assets "Linux" "napture-$VERSION-*linux*.AppImage" "napture-$VERSION-*linux*.tar.gz" \
-        "napture-$VERSION-*linux*.deb" "napture-$VERSION-*linux*.rpm"
+      if [ -n "$FORMAT" ]; then
+        case "$FORMAT" in
+          appimage) upload_assets "Linux AppImage" "napture-$VERSION-*linux*.AppImage" ;;
+          deb) upload_assets "Linux .deb" "napture-$VERSION-*linux*.deb" ;;
+          rpm) upload_assets "Linux .rpm" "napture-$VERSION-*linux*.rpm" ;;
+          tar) upload_assets "Linux .tar.gz" "napture-$VERSION-*linux*.tar.gz" ;;
+        esac
+      else
+        upload_assets "Linux" "napture-$VERSION-*linux*.AppImage" "napture-$VERSION-*linux*.tar.gz" \
+          "napture-$VERSION-*linux*.deb" "napture-$VERSION-*linux*.rpm"
+      fi
       ;;
     macos)
       upload_assets "macOS" "napture-$VERSION-*macos*.dmg" "napture-$VERSION-*macos*.zip"
@@ -58,7 +79,7 @@ if [ "$TARGET" != "--ensure-only" ]; then
   # of publishing an unsigned release.
   require_signatures_for_dist
   upload_signatures
-  verify_release_signatures "$TARGET"
+  verify_release_signatures "$TARGET" "$FORMAT"
 fi
 
 print_release_link

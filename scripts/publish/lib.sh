@@ -115,16 +115,31 @@ upload_assets() {
   printf '  %s\n' "${files[@]#"$REPO_ROOT"/}"
 }
 
-# platform_asset_paths <windows|linux|macos> — prints the dist/ installable
-# files this platform publishes. The signing step and the upload step share
-# these patterns, so a file cannot be uploaded without being signed.
+# platform_asset_paths <windows|linux|macos> [linux-format] — prints the dist/
+# installable files this platform publishes. An optional linux format
+# (appimage|deb|rpm|tar) narrows the list to one package type so parallel Linux
+# jobs only verify what they uploaded. The signing step and the upload step
+# share these patterns, so a file cannot be uploaded without being signed.
 platform_asset_paths() {
   local target="${1:-}"
+  local format="${2:-}"
   local -a patterns=()
   case "$target" in
     windows) patterns=("napture-$VERSION-*windows*.exe") ;;
-    linux) patterns=("napture-$VERSION-*linux*.AppImage" "napture-$VERSION-*linux*.tar.gz" \
-                     "napture-$VERSION-*linux*.deb" "napture-$VERSION-*linux*.rpm") ;;
+    linux)
+      if [ -n "$format" ]; then
+        case "$format" in
+          appimage) patterns=("napture-$VERSION-*linux*.AppImage") ;;
+          deb) patterns=("napture-$VERSION-*linux*.deb") ;;
+          rpm) patterns=("napture-$VERSION-*linux*.rpm") ;;
+          tar) patterns=("napture-$VERSION-*linux*.tar.gz") ;;
+          *) die "unknown linux format for assets: $format" ;;
+        esac
+      else
+        patterns=("napture-$VERSION-*linux*.AppImage" "napture-$VERSION-*linux*.tar.gz" \
+                  "napture-$VERSION-*linux*.deb" "napture-$VERSION-*linux*.rpm")
+      fi
+      ;;
     macos) patterns=("napture-$VERSION-*macos*.dmg" "napture-$VERSION-*macos*.zip") ;;
     *) die "unknown platform for assets: $target" ;;
   esac
@@ -187,10 +202,12 @@ upload_signatures() {
   printf '  %s\n' "${files[@]#"$REPO_ROOT"/}"
 }
 
-# verify_release_signatures <windows|linux|macos> — checks on GitHub that every
-# asset this platform uploaded, and its .sig, is really on the release.
+# verify_release_signatures <windows|linux|macos> [linux-format] — checks on
+# GitHub that every asset this platform uploaded, and its .sig, is really on
+# the release.
 verify_release_signatures() {
   local target="${1:-}"
+  local format="${2:-}"
   local listing
   listing="$(gh release view "$TAG" --repo "$SLUG" --json assets --jq '.assets[].name')" \
     || die "could not read the assets of $TAG"
@@ -201,7 +218,7 @@ verify_release_signatures() {
     name="$(basename "$file")"
     printf '%s\n' "$listing" | grep -Fxq -- "$name" || missing+=("$name")
     printf '%s\n' "$listing" | grep -Fxq -- "$name.sig" || missing+=("$name.sig")
-  done < <(platform_asset_paths "$target")
+  done < <(platform_asset_paths "$target" "$format")
   if ((${#missing[@]} > 0)); then
     die "release $TAG is missing ${missing[*]}. An unsigned release was refused."
   fi
