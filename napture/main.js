@@ -1801,6 +1801,7 @@ function cleanupPopupChromeRecord(record) {
   } catch (e) {}
   try { if (record.toolbarContents && !record.toolbarContents.isDestroyed()) closeWebContents(record.toolbarContents); } catch (e) {}
   try { if (record.pageContents && !record.pageContents.isDestroyed()) closeWebContents(record.pageContents); } catch (e) {}
+  try { releaseContainerSessionExtensions(record.containerId); } catch (e) {}
 }
 
 function routePopupChromeWindowOpen(record, details) {
@@ -2660,15 +2661,78 @@ function getCustomPageBackground(url) {
 }
 const configuredContainerSessions = new WeakSet();
 // Container tabs render in their own Electron session, which keeps a separate
-// extension registry: every installed extension has to be loaded into that
-// session too before its content scripts run in container tabs.
-const extensionSessionSetup = new WeakSet();
+// extension registry. Extensions are loaded only into sessions that currently
+// need them: every loaded copy starts its own extension renderer processes, so
+// loading all extensions into every container at startup multiplied the process
+// count by the number of containers.
+const extensionSessionPromises = new WeakMap();
 
 function registerExtensionsForSession(targetSession) {
-  if (!targetSession || extensionSessionSetup.has(targetSession)) return;
-  extensionSessionSetup.add(targetSession);
+  if (!targetSession) return Promise.resolve();
+  const pending = extensionSessionPromises.get(targetSession);
+  if (pending) return pending;
+  let promise;
   try {
-    Promise.resolve(extensionHost.addSession(targetSession)).catch(() => {});
+    promise = Promise.resolve(extensionHost.addSession(targetSession))
+      .catch(() => {})
+      .finally(() => {
+        if (extensionSessionPromises.get(targetSession) === promise) {
+          extensionSessionPromises.delete(targetSession);
+        }
+      });
+  } catch (e) {
+    promise = Promise.resolve();
+  }
+  extensionSessionPromises.set(targetSession, promise);
+  return promise;
+}
+
+function whenContainerExtensionsReady(containerId) {
+  const id = containerStore.normalizeContainerId(containerId);
+  if (id === containerStore.DEFAULT_CONTAINER_ID) return Promise.resolve();
+  try {
+    const sess = ensureContainerSessionConfigured(id);
+    if (!sess) return Promise.resolve();
+    return registerExtensionsForSession(sess);
+  } catch (e) {
+    return Promise.resolve();
+  }
+}
+
+function releaseContainerSessionExtensions(containerId) {
+  const id = containerStore.normalizeContainerId(containerId);
+  if (id === containerStore.DEFAULT_CONTAINER_ID) return false;
+  // A live tab or popup in the container still needs its extension copies.
+  try {
+    for (const view of tabViews.values()) {
+      const wc = view && view.webContents;
+      if (view && view._naptureContainerId === id && wc && !wc.isDestroyed()) return false;
+    }
+  } catch (e) {}
+  try {
+    if (extensionPopupView && extensionPopupContainerId === id) return false;
+    for (const popup of suspendedExtensionPopups.values()) {
+      if (popup && popup.containerId === id) return false;
+    }
+    for (const record of popupChromeByContents.values()) {
+      if (record && record.containerId === id && !record.closed) return false;
+    }
+  } catch (e) {}
+  try { destroyViewPool(id); } catch (e) {}
+  try {
+    const sess = containerStore.getSessionForContainer(id);
+    if (!sess) return false;
+    return extensionHost.removeSessionExtensions(sess);
+  } catch (e) {
+    return false;
+  }
+}
+
+function sweepIdleContainerSessions() {
+  try {
+    for (const container of containerStore.getContainers()) {
+      releaseContainerSessionExtensions(container.id);
+    }
   } catch (e) {}
 }
 
@@ -2905,6 +2969,7 @@ function closeTabsInContainer(containerId) {
       try { win.webContents.send('remove-tab', tabId); } catch (e) {}
     }
   }
+  try { releaseContainerSessionExtensions(id); } catch (e) {}
   return closed;
 }
 
@@ -3259,6 +3324,7 @@ function claimWarmWindow(x, y, width, height) {
         try { flushSessionData(tabSession); } catch (e) {}
       }
     }
+    try { sweepIdleContainerSessions(); } catch (e) {}
     if (browserWindows.size === 0 && !updater.isUpdating() && !isImporting && !isOnboardingOpen()) {
       tabViews.clear();
       tabContainers.clear();
@@ -3476,6 +3542,7 @@ function createBrowserWindow(options = {}) {
           try { flushSessionData(closedTabSession); } catch (e) {}
         }
       }
+      try { sweepIdleContainerSessions(); } catch (e) {}
       if (browserWindows.size === 0 && !updater.isUpdating() && !isImporting && !isOnboardingOpen()) {
         tabViews.clear();
         destroyViewPool();
@@ -9955,6 +10022,8 @@ function getTabSleeperRuntime() {
     getWindowByTabId,
     getArchivePath,
     getSetting,
+    getTabContainerId,
+    releaseContainerExtensions: (containerId) => releaseContainerSessionExtensions(containerId),
     getMemoryTargetBytes,
     classifyMemoryPressure,
     rankTabsForDiscard,
@@ -10163,7 +10232,10 @@ app.whenReady().then(async () => {
   // the app is under its target, so long sessions gradually release memory.
   // One pass per minute is plenty; the pass exits cheaply when every tab was
   // recently used, so it does not poll process metrics without a reason.
-  const memorySaverTimer = setInterval(() => runMemorySaver(), 60000);
+  const memorySaverTimer = setInterval(() => {
+    sweepIdleContainerSessions();
+    runMemorySaver();
+  }, 60000);
   if (memorySaverTimer.unref) memorySaverTimer.unref();
 
   // Intercept HTTP request headers to remove Electron identifiers and sanitize Client Hints.
@@ -11019,17 +11091,11 @@ app.whenReady().then(async () => {
   try { startupWindow.setStatus({ subtitle: t('startup_loading_extensions'), status: t('startup_status_loading'), progress: { indeterminate: true, canCancel: false, percent: null } }); } catch (e) {}
   try {
     await extensionHost.init();
-    // Container tabs render in their own session, so each one needs the same
-    // extensions loaded before any of its tabs open.
-    for (const container of containerStore.getContainers()) {
-      try {
-        const containerSession = containerStore.getSessionForContainer(container.id);
-        if (!containerSession) continue;
-        extensionSessionSetup.add(containerSession);
-        try { webAuthnHandler.attachSession(containerSession); } catch (e) {}
-        await extensionHost.addSession(containerSession);
-      } catch (e) {}
-    }
+    // Container sessions get their extension copies when the first tab in the
+    // container opens. Loading them here for every container started one set of
+    // extension processes per container before any container tab existed. The
+    // session is configured (including WebAuthn) by
+    // ensureContainerSessionConfigured() on first use.
     // Apply any proxy an installed VPN extension persisted before tabs open.
     try { await extensionProxy.start(); } catch (e) {}
     // Installed folders never change on their own, so fetch newer Chrome Web
@@ -11256,6 +11322,8 @@ require('./main/ipc/tabs')({
   getPooledView,
   getSetting,
   getTabContainerId,
+  releaseContainerExtensions: (containerId) => releaseContainerSessionExtensions(containerId),
+  whenContainerExtensionsReady: (containerId) => whenContainerExtensionsReady(containerId),
   getWindowFromWebContents,
   getWindowState,
   hideContextMenu,

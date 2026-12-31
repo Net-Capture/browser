@@ -317,8 +317,8 @@ describe('main process WebAuthn wiring', () => {
   test('registers the handler on the default session and every container and extension session', () => {
     expect(mainSource).toContain("const { createWebAuthnHandler } = require('./main/webauthn')");
     expect(mainSource).toMatch(/function configureSession\(targetSession[\s\S]*?webAuthnHandler\.attachSession\(targetSession\)/);
-    expect(mainSource).toMatch(/extensionHost\.addSession\(containerSession\)/);
-    expect(mainSource).toMatch(/webAuthnHandler\.attachSession\(containerSession\)[\s\S]*?extensionHost\.addSession\(containerSession\)/);
+    expect(mainSource).toMatch(/configureContainerSession = \(targetSession\) => configureSession\(targetSession, false\)/);
+    expect(mainSource).toMatch(/function ensureContainerSessionConfigured[\s\S]*?configureContainerSession\(sess\)[\s\S]*?registerExtensionsForSession\(sess\)/);
   });
 
   test('checks the requesting extension is installed before allowing its origin', () => {

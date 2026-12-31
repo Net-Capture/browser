@@ -167,7 +167,9 @@ function sleepTabToDisk(context, win, state, tabId, view) {
     clearMediaForTab,
     closeTabPopups,
     notifyTabSlept,
-    flushSessionData
+    flushSessionData,
+    getTabContainerId,
+    releaseContainerExtensions
   } = context;
 
   if (!view || !view.webContents || view.webContents.isDestroyed() || view._isArchiving) return Promise.resolve();
@@ -295,6 +297,9 @@ function sleepTabToDisk(context, win, state, tabId, view) {
     tabViews.delete(tabId);
     if (typeof flushSessionData === 'function') {
       try { flushSessionData(sessionToFlush); } catch (e) {}
+    }
+    if (typeof releaseContainerExtensions === 'function' && typeof getTabContainerId === 'function') {
+      try { releaseContainerExtensions(getTabContainerId(tabId)); } catch (e) {}
     }
   }).catch(() => {
     view._isArchiving = false;

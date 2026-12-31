@@ -126,6 +126,36 @@ async function addSession(ses) {
   return loadedIds;
 }
 
+// Unloads the extension copies from a container session once no tab uses that
+// container. Every loaded copy starts its own extension renderer processes, so
+// keeping them in every container that was ever used kept those processes alive
+// for the whole session. The extension folders and their storage stay on disk;
+// addSession() loads them again when the container is next used.
+function removeSessionExtensions(ses) {
+  if (!ses || ses === session.defaultSession || !ses.extensions) return false;
+  extraSessions.delete(ses);
+  if (typeof ses.extensions.removeExtension !== 'function') return false;
+  const loadedIds = new Set();
+  try {
+    if (typeof ses.extensions.getAllExtensions === 'function') {
+      for (const ext of ses.extensions.getAllExtensions()) {
+        if (ext && extensionDirs.has(ext.id)) loadedIds.add(ext.id);
+      }
+    }
+  } catch (e) {}
+  for (const id of extensionDirs.keys()) {
+    if (!loadedIds.has(id) && sessionHasExtension(ses, id)) loadedIds.add(id);
+  }
+  let removed = false;
+  for (const id of loadedIds) {
+    try {
+      ses.extensions.removeExtension(id);
+      removed = true;
+    } catch (e) {}
+  }
+  return removed;
+}
+
 function normalizeStoreId(input) {
   const raw = String(input || '').trim();
   if (!raw) return null;
@@ -1324,6 +1354,7 @@ module.exports = {
   getPermissions,
   getExtensionsRoot,
   addSession,
+  removeSessionExtensions,
   shimBackgroundScript,
   stripBackgroundShim,
   guardContentScripts,
