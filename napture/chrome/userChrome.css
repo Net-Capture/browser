@@ -2647,7 +2647,7 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
 
 .media-artwork-container {
   aspect-ratio: 1 / 1;
-  background: radial-gradient(circle at 50% 35%, rgba(138, 43, 226, 0.28), #0b0c12 72%);
+  background: linear-gradient(160deg, rgba(138, 43, 226, 0.28), #0b0c12 72%);
 }
 
 .media-artwork-large {
