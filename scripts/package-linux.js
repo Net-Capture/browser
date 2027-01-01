@@ -1,4 +1,4 @@
-// Package Napture for Linux distributions (.AppImage, .deb, .rpm, .tar.gz)
+// Package Napture for Linux distributions (.AppImage, .deb, .rpm, .pkg.tar.zst, .tar.gz)
 const { spawnSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -9,6 +9,7 @@ const LINUX_TARGETS = {
   appimage: 'AppImage',
   deb: 'deb',
   rpm: 'rpm',
+  pacman: 'pacman',
   tar: 'tar.gz',
   'tar.gz': 'tar.gz'
 };
@@ -18,7 +19,7 @@ function parseCliTargets() {
   for (const arg of process.argv.slice(2)) {
     const target = LINUX_TARGETS[arg.toLowerCase()];
     if (!target) {
-      console.error(`[X] Unknown Linux target: ${arg}. Valid targets: appimage, deb, rpm, tar`);
+      console.error(`[X] Unknown Linux target: ${arg}. Valid targets: appimage, deb, rpm, pacman, tar`);
       process.exit(1);
     }
     if (!targets.includes(target)) targets.push(target);
@@ -90,6 +91,8 @@ function getWslMissingTools() {
   if (!wslHasCommand('dpkg-deb')) missing.push('dpkg-deb');
   if (!wslHasCommand('fpm')) missing.push('fpm');
   if (!wslHasCommand('rpmbuild')) missing.push('rpmbuild');
+  if (!wslHasCommand('zstd')) missing.push('zstd');
+  if (!wslHasCommand('bsdtar')) missing.push('bsdtar');
   return missing;
 }
 
@@ -107,6 +110,7 @@ function getWslLinuxTargets() {
   if (wslHasCommand('appimagetool') || wslHasCommand('mksquashfs')) targets.push('AppImage');
   if (wslHasCommand('dpkg-deb') && wslHasCommand('fpm')) targets.push('deb');
   if (wslHasCommand('rpmbuild')) targets.push('rpm');
+  if (wslHasCommand('fpm') && wslHasCommand('zstd') && wslHasCommand('bsdtar')) targets.push('pacman');
   return targets;
 }
 
@@ -220,6 +224,9 @@ if (result.status === 0) {
   }
   if (!selectedTargets.length || selectedTargets.includes('rpm')) {
     console.log('      • .rpm      (Fedora, RHEL, CentOS, openSUSE)');
+  }
+  if (!selectedTargets.length || selectedTargets.includes('pacman')) {
+    console.log('      • .pkg.tar.zst (Arch, Manjaro, SteamOS)');
   }
   if (!selectedTargets.length || selectedTargets.includes('tar.gz')) {
     console.log('      • .tar.gz   (Universal archive)');

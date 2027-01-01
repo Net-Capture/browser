@@ -31,6 +31,7 @@ const DELETE_CONFIRM_TEXT = 'DELETE';
 const MANAGED_REMOVAL_MESSAGES = {
   apt: 'Napture is managed by APT. Run "sudo apt remove napture" in a terminal to remove it. Your browser data is kept.',
   dnf: 'Napture is managed by DNF. Run "sudo dnf remove napture" in a terminal to remove it. Your browser data is kept.',
+  pacman: 'Napture is managed by pacman. Run "sudo pacman -Rns napture" in a terminal to remove it. Your browser data is kept.',
   flatpak: 'Napture is managed by Flatpak. Run "flatpak uninstall xyz.napture.Napture" in a terminal to remove it. Your browser data is kept.'
 };
 const NAPTURE_FOLDER_NAMES = new Set(['napture', 'napture-dev']);
@@ -1461,7 +1462,7 @@ function registerDeleteNaptureIpc(deps = {}) {
         ? deps.isFlatpak
         : isFlatpak(runtimeProcess.env || {}, (target) => safeCall(() => fsImpl.existsSync(target), false))
     );
-    const managedRemoval = packageManager === 'apt' || packageManager === 'dnf'
+    const managedRemoval = packageManager === 'apt' || packageManager === 'dnf' || packageManager === 'pacman'
       ? packageManager
       : (inFlatpak ? 'flatpak' : null);
     if (managedRemoval) {

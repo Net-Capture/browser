@@ -1,30 +1,33 @@
-// Linux package-manager detection for APT and DNF installs.
+// Linux package-manager detection for APT, DNF and pacman installs.
 //
-// The .deb and .rpm packages add their repository and write a marker file in
-// post-install. The in-app updater checks that marker so package-manager
-// installs stay on APT or DNF, while tarballs and AppImages keep the in-app
-// updater.
+// The .deb, .rpm and Arch packages add their repository and write a marker
+// file in post-install. The in-app updater checks that marker so package-manager
+// installs stay on APT, DNF or pacman, while tarballs and AppImages keep the
+// in-app updater.
 const fs = require('fs');
 const childProcess = require('child_process');
 
 const PACKAGE_MANAGER_MARKER_PATH = '/var/lib/napture/package-manager';
 const APT_UPDATES_MESSAGE = 'Napture updates come from APT.';
 const DNF_UPDATES_MESSAGE = 'Napture updates come from DNF.';
+const PACMAN_UPDATES_MESSAGE = 'Napture updates come from pacman.';
 
 function normalizePackageManager(value) {
   const manager = String(value == null ? '' : value).trim().toLowerCase();
-  return manager === 'apt' || manager === 'dnf' ? manager : null;
+  return manager === 'apt' || manager === 'dnf' || manager === 'pacman' ? manager : null;
 }
 
 function packageManagerForInstallKind(kind) {
   if (kind === 'deb') return 'apt';
   if (kind === 'rpm') return 'dnf';
+  if (kind === 'pacman') return 'pacman';
   return null;
 }
 
 function updateMessageForManager(manager) {
   if (manager === 'apt') return APT_UPDATES_MESSAGE;
   if (manager === 'dnf') return DNF_UPDATES_MESSAGE;
+  if (manager === 'pacman') return PACMAN_UPDATES_MESSAGE;
   return null;
 }
 
@@ -44,7 +47,8 @@ function detectLinuxPackageOwner(options = {}) {
   const execFileSync = options.execFileSync || childProcess.execFileSync;
   const owners = [
     { kind: 'rpm', cmd: 'rpm', args: ['-qf', execPath] },
-    { kind: 'deb', cmd: 'dpkg-query', args: ['-S', execPath] }
+    { kind: 'deb', cmd: 'dpkg-query', args: ['-S', execPath] },
+    { kind: 'pacman', cmd: 'pacman', args: ['-Qo', execPath] }
   ];
   for (const owner of owners) {
     try {
@@ -69,6 +73,7 @@ module.exports = {
   PACKAGE_MANAGER_MARKER_PATH,
   APT_UPDATES_MESSAGE,
   DNF_UPDATES_MESSAGE,
+  PACMAN_UPDATES_MESSAGE,
   normalizePackageManager,
   packageManagerForInstallKind,
   updateMessageForManager,

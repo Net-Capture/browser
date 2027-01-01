@@ -34,6 +34,7 @@
     "dist:linux:appimage": "npm run predist:linux && node scripts/package-linux.js appimage",
     "dist:linux:deb": "npm run predist:linux && node scripts/package-linux.js deb",
     "dist:linux:rpm": "npm run predist:linux && node scripts/package-linux.js rpm",
+    "dist:linux:pacman": "npm run predist:linux && node scripts/package-linux.js pacman",
     "dist:linux:tar": "npm run predist:linux && node scripts/package-linux.js tar",
     "predist:all": "npm run verify:engine && npm run fetch:media-tools",
     "dist:all": "electron-builder --win --linux --mac --x64 --arm64 --publish never"
@@ -195,6 +196,10 @@
         {
           "from": "linux/dnf",
           "to": "repo-dnf"
+        },
+        {
+          "from": "linux/pacman",
+          "to": "repo-pacman"
         }
       ],
       "icon": "napture/build/icons",
@@ -241,6 +246,13 @@
             "x64",
             "arm64"
           ]
+        },
+        {
+          "target": "pacman",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "mimeTypes": [
@@ -259,6 +271,31 @@
     "rpm": {
       "afterInstall": "linux/after-install-rpm.sh",
       "afterRemove": "linux/after-remove-rpm.sh"
+    },
+    "pacman": {
+      "compression": "zstd",
+      "depends": [
+        "c-ares",
+        "ffmpeg",
+        "gtk3",
+        "libevent",
+        "libvpx",
+        "libxslt",
+        "libxss",
+        "minizip",
+        "nss",
+        "re2",
+        "snappy",
+        "libnotify",
+        "xdg-utils"
+      ],
+      "afterInstall": "linux/after-install-pacman.sh",
+      "afterRemove": "linux/after-remove-pacman.sh",
+      "artifactName": "napture-${version}-${arch}-linux.pkg.tar.zst",
+      "fpm": [
+        "--after-upgrade",
+        "linux/after-install-pacman.sh"
+      ]
     },
     "flatpak": {
       "branch": "stable",

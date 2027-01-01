@@ -21,6 +21,7 @@ const {
   PACKAGE_MANAGER_MARKER_PATH,
   APT_UPDATES_MESSAGE,
   DNF_UPDATES_MESSAGE,
+  PACMAN_UPDATES_MESSAGE,
   normalizePackageManager,
   packageManagerForInstallKind,
   updateMessageForManager,
@@ -52,13 +53,17 @@ describe('package manager marker detection', () => {
   test('normalizes marker values and maps install kinds', () => {
     expect(normalizePackageManager('apt')).toBe('apt');
     expect(normalizePackageManager(' DNF\n')).toBe('dnf');
-    expect(normalizePackageManager('pacman')).toBeNull();
+    expect(normalizePackageManager('pacman')).toBe('pacman');
+    expect(normalizePackageManager(' PACMAN\n')).toBe('pacman');
+    expect(normalizePackageManager('snap')).toBeNull();
     expect(normalizePackageManager(null)).toBeNull();
     expect(packageManagerForInstallKind('deb')).toBe('apt');
     expect(packageManagerForInstallKind('rpm')).toBe('dnf');
+    expect(packageManagerForInstallKind('pacman')).toBe('pacman');
     expect(packageManagerForInstallKind('tar')).toBeNull();
     expect(updateMessageForManager('apt')).toBe(APT_UPDATES_MESSAGE);
     expect(updateMessageForManager('dnf')).toBe(DNF_UPDATES_MESSAGE);
+    expect(updateMessageForManager('pacman')).toBe(PACMAN_UPDATES_MESSAGE);
     expect(updateMessageForManager('flatpak')).toBeNull();
   });
 
@@ -70,6 +75,7 @@ describe('package manager marker detection', () => {
 
     expect(detectPackageManagerMarker({ fs: makeFs('apt\n') })).toBe('apt');
     expect(detectPackageManagerMarker({ fs: makeFs('dnf') })).toBe('dnf');
+    expect(detectPackageManagerMarker({ fs: makeFs('pacman\n') })).toBe('pacman');
     expect(detectPackageManagerMarker({ fs: makeFs('snap') })).toBeNull();
     expect(detectPackageManagerMarker({ fs: { existsSync: () => false } })).toBeNull();
     expect(detectPackageManagerMarker({
@@ -87,7 +93,7 @@ describe('package manager marker detection', () => {
     expect(detectManagedPackageManager({ platform: 'win32', isPackaged: true, fs: markerFs })).toBeNull();
   });
 
-  test('detectLinuxPackageOwner checks rpm first, then dpkg-query', () => {
+  test('detectLinuxPackageOwner checks rpm, dpkg-query and pacman', () => {
     const calls = [];
     const execFileSync = (cmd, args) => {
       calls.push([cmd, args]);
@@ -100,10 +106,23 @@ describe('package manager marker detection', () => {
       ['rpm', ['-qf', '/opt/Napture/napture']],
       ['dpkg-query', ['-S', '/opt/Napture/napture']]
     ]);
+
+    const pacmanCalls = [];
+    const pacmanExec = (cmd, args) => {
+      pacmanCalls.push([cmd, args]);
+      if (cmd === 'pacman') return '/opt/Napture/napture is owned by napture 0.29.16-1';
+      throw new Error('not owned');
+    };
+    expect(detectLinuxPackageOwner({ execPath: '/opt/Napture/napture', execFileSync: pacmanExec })).toBe('pacman');
+    expect(pacmanCalls).toEqual([
+      ['rpm', ['-qf', '/opt/Napture/napture']],
+      ['dpkg-query', ['-S', '/opt/Napture/napture']],
+      ['pacman', ['-Qo', '/opt/Napture/napture']]
+    ]);
   });
 });
 
-describe('in-app updater is disabled for APT and DNF installs', () => {
+describe('in-app updater is disabled for APT, DNF and pacman installs', () => {
   let tempRoot;
   let httpsSpy;
   let markerFs;
@@ -171,7 +190,8 @@ describe('in-app updater is disabled for APT and DNF installs', () => {
 
   test.each([
     ['apt', APT_UPDATES_MESSAGE],
-    ['dnf', DNF_UPDATES_MESSAGE]
+    ['dnf', DNF_UPDATES_MESSAGE],
+    ['pacman', PACMAN_UPDATES_MESSAGE]
   ])('%s installs report the package-manager state without network access', async (manager, message) => {
     const { api, handlers } = loadUpdater(manager);
 
@@ -227,7 +247,8 @@ describe('in-app updater is disabled for APT and DNF installs', () => {
 describe('settings and preloads handle package-manager installs', () => {
   test.each([
     ['apt', APT_UPDATES_MESSAGE],
-    ['dnf', DNF_UPDATES_MESSAGE]
+    ['dnf', DNF_UPDATES_MESSAGE],
+    ['pacman', PACMAN_UPDATES_MESSAGE]
   ])('%s settings page shows the package-manager message and hides updater controls', (manager, message) => {
     const html = require('../../napture/settings-ui').buildSettingsPage({ packageManager: manager });
     expect(html).toContain(message);
@@ -237,7 +258,7 @@ describe('settings and preloads handle package-manager installs', () => {
     expect(html).toContain(`"packageManager":"${manager}"`);
     expect(html).toContain(`"deleteNaptureManaged":"${manager}"`);
     expect(html).toMatch(/id="btn-delete-napture"[^>]*\bdisabled\b/);
-    expect(html).toContain(`sudo ${manager === 'apt' ? 'apt remove' : 'dnf remove'} napture`);
+    expect(html).toContain(`sudo ${manager === 'apt' ? 'apt remove' : manager === 'dnf' ? 'dnf remove' : 'pacman -Rns'} napture`);
     expect(html).toContain('browser data are kept');
   });
 
@@ -269,7 +290,9 @@ describe('settings and preloads handle package-manager installs', () => {
     expect(renderer).toContain("api.isFlatpak().then((flatpak) => (flatpak ? 'flatpak' : null))");
 
     const settingsPage = fs.readFileSync(path.join(ROOT, 'napture', 'pages', 'settings-page.js'), 'utf8');
-    expect(settingsPage).toContain("PAGE_DATA.packageManager === 'apt' || PAGE_DATA.packageManager === 'dnf'");
+    expect(settingsPage).toContain("PAGE_DATA.packageManager === 'apt'");
+    expect(settingsPage).toContain("PAGE_DATA.packageManager === 'dnf'");
+    expect(settingsPage).toContain("PAGE_DATA.packageManager === 'pacman'");
 
     const main = fs.readFileSync(path.join(ROOT, 'napture', 'main.js'), 'utf8');
     expect(main).toContain('updater.getPackageManager()');
@@ -288,10 +311,11 @@ describe('Linux package repository wiring', () => {
     return fs.readFileSync(path.join(ROOT, 'linux', name), 'utf8');
   }
 
-  test('package config bundles both repo keys and runs the post-install scripts', () => {
+  test('package config bundles the repo keys and runs the post-install scripts', () => {
     expect(pkg.build.linux.extraResources).toEqual(expect.arrayContaining([
       { from: 'linux/apt', to: 'repo-apt' },
-      { from: 'linux/dnf', to: 'repo-dnf' }
+      { from: 'linux/dnf', to: 'repo-dnf' },
+      { from: 'linux/pacman', to: 'repo-pacman' }
     ]));
     expect(pkg.build.deb).toMatchObject({
       afterInstall: 'linux/after-install-deb.sh',
@@ -301,11 +325,25 @@ describe('Linux package repository wiring', () => {
       afterInstall: 'linux/after-install-rpm.sh',
       afterRemove: 'linux/after-remove-rpm.sh'
     });
+    expect(pkg.build.pacman).toMatchObject({
+      compression: 'zstd',
+      afterInstall: 'linux/after-install-pacman.sh',
+      afterRemove: 'linux/after-remove-pacman.sh',
+      artifactName: 'napture-${version}-${arch}-linux.pkg.tar.zst',
+      fpm: ['--after-upgrade', 'linux/after-install-pacman.sh']
+    });
+    expect(pkg.build.linux.target).toEqual(expect.arrayContaining([
+      expect.objectContaining({ target: 'pacman', arch: ['x64', 'arm64'] })
+    ]));
 
     const aptKey = fs.readFileSync(path.join(ROOT, 'linux', 'apt', 'napture-archive-keyring.gpg'));
     expect(aptKey.length).toBeGreaterThan(500);
     const dnfKey = fs.readFileSync(path.join(ROOT, 'linux', 'dnf', 'RPM-GPG-KEY-napture'), 'utf8');
     expect(dnfKey).toContain('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+    const pacmanKey = fs.readFileSync(path.join(ROOT, 'linux', 'pacman', 'napture.gpg'), 'utf8');
+    expect(pacmanKey).toContain('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+    expect(fs.readFileSync(path.join(ROOT, 'linux', 'pacman', 'fingerprint'), 'utf8').trim())
+      .toMatch(/^[0-9A-F]{40}$/);
   });
 
   test('APT post-install adds the repository, selects stable/beta and marks apt', () => {
@@ -350,6 +388,33 @@ describe('Linux package repository wiring', () => {
     expect(script).toContain('if [ "$1" = "0" ]');
     expect(script).toContain('/etc/yum.repos.d/napture.repo');
     expect(script).toContain('/etc/pki/rpm-gpg/RPM-GPG-KEY-napture');
+    expect(script).toContain('/var/lib/napture/package-manager');
+    expect(script).toContain("Browser data in the user's home folder is kept");
+    expect(script).toContain('Napture removed. Your browser profile data in ~/.config/Napture was kept.');
+    expect(script).not.toMatch(/rm\s+[^\n]*(?:\$HOME|\/home\/|\.config|\.local|userData)/);
+  });
+
+  test('Pacman post-install adds the repository, selects stable/beta and marks pacman', () => {
+    const script = readScript('after-install-pacman.sh');
+    expect(script).toContain('resources="/opt/Napture/resources"');
+    expect(script).toContain('pacman -Q napture');
+    expect(script).toContain('*beta*) channel="beta"');
+    expect(script).toContain('repo-pacman/napture.gpg');
+    expect(script).toContain('/etc/pacman.d/napture.gpg');
+    expect(script).toContain('pacman-key --add /etc/pacman.d/napture.gpg');
+    expect(script).toContain('pacman-key --lsign-key');
+    expect(script).toContain('/etc/pacman.conf');
+    expect(script).toContain('SigLevel = Required DatabaseOptional');
+    expect(script).toContain('Server = https://pacman.napture.xyz/repo/%s/$arch');
+    expect(script).toContain("printf '%s\\n' pacman > /var/lib/napture/package-manager");
+  });
+
+  test('Pacman post-remove removes repository files only on real removal', () => {
+    const script = readScript('after-remove-pacman.sh');
+    expect(script).toContain('# BEGIN NAPTURE REPOSITORY');
+    expect(script).toContain('# END NAPTURE REPOSITORY');
+    expect(script).toContain('/etc/pacman.conf');
+    expect(script).toContain('/etc/pacman.d/napture.gpg');
     expect(script).toContain('/var/lib/napture/package-manager');
     expect(script).toContain("Browser data in the user's home folder is kept");
     expect(script).toContain('Napture removed. Your browser profile data in ~/.config/Napture was kept.');

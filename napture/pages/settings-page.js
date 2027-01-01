@@ -1313,6 +1313,7 @@ PAGE_DATA.releaseNotesSource
     const btnDeleteNapture = document.getElementById('btn-delete-napture');
     const deleteNaptureManaged = PAGE_DATA.deleteNaptureManaged === 'apt'
       || PAGE_DATA.deleteNaptureManaged === 'dnf'
+      || PAGE_DATA.deleteNaptureManaged === 'pacman'
       || PAGE_DATA.deleteNaptureManaged === 'flatpak';
     const modalDeleteNapture = document.getElementById('modal-delete-napture');
     const inputDeleteNapture = document.getElementById('delete-napture-input');
@@ -1391,7 +1392,9 @@ PAGE_DATA.releaseNotesSource
     const btnCheckUpdate = document.getElementById('btn-check-update');
     const btnCheckUpdateText = document.getElementById('btn-check-update-text');
     const flatpakUpdates = PAGE_DATA.flatpak === true;
-    const packageManagerUpdates = PAGE_DATA.packageManager === 'apt' || PAGE_DATA.packageManager === 'dnf';
+    const packageManagerUpdates = PAGE_DATA.packageManager === 'apt'
+      || PAGE_DATA.packageManager === 'dnf'
+      || PAGE_DATA.packageManager === 'pacman';
     const updatesManaged = flatpakUpdates || packageManagerUpdates;
     const updateCardStatus = document.getElementById('update-card-status');
     const updateCardNotes = document.getElementById('update-card-notes');

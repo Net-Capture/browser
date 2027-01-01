@@ -315,7 +315,7 @@ const { cspMeta, napturePageCsp } = require('./internal-page-csp');
 function buildSettingsPage(options = {}) {
   const devMode = options && options.devMode === true;
   const flatpak = options && options.flatpak === true;
-  const packageManager = options && (options.packageManager === 'apt' || options.packageManager === 'dnf')
+  const packageManager = options && (options.packageManager === 'apt' || options.packageManager === 'dnf' || options.packageManager === 'pacman')
     ? options.packageManager
     : null;
   const updateManager = flatpak ? 'flatpak' : packageManager;
@@ -337,20 +337,26 @@ function buildSettingsPage(options = {}) {
       ? t('updates_managed_by_apt')
       : updateManager === 'dnf'
         ? t('updates_managed_by_dnf')
-        : t('about_desc');
+        : updateManager === 'pacman'
+          ? t('updates_managed_by_pacman')
+          : t('about_desc');
   const deleteNaptureManaged = flatpak ? 'flatpak' : packageManager;
   const deleteNaptureDescription = deleteNaptureManaged === 'apt'
     ? t('delete_napture_managed_apt')
     : deleteNaptureManaged === 'dnf'
       ? t('delete_napture_managed_dnf')
-      : deleteNaptureManaged === 'flatpak'
+      : deleteNaptureManaged === 'pacman'
+        ? t('delete_napture_managed_pacman')
+        : deleteNaptureManaged === 'flatpak'
         ? t('delete_napture_managed_flatpak')
         : t('delete_napture_desc');
   const deleteNaptureButtonLabel = deleteNaptureManaged === 'apt'
     ? t('delete_napture_managed_apt_btn')
     : deleteNaptureManaged === 'dnf'
       ? t('delete_napture_managed_dnf_btn')
-      : deleteNaptureManaged === 'flatpak'
+      : deleteNaptureManaged === 'pacman'
+        ? t('delete_napture_managed_pacman_btn')
+        : deleteNaptureManaged === 'flatpak'
         ? t('delete_napture_managed_flatpak_btn')
         : t('delete_napture_btn');
   const blockAiFeatureGroups = blockAi.getFeatureGroups().map((group) => ({

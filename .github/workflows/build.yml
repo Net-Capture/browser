@@ -113,6 +113,27 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build-linux-pacman:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # fpm writes .pkg.tar.zst with zstd, uses fakeroot, and calls bsdtar for .MTREE.
+      - run: sudo apt-get update && sudo apt-get install -y zstd fakeroot libarchive-tools
+      - run: npm run dist:linux:pacman
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-pacman
+          path: |
+            dist/*.pkg.tar.zst
+            dist/*.yml
+          if-no-files-found: error
+          retention-days: 14
+
   build-linux-tar:
     needs: test
     runs-on: ubuntu-latest

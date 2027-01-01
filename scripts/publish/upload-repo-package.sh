@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Uploads the release's Linux packages to the APT or DNF repository.
+# Uploads the release's Linux packages to the APT, DNF or Pacman repository.
 #
 #   APT_UPLOAD_TOKEN=... bash scripts/publish/upload-repo-package.sh apt
 #   DNF_UPLOAD_TOKEN=... bash scripts/publish/upload-repo-package.sh dnf
+#   PACMAN_UPLOAD_TOKEN=... bash scripts/publish/upload-repo-package.sh pacman
 #
 # Each package is split into 25 MB chunks and sent to the publisher. The
 # publisher verifies the package, signs it and the repository metadata, and
@@ -13,8 +14,8 @@ source "$(dirname -- "$0")/lib.sh"
 
 TARGET="${1:-}"
 case "$TARGET" in
-  apt|dnf) ;;
-  *) die "usage: upload-repo-package.sh apt|dnf" ;;
+  apt|dnf|pacman) ;;
+  *) die "usage: upload-repo-package.sh apt|dnf|pacman" ;;
 esac
 
 load_release
@@ -22,10 +23,14 @@ if [ "$TARGET" = "apt" ]; then
   TOKEN_VAR="APT_UPLOAD_TOKEN"
   REPO_URL="${APT_REPO_URL:-https://apt.napture.xyz}"
   PACKAGE_PATTERN="napture-$VERSION-*linux*.deb"
-else
+elif [ "$TARGET" = "dnf" ]; then
   TOKEN_VAR="DNF_UPLOAD_TOKEN"
   REPO_URL="${DNF_REPO_URL:-https://dnf.napture.xyz}"
   PACKAGE_PATTERN="napture-$VERSION-*linux*.rpm"
+else
+  TOKEN_VAR="PACMAN_UPLOAD_TOKEN"
+  REPO_URL="${PACMAN_REPO_URL:-https://pacman.napture.xyz}"
+  PACKAGE_PATTERN="napture-$VERSION-*linux*.pkg.tar.zst"
 fi
 
 TOKEN="${!TOKEN_VAR:-}"
@@ -34,8 +39,11 @@ require_cmd curl "Install curl first."
 require_cmd split "Install coreutils first."
 if [ "$TARGET" = "apt" ]; then
   require_cmd dpkg-deb "dpkg-deb is needed to read .deb package metadata."
-else
+elif [ "$TARGET" = "dnf" ]; then
   require_cmd rpm "rpm is needed to read .rpm package metadata."
+else
+  require_cmd tar "tar is needed to read .pkg.tar.zst metadata."
+  require_cmd zstd "zstd is needed to decompress .pkg.tar.zst metadata."
 fi
 
 shopt -s nullglob
@@ -58,12 +66,22 @@ for file in "${files[@]}"; do
       amd64|arm64) ;;
       *) die "unsupported APT architecture '$arch' in $package" ;;
     esac
-  else
+  elif [ "$TARGET" = "dnf" ]; then
     arch="$(rpm -qp --qf '%{ARCH}' "$file")"
     case "$arch" in
       x86_64|aarch64) ;;
       *) die "unsupported DNF architecture '$arch' in $package" ;;
     esac
+  else
+    arch="$(tar --zstd -xOf "$file" .PKGINFO 2>/dev/null \
+      | awk -F= '$1 ~ /^[ \t]*arch[ \t]*$/ { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit }')"
+    case "$arch" in
+      x86_64|aarch64) ;;
+      *) die "unsupported Pacman architecture '$arch' in $package" ;;
+    esac
+    if ! tar --zstd -xOf "$file" .PKGINFO 2>/dev/null | grep -q '^[[:space:]]*pkgname[[:space:]]*=[[:space:]]*napture[[:space:]]*$'; then
+      die "$package is not a napture package"
+    fi
   fi
 
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/napture-upload-XXXXXX")"

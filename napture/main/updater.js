@@ -208,8 +208,8 @@ function updatesDisabledByFlatpak() {
   return isFlatpak(process.env, fs.existsSync);
 }
 
-// APT and DNF packages add their repository and write a marker file. Their
-// package manager owns updates, so the in-app updater is disabled for them.
+// APT, DNF and pacman packages add their repository and write a marker file.
+// Their package manager owns updates, so the in-app updater is disabled.
 function detectUpdateManager() {
   if (updatesDisabledByFlatpak()) return 'flatpak';
   if (!app.isPackaged || process.platform !== 'linux') return null;
@@ -237,7 +237,7 @@ function computeInstallKind() {
   // Sandboxed builds are updated by their store; never hand them a package.
   if (process.env.SNAP || updatesDisabledByFlatpak()) return 'sandbox';
 
-  // rpm and deb packages are owned by the system package manager.
+  // rpm, deb and pacman packages are owned by the system package manager.
   const ownerKind = detectLinuxPackageOwner({ execPath: process.execPath });
   if (ownerKind) return ownerKind;
   // A plain extracted tarball is what is left (Arch and manual installs).
@@ -287,7 +287,7 @@ ipcMain.handle('check-for-updates', async () => {
   const channel = syncUpdateChannel();
   const currentVersion = app.getVersion();
 
-  // Flatpak, APT and DNF installs are updated by their package manager. No
+  // Flatpak, APT, DNF and pacman installs are updated by their package manager. No
   // check, download or install runs for them.
   const manager = detectUpdateManager();
   if (manager) {
