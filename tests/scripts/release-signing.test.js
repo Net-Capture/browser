@@ -36,7 +36,14 @@ describe('release workflow signs every installable asset', () => {
 
   test('signs each platform after its build and before the upload', () => {
     const jobs = loadWorkflow().jobs;
-    const platforms = { 'build-windows': 'windows', 'build-linux': 'linux', 'build-macos': 'macos' };
+    const platforms = {
+      'build-windows': 'windows',
+      'build-linux-appimage': 'linux',
+      'build-linux-deb': 'linux',
+      'build-linux-rpm': 'linux',
+      'build-linux-tar': 'linux',
+      'build-macos': 'macos'
+    };
 
     for (const [jobName, target] of Object.entries(platforms)) {
       const commands = jobs[jobName].steps.filter((step) => step.run).map((step) => step.run);

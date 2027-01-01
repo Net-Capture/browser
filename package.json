@@ -31,6 +31,10 @@
     "dist:mac": "electron-builder --mac --x64 --arm64 --publish never",
     "predist:linux": "npm run verify:engine && npm run fetch:media-tools",
     "dist:linux": "node scripts/package-linux.js",
+    "dist:linux:appimage": "npm run predist:linux && node scripts/package-linux.js appimage",
+    "dist:linux:deb": "npm run predist:linux && node scripts/package-linux.js deb",
+    "dist:linux:rpm": "npm run predist:linux && node scripts/package-linux.js rpm",
+    "dist:linux:tar": "npm run predist:linux && node scripts/package-linux.js tar",
     "predist:all": "npm run verify:engine && npm run fetch:media-tools",
     "dist:all": "electron-builder --win --linux --mac --x64 --arm64 --publish never"
   },

@@ -38,7 +38,7 @@ describe('GitHub Actions packaging workflow', () => {
     const { jobs } = loadWorkflow();
 
     expect(jobs.prepare.needs).toBe('test');
-    for (const name of ['build-windows', 'build-linux', 'build-macos']) {
+    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar', 'build-macos']) {
       expect(jobs[name]).toBeDefined();
       expect(jobs[name].needs).toBe('prepare');
     }
@@ -52,7 +52,10 @@ describe('GitHub Actions packaging workflow', () => {
     const jobs = loadWorkflow().jobs;
     const platforms = {
       'build-windows': 'windows',
-      'build-linux': 'linux',
+      'build-linux-appimage': 'linux appimage',
+      'build-linux-deb': 'linux deb',
+      'build-linux-rpm': 'linux rpm',
+      'build-linux-tar': 'linux tar',
       'build-macos': 'macos'
     };
 
@@ -127,11 +130,14 @@ describe('GitHub Actions release draft workflow', () => {
     expect(jobs.prepare.steps.some((step) => (step.run || '').includes('ci-publish.sh --ensure-only'))).toBe(true);
 
     const platforms = {
-      'build-windows': ['windows', 'win'],
-      'build-linux': ['linux', 'linux'],
-      'build-macos': ['macos', 'mac']
+      'build-windows': ['windows', 'win', 'windows'],
+      'build-linux-appimage': ['linux', 'linux:appimage', 'linux appimage'],
+      'build-linux-deb': ['linux', 'linux:deb', 'linux deb'],
+      'build-linux-rpm': ['linux', 'linux:rpm', 'linux rpm'],
+      'build-linux-tar': ['linux', 'linux:tar', 'linux tar'],
+      'build-macos': ['macos', 'mac', 'macos']
     };
-    for (const [jobName, [target, distScript]] of Object.entries(platforms)) {
+    for (const [jobName, [target, distScript, publish]] of Object.entries(platforms)) {
       const job = jobs[jobName];
       expect(job).toBeDefined();
       expect(job.needs).toBe('prepare');
@@ -139,7 +145,7 @@ describe('GitHub Actions release draft workflow', () => {
 
       const commands = job.steps.filter((step) => step.run).map((step) => step.run);
       expect(commands.some((cmd) => cmd.includes(`dist:${distScript}`))).toBe(true);
-      expect(commands).toContain(`bash scripts/publish/ci-publish.sh ${target}`);
+      expect(commands).toContain(`bash scripts/publish/ci-publish.sh ${publish}`);
     }
   });
 
@@ -147,7 +153,8 @@ describe('GitHub Actions release draft workflow', () => {
     const { jobs } = loadRelease();
 
     expect(Object.keys(jobs).sort()).toEqual([
-      'build-linux', 'build-macos', 'build-windows', 'prepare', 'test'
+      'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar',
+      'build-macos', 'build-windows', 'prepare', 'test'
     ]);
   });
 

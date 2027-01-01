@@ -126,7 +126,55 @@ jobs:
         run: bash scripts/publish/sign-assets.sh windows
       - run: bash scripts/publish/ci-publish.sh windows
 
-  build-linux:
+  # Linux is split into one job per package format so the formats build in
+  # parallel on separate runners instead of one long serial build.
+  build-linux-appimage:
+    needs: prepare
+    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Write the release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_BETA: ${{ inputs.beta }}
+        run: node scripts/publish/prepare-release.js
+      - run: npm run dist:linux:appimage
+      - name: Sign release assets
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash scripts/publish/sign-assets.sh linux
+      - run: bash scripts/publish/ci-publish.sh linux appimage
+
+  build-linux-deb:
+    needs: prepare
+    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Write the release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_BETA: ${{ inputs.beta }}
+        run: node scripts/publish/prepare-release.js
+      - run: npm run dist:linux:deb
+      - name: Sign release assets
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash scripts/publish/sign-assets.sh linux
+      - run: bash scripts/publish/ci-publish.sh linux deb
+
+  build-linux-rpm:
     needs: prepare
     if: inputs.platforms == 'all' || inputs.platforms == 'linux'
     runs-on: ubuntu-latest
@@ -143,13 +191,36 @@ jobs:
         run: node scripts/publish/prepare-release.js
       # rpmbuild is what electron-builder's fpm uses for the .rpm target.
       - run: sudo apt-get update && sudo apt-get install -y rpm
-      - run: npm run dist:linux
+      - run: npm run dist:linux:rpm
       - name: Sign release assets
         shell: bash
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: bash scripts/publish/sign-assets.sh linux
-      - run: bash scripts/publish/ci-publish.sh linux
+      - run: bash scripts/publish/ci-publish.sh linux rpm
+
+  build-linux-tar:
+    needs: prepare
+    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Write the release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_BETA: ${{ inputs.beta }}
+        run: node scripts/publish/prepare-release.js
+      - run: npm run dist:linux:tar
+      - name: Sign release assets
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash scripts/publish/sign-assets.sh linux
+      - run: bash scripts/publish/ci-publish.sh linux tar
 
   build-macos:
     needs: prepare
