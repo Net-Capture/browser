@@ -12,6 +12,7 @@ const subscribe = (channel, callback) => {
 
 contextBridge.exposeInMainWorld('naptureAPI', {
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  getUpdateManager: () => ipcRenderer.invoke('update-manager'),
   installUpdate: () => ipcRenderer.invoke('install-update'),
   downloadUpdatePackage: () => ipcRenderer.invoke('download-update-package'),
   onUpdateDownloadProgress: (callback) => subscribe('update-download-progress', (data) => callback(data)),

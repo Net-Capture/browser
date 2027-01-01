@@ -1920,6 +1920,7 @@ if (isInternalPage()) {
       syncPinnedTabs: (ids) => ipcRenderer.send('sync-pinned-tabs', ids),
       syncBookmarkTabs: (ids) => ipcRenderer.send('sync-bookmark-tabs', ids),
       isFlatpak: () => ipcRenderer.invoke('is-flatpak'),
+      getUpdateManager: () => ipcRenderer.invoke('update-manager'),
       checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
       installUpdate: () => ipcRenderer.invoke('install-update'),
       cancelUpdate: () => ipcRenderer.invoke('cancel-update'),

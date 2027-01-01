@@ -14,6 +14,7 @@ const i18n = require('./i18n');
 const { cspMeta, napturePageCsp } = require('./internal-page-csp');
 const { isCertificateErrorCode } = require('./main/error-pages');
 const { isFlatpak } = require('./flatpak');
+const { detectManagedPackageManager } = require('./package-manager');
 
 function t(key, params) {
   let lang = 'en-US';
@@ -395,7 +396,11 @@ function handleCustomProtocolRequest(request) {
     if (route === 'settings') {
       // The in-tab settings page must match the settings window: the Developer
       // category only exists while the app is running unpackaged.
-      const html = buildSettingsPage({ devMode: !app.isPackaged, flatpak: isFlatpak(process.env, fs.existsSync) });
+      const html = buildSettingsPage({
+        devMode: !app.isPackaged,
+        flatpak: isFlatpak(process.env, fs.existsSync),
+        packageManager: detectManagedPackageManager({ platform: process.platform, isPackaged: app.isPackaged, fs })
+      });
       return new Response(html, {
         headers: internalPageHeaders()
       });

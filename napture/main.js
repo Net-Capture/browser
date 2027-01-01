@@ -6979,7 +6979,8 @@ let adblockCustomFilterReloader = null;
 function getSettingsHtml() {
   // The Developer category exists only in unpackaged builds. Packaged
   // production and beta builds get a page with no dev nav entry or section.
-  return buildSettingsPage({ devMode: !app.isPackaged, flatpak: runningInFlatpak });
+  const packageManager = updater.getPackageManager();
+  return buildSettingsPage({ devMode: !app.isPackaged, flatpak: runningInFlatpak, packageManager });
 }
 
 function openSettingsWindow(options) {

@@ -187,6 +187,16 @@
       }
     ],
     "linux": {
+      "extraResources": [
+        {
+          "from": "linux/apt",
+          "to": "repo-apt"
+        },
+        {
+          "from": "linux/dnf",
+          "to": "repo-dnf"
+        }
+      ],
       "icon": "napture/build/icons",
       "extraFiles": [
         {
@@ -242,7 +252,13 @@
     },
     "deb": {
       "packageCategory": "web",
-      "priority": "optional"
+      "priority": "optional",
+      "afterInstall": "linux/after-install-deb.sh",
+      "afterRemove": "linux/after-remove-deb.sh"
+    },
+    "rpm": {
+      "afterInstall": "linux/after-install-rpm.sh",
+      "afterRemove": "linux/after-remove-rpm.sh"
     },
     "flatpak": {
       "branch": "stable",

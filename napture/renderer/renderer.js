@@ -8940,16 +8940,21 @@ function runUpdateCheck() {
 function checkUpdates() {
   const api = window.naptureAPI;
   if (!api || !api.checkForUpdates) return;
-  // Flatpak builds are updated by Flatpak, so the sidebar update card stays
-  // hidden and no update request is sent.
-  if (typeof api.isFlatpak === 'function') {
-    let flatpakResult = null;
+  // Flatpak, APT and DNF builds are updated by their package manager, so the
+  // sidebar update card stays hidden and no update request is sent.
+  const managerRequest = typeof api.getUpdateManager === 'function'
+    ? () => api.getUpdateManager()
+    : (typeof api.isFlatpak === 'function'
+      ? () => api.isFlatpak().then((flatpak) => (flatpak ? 'flatpak' : null))
+      : null);
+  if (managerRequest) {
+    let managerResult = null;
     try {
-      flatpakResult = api.isFlatpak();
+      managerResult = managerRequest();
     } catch (e) {}
-    if (flatpakResult && typeof flatpakResult.then === 'function') {
-      flatpakResult.then((flatpak) => {
-        if (flatpak) {
+    if (managerResult && typeof managerResult.then === 'function') {
+      managerResult.then((manager) => {
+        if (manager) {
           isUpdateAvailable = false;
           if (updateCard) updateCard.classList.add('hidden');
           updateActivityCardsVisibility();
