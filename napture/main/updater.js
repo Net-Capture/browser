@@ -352,7 +352,9 @@ function openUpdaterWindow() {
     transparent: true,
     resizable: false,
     center: true,
-    alwaysOnTop: true,
+    // On Windows and Linux an always-on-top window covers the administrator
+    // prompt used to grant update permissions (UAC/polkit).
+    alwaysOnTop: process.platform === 'darwin',
     backgroundColor: '#00000000',
     icon: path.join(__dirname, '..', 'logo.png'),
     webPreferences: {
@@ -432,7 +434,9 @@ function openUpdatePromptWindow(info) {
     transparent: true,
     resizable: false,
     center: true,
-    alwaysOnTop: true,
+    // On Windows and Linux an always-on-top window covers the administrator
+    // prompt used to grant update permissions (UAC/polkit).
+    alwaysOnTop: process.platform === 'darwin',
     backgroundColor: '#00000000',
     title: t('update_prompt_title'),
     icon: path.join(__dirname, '..', 'logo.png'),
