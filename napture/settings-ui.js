@@ -315,6 +315,10 @@ const { cspMeta, napturePageCsp } = require('./internal-page-csp');
 function buildSettingsPage(options = {}) {
   const devMode = options && options.devMode === true;
   const flatpak = options && options.flatpak === true;
+  const packageManager = options && (options.packageManager === 'apt' || options.packageManager === 'dnf')
+    ? options.packageManager
+    : null;
+  const updateManager = flatpak ? 'flatpak' : packageManager;
   const stored = getAllSettings();
   const defaults = getDefaultSettings();
   const settings = { ...defaults, ...stored };
@@ -327,6 +331,13 @@ function buildSettingsPage(options = {}) {
   ));
   const lang = settings.language || 'en-US';
   const t = (k) => (i18n ? i18n.t(k, lang) : k);
+  const updateManagerMessage = updateManager === 'flatpak'
+    ? t('updates_managed_by_flatpak')
+    : updateManager === 'apt'
+      ? t('updates_managed_by_apt')
+      : updateManager === 'dnf'
+        ? t('updates_managed_by_dnf')
+        : t('about_desc');
   const blockAiFeatureGroups = blockAi.getFeatureGroups().map((group) => ({
     label: t(group.key === 'shared' ? 'block_ai_all_sites' : 'block_ai_' + group.key),
     options: group.features.map((key) => ({
@@ -417,6 +428,7 @@ function buildSettingsPage(options = {}) {
   const PAGE_DATA_JSON = JSON.stringify({
     devMode: devMode,
     flatpak: flatpak,
+    packageManager: packageManager,
     containers_no_sites: t('containers_no_sites'),
     containers_no_containers: t('containers_no_containers'),
     extension_remove_btn: t('extension_remove_btn'),
@@ -3089,9 +3101,9 @@ function buildSettingsPage(options = {}) {
                   ${aboutProduct}
                   <span class="update-version-badge">v${plainVersion}</span>
                 </div>
-                <div class="row-desc" id="update-card-status">${flatpak ? t('updates_managed_by_flatpak') : t('about_desc')}</div>
+                <div class="row-desc" id="update-card-status">${updateManagerMessage}</div>
               </div>
-              ${flatpak ? '' : `<button class="btn nb-btn btn-primary nb-btn--primary" id="btn-check-update">
+              ${updateManager ? '' : `<button class="btn nb-btn btn-primary nb-btn--primary" id="btn-check-update">
                 <svg class="update-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; display: inline-block; vertical-align: middle; margin-right: 6px;">
                   <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path>
                 </svg>
@@ -3108,7 +3120,7 @@ function buildSettingsPage(options = {}) {
                 <div id="update-progress-bar-inner" style="width: 0%; height: 100%; background: var(--accent); transition: width 0.2s ease;"></div>
               </div>
             </div>
-            ${flatpak ? '' : `<div class="card-row" style="border-top: 1px solid var(--border-color);">
+            ${updateManager ? '' : `<div class="card-row" style="border-top: 1px solid var(--border-color);">
               <div class="row-info">
                 <div class="row-label">${t('update_channel')}</div>
                 <div class="row-desc" id="update-channel-desc">${t('update_channel_desc')}</div>

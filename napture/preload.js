@@ -125,6 +125,7 @@ contextBridge.exposeInMainWorld('naptureAPI', {
   },
   syncBookmarkTabs: (ids) => ipcRenderer.send('sync-bookmark-tabs', ids),
   isFlatpak: () => ipcRenderer.invoke('is-flatpak'),
+  getUpdateManager: () => ipcRenderer.invoke('update-manager'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   getWhatsNewCardState: () => ipcRenderer.invoke('whats-new:get-card-state'),
   dismissWhatsNewCard: () => ipcRenderer.invoke('whats-new:dismiss-card'),

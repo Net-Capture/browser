@@ -37,6 +37,11 @@ const {
   removeLegacyUpdaterLog
 } = require('../updater-workdir');
 const { isFlatpak, FLATPAK_UPDATES_MESSAGE } = require('../flatpak');
+const {
+  detectLinuxPackageOwner,
+  detectPackageManagerMarker,
+  updateMessageForManager
+} = require('../package-manager');
 
 // Old builds kept one updater log at a fixed path in the temp folder. Clear it
 // on startup so the leftover file does not stay on the machine. This has to run
@@ -203,6 +208,18 @@ function updatesDisabledByFlatpak() {
   return isFlatpak(process.env, fs.existsSync);
 }
 
+// APT and DNF packages add their repository and write a marker file. Their
+// package manager owns updates, so the in-app updater is disabled for them.
+function detectUpdateManager() {
+  if (updatesDisabledByFlatpak()) return 'flatpak';
+  if (!app.isPackaged || process.platform !== 'linux') return null;
+  return detectPackageManagerMarker({ fs });
+}
+function updateManagerMessage(manager) {
+  if (manager === 'flatpak') return FLATPAK_UPDATES_MESSAGE;
+  return updateMessageForManager(manager);
+}
+
 function computeInstallKind() {
   if (!app.isPackaged) return null;
 
@@ -221,20 +238,8 @@ function computeInstallKind() {
   if (process.env.SNAP || updatesDisabledByFlatpak()) return 'sandbox';
 
   // rpm and deb packages are owned by the system package manager.
-  const execPath = process.execPath;
-  const owners = [
-    { kind: 'rpm', cmd: 'rpm', args: ['-qf', execPath] },
-    { kind: 'deb', cmd: 'dpkg-query', args: ['-S', execPath] }
-  ];
-  const { execFileSync } = require('child_process');
-  for (const owner of owners) {
-    try {
-      execFileSync(owner.cmd, owner.args, { stdio: 'ignore', timeout: 3000 });
-      return owner.kind;
-    } catch (e) {
-      // ENOENT (manager not installed) or non-zero (file not owned by it).
-    }
-  }
+  const ownerKind = detectLinuxPackageOwner({ execPath: process.execPath });
+  if (ownerKind) return ownerKind;
   // A plain extracted tarball is what is left (Arch and manual installs).
   return 'tar';
 }
@@ -276,24 +281,32 @@ function syncUpdateChannel() {
 }
 
 ipcMain.handle('is-flatpak', () => updatesDisabledByFlatpak());
+ipcMain.handle('update-manager', () => detectUpdateManager());
 
 ipcMain.handle('check-for-updates', async () => {
   const channel = syncUpdateChannel();
   const currentVersion = app.getVersion();
 
-  // Flatpak installs and updates the app. No check, download or install runs.
-  if (updatesDisabledByFlatpak()) {
+  // Flatpak, APT and DNF installs are updated by their package manager. No
+  // check, download or install runs for them.
+  const manager = detectUpdateManager();
+  if (manager) {
     stopBackgroundUpdate();
     latestUpdateInfo = null;
-    return {
+    const message = updateManagerMessage(manager);
+    const managedResult = {
       updateAvailable: false,
       channel,
       currentVersion,
-      flatpak: true,
       updatesDisabled: true,
-      updateMessage: FLATPAK_UPDATES_MESSAGE,
+      reason: manager === 'flatpak' ? 'flatpak' : 'package-manager',
+      updateManager: manager,
+      updateMessage: message,
       background_download: publicBackgroundDownloadState(null)
     };
+    if (manager === 'flatpak') managedResult.flatpak = true;
+    else managedResult.packageManager = manager;
+    return managedResult;
   }
 
   // The dev console can arm a fake release. Returning it here keeps every check
@@ -338,7 +351,7 @@ ipcMain.handle('check-for-updates', async () => {
 // updates itself (Flatpak) or a dev override is active. The caller decides
 // whether the fresh release is newer than the one it already has.
 async function refreshNewestUpdateInfo() {
-  if (updatesDisabledByFlatpak()) return null;
+  if (detectUpdateManager()) return null;
   const devVersion = typeof getDevUpdateOverride === 'function' ? getDevUpdateOverride() : null;
   if (devVersion) return null;
   const channel = syncUpdateChannel();
@@ -849,7 +862,7 @@ function startBackgroundUpdateTask(info) {
 }
 
 function ensureBackgroundUpdateDownload(info) {
-  if (updatesDisabledByFlatpak()) {
+  if (detectUpdateManager()) {
     stopBackgroundUpdate();
     return null;
   }
@@ -878,7 +891,7 @@ function ensureBackgroundUpdateDownload(info) {
 // popup. Turning it off stops the transfer and closes the popup; it never
 // installs anything. Turning it on starts (or reuses) the background download.
 function applyAutoDownloadSetting() {
-  if (updatesDisabledByFlatpak()) return false;
+  if (detectUpdateManager()) return false;
   if (!autoDownloadUpdatesEnabled()) {
     const hadTask = !!backgroundUpdateTask;
     promptedUpdateKey = null;
@@ -1367,8 +1380,14 @@ ipcMain.handle('install-update', async () => performInstallUpdate());
 // The body stays below the handler registration so the source-inspection
 // safety tests can keep checking the whole install path in one slice.
 async function performInstallUpdate() {
-  if (updatesDisabledByFlatpak()) {
-    return { cancelled: true, disabled: true, reason: 'flatpak', message: FLATPAK_UPDATES_MESSAGE };
+  const manager = detectUpdateManager();
+  if (manager) {
+    return {
+      cancelled: true,
+      disabled: true,
+      reason: manager === 'flatpak' ? 'flatpak' : 'package-manager',
+      message: updateManagerMessage(manager)
+    };
   }
   if (latestUpdateInfo && latestUpdateInfo.dev) return simulateDevInstall();
   if (isUpdating) return { cancelled: true };
@@ -1923,7 +1942,8 @@ ipcMain.handle('cancel-update', () => {
 // handing the asset URL to the system browser (which silently does nothing on
 // machines with no default browser configured), fetch the package itself.
 ipcMain.handle('download-update-package', async () => {
-  if (updatesDisabledByFlatpak()) throw new Error(FLATPAK_UPDATES_MESSAGE);
+  const manager = detectUpdateManager();
+  if (manager) throw new Error(updateManagerMessage(manager));
   if (!latestUpdateInfo) throw new Error('Check for updates first.');
   // A manual download must also fetch the newest release, not the one a
   // previous check found.
@@ -1963,6 +1983,11 @@ ipcMain.handle('download-update-package', async () => {
   return {
     isUpdating: () => isUpdating,
     setIsUpdating: (value) => { isUpdating = value; },
+    getUpdateManager: detectUpdateManager,
+    getPackageManager: () => {
+      const manager = detectUpdateManager();
+      return manager === 'flatpak' ? null : manager;
+    },
     flushBrowserData,
     applyAutoDownloadSetting,
     syncUpdateChannel,

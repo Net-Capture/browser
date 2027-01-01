@@ -1,0 +1,337 @@
+const { EventEmitter } = require('events');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '../..');
+
+jest.mock('electron', () => ({
+  app: { getPath: jest.fn(() => require('os').tmpdir()) }
+}));
+
+jest.mock('../../napture/db/history', () => ({
+  getSetting: jest.fn(() => null),
+  setSetting: jest.fn(),
+  getAllSettings: jest.fn(() => ({})),
+  saveAllSettings: jest.fn()
+}));
+
+const {
+  PACKAGE_MANAGER_MARKER_PATH,
+  APT_UPDATES_MESSAGE,
+  DNF_UPDATES_MESSAGE,
+  normalizePackageManager,
+  packageManagerForInstallKind,
+  updateMessageForManager,
+  detectPackageManagerMarker,
+  detectLinuxPackageOwner,
+  detectManagedPackageManager
+} = require('../../napture/package-manager');
+
+function mockEmptyReleaseApi() {
+  return jest.spyOn(https, 'get').mockImplementation((url, options, callback) => {
+    const req = new EventEmitter();
+    req.setTimeout = jest.fn();
+    req.destroy = jest.fn();
+    setImmediate(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.setEncoding = jest.fn();
+      callback(res);
+      setImmediate(() => {
+        res.emit('data', '[]');
+        res.emit('end');
+      });
+    });
+    return req;
+  });
+}
+
+describe('package manager marker detection', () => {
+  test('normalizes marker values and maps install kinds', () => {
+    expect(normalizePackageManager('apt')).toBe('apt');
+    expect(normalizePackageManager(' DNF\n')).toBe('dnf');
+    expect(normalizePackageManager('pacman')).toBeNull();
+    expect(normalizePackageManager(null)).toBeNull();
+    expect(packageManagerForInstallKind('deb')).toBe('apt');
+    expect(packageManagerForInstallKind('rpm')).toBe('dnf');
+    expect(packageManagerForInstallKind('tar')).toBeNull();
+    expect(updateMessageForManager('apt')).toBe(APT_UPDATES_MESSAGE);
+    expect(updateMessageForManager('dnf')).toBe(DNF_UPDATES_MESSAGE);
+    expect(updateMessageForManager('flatpak')).toBeNull();
+  });
+
+  test('reads the apt and dnf markers and ignores unknown values', () => {
+    const makeFs = (value) => ({
+      existsSync: (target) => target === PACKAGE_MANAGER_MARKER_PATH,
+      readFileSync: () => value
+    });
+
+    expect(detectPackageManagerMarker({ fs: makeFs('apt\n') })).toBe('apt');
+    expect(detectPackageManagerMarker({ fs: makeFs('dnf') })).toBe('dnf');
+    expect(detectPackageManagerMarker({ fs: makeFs('snap') })).toBeNull();
+    expect(detectPackageManagerMarker({ fs: { existsSync: () => false } })).toBeNull();
+    expect(detectPackageManagerMarker({
+      fs: { existsSync: () => true, readFileSync: () => { throw new Error('EACCES'); } }
+    })).toBeNull();
+  });
+
+  test('detectManagedPackageManager only applies to packaged Linux builds', () => {
+    const markerFs = {
+      existsSync: (target) => target === PACKAGE_MANAGER_MARKER_PATH,
+      readFileSync: () => 'apt'
+    };
+    expect(detectManagedPackageManager({ platform: 'linux', isPackaged: true, fs: markerFs })).toBe('apt');
+    expect(detectManagedPackageManager({ platform: 'linux', isPackaged: false, fs: markerFs })).toBeNull();
+    expect(detectManagedPackageManager({ platform: 'win32', isPackaged: true, fs: markerFs })).toBeNull();
+  });
+
+  test('detectLinuxPackageOwner checks rpm first, then dpkg-query', () => {
+    const calls = [];
+    const execFileSync = (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'dpkg-query') return 'napture: /opt/Napture/napture';
+      throw new Error('not owned');
+    };
+
+    expect(detectLinuxPackageOwner({ execPath: '/opt/Napture/napture', execFileSync })).toBe('deb');
+    expect(calls).toEqual([
+      ['rpm', ['-qf', '/opt/Napture/napture']],
+      ['dpkg-query', ['-S', '/opt/Napture/napture']]
+    ]);
+  });
+});
+
+describe('in-app updater is disabled for APT and DNF installs', () => {
+  let tempRoot;
+  let httpsSpy;
+  let markerFs;
+
+  function loadUpdater(marker, options = {}) {
+    jest.resetModules();
+    httpsSpy = mockEmptyReleaseApi();
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-package-manager-'));
+    fs.mkdirSync(path.join(tempRoot, 'temp'), { recursive: true });
+    fs.mkdirSync(path.join(tempRoot, 'userData'), { recursive: true });
+
+    const markerFiles = new Map();
+    if (marker !== undefined) markerFiles.set(PACKAGE_MANAGER_MARKER_PATH, marker);
+    markerFs = Object.create(fs);
+    markerFs.existsSync = (target) => target === PACKAGE_MANAGER_MARKER_PATH
+      ? markerFiles.has(target)
+      : fs.existsSync(target);
+    markerFs.readFileSync = (target, encoding) => target === PACKAGE_MANAGER_MARKER_PATH && markerFiles.has(target)
+      ? markerFiles.get(target)
+      : fs.readFileSync(target, encoding);
+
+    const handlers = {};
+    const settings = {};
+    const app = {
+      isPackaged: options.isPackaged !== false,
+      getVersion: () => '1.0.0',
+      getPath: (name) => {
+        if (name === 'temp') return path.join(tempRoot, 'temp');
+        if (name === 'userData') return path.join(tempRoot, 'userData');
+        return tempRoot;
+      },
+      exit: jest.fn(),
+      quit: jest.fn(),
+      relaunch: jest.fn()
+    };
+    const deps = {
+      app,
+      BrowserWindow: { getAllWindows: () => [] },
+      ipcMain: { handle: jest.fn((channel, fn) => { handlers[channel] = fn; }) },
+      shell: {},
+      dialog: {},
+      fs: markerFs,
+      path,
+      clipboard: { writeText: jest.fn() },
+      t: (key) => key,
+      getSetting: jest.fn((key, fallback) => (key in settings ? settings[key] : fallback)),
+      setSetting: jest.fn((key, value) => { settings[key] = value; }),
+      browserWindows: new Set(),
+      getAllBrowserSessions: () => [],
+      saveCurrentSessionFromMain: jest.fn(),
+      getSettingsWindow: () => null,
+      getIsImporting: () => false,
+      getAppLang: () => 'en-US',
+      getDevUpdateOverride: () => null,
+      broadcastToAllRenderers: jest.fn()
+    };
+    const api = require('../../napture/main/updater')(deps);
+    return { api, handlers };
+  }
+
+  afterEach(() => {
+    if (httpsSpy) httpsSpy.mockRestore();
+    if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  test.each([
+    ['apt', APT_UPDATES_MESSAGE],
+    ['dnf', DNF_UPDATES_MESSAGE]
+  ])('%s installs report the package-manager state without network access', async (manager, message) => {
+    const { api, handlers } = loadUpdater(manager);
+
+    expect(handlers['is-flatpak']()).toBe(false);
+    expect(handlers['update-manager']()).toBe(manager);
+    expect(api.getUpdateManager()).toBe(manager);
+    expect(api.getPackageManager()).toBe(manager);
+
+    const result = await handlers['check-for-updates']();
+    expect(result).toMatchObject({
+      updateAvailable: false,
+      updatesDisabled: true,
+      reason: 'package-manager',
+      updateManager: manager,
+      packageManager: manager,
+      updateMessage: message,
+      channel: 'stable',
+      currentVersion: '1.0.0'
+    });
+    expect(result.flatpak).toBeUndefined();
+    expect(httpsSpy).not.toHaveBeenCalled();
+
+    await expect(handlers['install-update']()).resolves.toMatchObject({
+      cancelled: true,
+      disabled: true,
+      reason: 'package-manager',
+      message
+    });
+    await expect(handlers['download-update-package']()).rejects.toThrow(message);
+    expect(httpsSpy).not.toHaveBeenCalled();
+  });
+
+  test('tarballs and AppImages keep the in-app updater', async () => {
+    const { api, handlers } = loadUpdater(undefined);
+
+    expect(handlers['update-manager']()).toBeNull();
+    expect(api.getPackageManager()).toBeNull();
+    const result = await handlers['check-for-updates']();
+    expect(result.updatesDisabled).toBeUndefined();
+    expect(httpsSpy).toHaveBeenCalled();
+  });
+
+  test('unpackaged builds ignore an installed package marker', async () => {
+    const { handlers } = loadUpdater('apt', { isPackaged: false });
+
+    expect(handlers['update-manager']()).toBeNull();
+    const result = await handlers['check-for-updates']();
+    expect(result.updatesDisabled).toBeUndefined();
+    expect(httpsSpy).toHaveBeenCalled();
+  });
+});
+
+describe('settings and preloads handle package-manager installs', () => {
+  test.each([
+    ['apt', APT_UPDATES_MESSAGE],
+    ['dnf', DNF_UPDATES_MESSAGE]
+  ])('%s settings page shows the package-manager message and hides updater controls', (manager, message) => {
+    const html = require('../../napture/settings-ui').buildSettingsPage({ packageManager: manager });
+    expect(html).toContain(message);
+    expect(html).not.toContain('id="btn-check-update"');
+    expect(html).not.toContain('id="setting-updateChannel"');
+    expect(html).not.toContain('id="setting-autoDownloadUpdates"');
+    expect(html).toContain(`"packageManager":"${manager}"`);
+  });
+
+  test('other builds keep the updater controls', () => {
+    const html = require('../../napture/settings-ui').buildSettingsPage();
+    expect(html).toContain('id="btn-check-update"');
+    expect(html).toContain('id="setting-updateChannel"');
+    expect(html).toContain('id="setting-autoDownloadUpdates"');
+    expect(html).toContain('"packageManager":null');
+  });
+
+  test('preloads expose getUpdateManager and the UI checks it before updates', () => {
+    for (const file of ['preload.js', 'tab-preload.js', 'settings-preload.js']) {
+      const source = fs.readFileSync(path.join(ROOT, 'napture', file), 'utf8');
+      expect(source).toContain("getUpdateManager: () => ipcRenderer.invoke('update-manager')");
+    }
+    const renderer = fs.readFileSync(path.join(ROOT, 'napture', 'renderer', 'renderer.js'), 'utf8');
+    expect(renderer).toContain('api.getUpdateManager');
+    expect(renderer).toContain("api.isFlatpak().then((flatpak) => (flatpak ? 'flatpak' : null))");
+
+    const settingsPage = fs.readFileSync(path.join(ROOT, 'napture', 'pages', 'settings-page.js'), 'utf8');
+    expect(settingsPage).toContain("PAGE_DATA.packageManager === 'apt' || PAGE_DATA.packageManager === 'dnf'");
+
+    const main = fs.readFileSync(path.join(ROOT, 'napture', 'main.js'), 'utf8');
+    expect(main).toContain('updater.getPackageManager()');
+    expect(main).toContain('buildSettingsPage({ devMode: !app.isPackaged, flatpak: runningInFlatpak, packageManager })');
+
+    const protocol = fs.readFileSync(path.join(ROOT, 'napture', 'protocol-handler.js'), 'utf8');
+    expect(protocol).toContain('detectManagedPackageManager({ platform: process.platform, isPackaged: app.isPackaged, fs })');
+  });
+});
+
+describe('Linux package repository wiring', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+
+  function readScript(name) {
+    return fs.readFileSync(path.join(ROOT, 'linux', name), 'utf8');
+  }
+
+  test('package config bundles both repo keys and runs the post-install scripts', () => {
+    expect(pkg.build.linux.extraResources).toEqual(expect.arrayContaining([
+      { from: 'linux/apt', to: 'repo-apt' },
+      { from: 'linux/dnf', to: 'repo-dnf' }
+    ]));
+    expect(pkg.build.deb).toMatchObject({
+      afterInstall: 'linux/after-install-deb.sh',
+      afterRemove: 'linux/after-remove-deb.sh'
+    });
+    expect(pkg.build.rpm).toMatchObject({
+      afterInstall: 'linux/after-install-rpm.sh',
+      afterRemove: 'linux/after-remove-rpm.sh'
+    });
+
+    const aptKey = fs.readFileSync(path.join(ROOT, 'linux', 'apt', 'napture-archive-keyring.gpg'));
+    expect(aptKey.length).toBeGreaterThan(500);
+    const dnfKey = fs.readFileSync(path.join(ROOT, 'linux', 'dnf', 'RPM-GPG-KEY-napture'), 'utf8');
+    expect(dnfKey).toContain('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+  });
+
+  test('APT post-install adds the repository, selects stable/beta and marks apt', () => {
+    const script = readScript('after-install-deb.sh');
+    expect(script).toContain('resources="/opt/Napture/resources"');
+    expect(script).toContain('dpkg-query -W napture');
+    expect(script).toContain('*beta*) channel="beta"');
+    expect(script).toContain('repo-apt/napture-archive-keyring.gpg');
+    expect(script).toContain('/usr/share/keyrings/napture-archive-keyring.gpg');
+    expect(script).toContain('/etc/apt/sources.list.d/napture.list');
+    expect(script).toContain('deb [signed-by=/usr/share/keyrings/napture-archive-keyring.gpg] https://apt.napture.xyz $channel main');
+    expect(script).toContain("printf '%s\\n' apt > /var/lib/napture/package-manager");
+  });
+
+  test('APT post-remove removes repository files only on real removal', () => {
+    const script = readScript('after-remove-deb.sh');
+    expect(script).toContain('remove|purge)');
+    expect(script).toContain('/etc/apt/sources.list.d/napture.list');
+    expect(script).toContain('/usr/share/keyrings/napture-archive-keyring.gpg');
+    expect(script).toContain('/var/lib/napture/package-manager');
+    expect(script).not.toContain('upgrade)');
+  });
+
+  test('DNF post-install adds the repository, selects stable/beta and marks dnf', () => {
+    const script = readScript('after-install-rpm.sh');
+    expect(script).toContain('resources="/opt/Napture/resources"');
+    expect(script).toContain("rpm -q --qf '%{VERSION}' napture");
+    expect(script).toContain('*beta*) channel="beta"');
+    expect(script).toContain('repo-dnf/RPM-GPG-KEY-napture');
+    expect(script).toContain('/etc/pki/rpm-gpg/RPM-GPG-KEY-napture');
+    expect(script).toContain('/etc/yum.repos.d/napture.repo');
+    expect(script).toContain('baseurl=https://dnf.napture.xyz/repo/$channel/\\$basearch/');
+    expect(script).toContain('repo_gpgcheck=1');
+    expect(script).toContain("printf '%s\\n' dnf > /var/lib/napture/package-manager");
+  });
+
+  test('DNF post-remove removes repository files only on real removal', () => {
+    const script = readScript('after-remove-rpm.sh');
+    expect(script).toContain('if [ "$1" = "0" ]');
+    expect(script).toContain('/etc/yum.repos.d/napture.repo');
+    expect(script).toContain('/etc/pki/rpm-gpg/RPM-GPG-KEY-napture');
+    expect(script).toContain('/var/lib/napture/package-manager');
+  });
+});

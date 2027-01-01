@@ -254,6 +254,14 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_BETA: ${{ inputs.beta }}
         run: node scripts/publish/prepare-release.js
+      - name: Check APT upload secret
+        env:
+          APT_UPLOAD_TOKEN: ${{ secrets.APT_UPLOAD_TOKEN }}
+        run: |
+          if [ -z "${APT_UPLOAD_TOKEN:-}" ]; then
+            echo "::error::APT_UPLOAD_TOKEN is missing. Add the APT repository upload token as a repository secret."
+            exit 1
+          fi
       - run: npm run dist:linux:deb
       - name: Sign release assets
         shell: bash
@@ -261,6 +269,11 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: bash scripts/publish/sign-assets.sh linux
       - run: bash scripts/publish/ci-publish.sh linux deb
+      - name: Upload .deb to APT repository
+        shell: bash
+        env:
+          APT_UPLOAD_TOKEN: ${{ secrets.APT_UPLOAD_TOKEN }}
+        run: bash scripts/publish/upload-repo-package.sh apt
 
   build-linux-rpm:
     needs: prepare
@@ -277,6 +290,14 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_BETA: ${{ inputs.beta }}
         run: node scripts/publish/prepare-release.js
+      - name: Check DNF upload secret
+        env:
+          DNF_UPLOAD_TOKEN: ${{ secrets.DNF_UPLOAD_TOKEN }}
+        run: |
+          if [ -z "${DNF_UPLOAD_TOKEN:-}" ]; then
+            echo "::error::DNF_UPLOAD_TOKEN is missing. Add the DNF repository upload token as a repository secret."
+            exit 1
+          fi
       # rpmbuild is what electron-builder's fpm uses for the .rpm target.
       - run: sudo apt-get update && sudo apt-get install -y rpm
       - run: npm run dist:linux:rpm
@@ -286,6 +307,11 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: bash scripts/publish/sign-assets.sh linux
       - run: bash scripts/publish/ci-publish.sh linux rpm
+      - name: Upload .rpm to DNF repository
+        shell: bash
+        env:
+          DNF_UPLOAD_TOKEN: ${{ secrets.DNF_UPLOAD_TOKEN }}
+        run: bash scripts/publish/upload-repo-package.sh dnf
 
   build-linux-tar:
     needs: prepare
