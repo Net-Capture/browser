@@ -8940,7 +8940,7 @@ function runUpdateCheck() {
 function checkUpdates() {
   const api = window.naptureAPI;
   if (!api || !api.checkForUpdates) return;
-  // Flatpak, APT and DNF builds are updated by their package manager, so the
+  // Flatpak, APT, DNF and pacman builds are updated by their package manager, so the
   // sidebar update card stays hidden and no update request is sent.
   const managerRequest = typeof api.getUpdateManager === 'function'
     ? () => api.getUpdateManager()

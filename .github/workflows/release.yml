@@ -313,6 +313,42 @@ jobs:
           DNF_UPLOAD_TOKEN: ${{ secrets.DNF_UPLOAD_TOKEN }}
         run: bash scripts/publish/upload-repo-package.sh dnf
 
+  # Builds x86_64 and aarch64 Arch packages and sends them to
+  # pacman.napture.xyz. These packages are intentionally NOT signed into the
+  # GitHub release and never go through ci-publish.sh; the pacman repository
+  # service signs them and serves the direct download links itself.
+  build-linux-pacman:
+    needs: prepare
+    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Write the release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_BETA: ${{ inputs.beta }}
+        run: node scripts/publish/prepare-release.js
+      - name: Check Pacman upload secret
+        env:
+          PACMAN_UPLOAD_TOKEN: ${{ secrets.PACMAN_UPLOAD_TOKEN }}
+        run: |
+          if [ -z "${PACMAN_UPLOAD_TOKEN:-}" ]; then
+            echo "::error::PACMAN_UPLOAD_TOKEN is missing. Add the Pacman repository upload token as a repository secret."
+            exit 1
+          fi
+      # fpm writes .pkg.tar.zst with zstd, uses fakeroot, and calls bsdtar for .MTREE.
+      - run: sudo apt-get update && sudo apt-get install -y zstd fakeroot libarchive-tools
+      - run: npm run dist:linux:pacman
+      - name: Upload .pkg.tar.zst to Pacman repository
+        shell: bash
+        env:
+          PACMAN_UPLOAD_TOKEN: ${{ secrets.PACMAN_UPLOAD_TOKEN }}
+        run: bash scripts/publish/upload-repo-package.sh pacman
+
   build-linux-tar:
     needs: prepare
     if: inputs.platforms == 'all' || inputs.platforms == 'linux'

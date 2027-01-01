@@ -275,7 +275,8 @@ describe('Delete Napture IPC handler registration and order', () => {
 
   it.each([
     ['apt', /sudo apt remove napture/],
-    ['dnf', /sudo dnf remove napture/]
+    ['dnf', /sudo dnf remove napture/],
+    ['pacman', /sudo pacman -Rns napture/]
   ])('refuses Delete Napture for %s installs and keeps all user data', async (manager, pattern) => {
     const harness = buildHarness({ getPackageManager: () => manager });
     try {
@@ -876,8 +877,10 @@ describe('Delete Napture settings UI', () => {
       'delete_napture_confirm_prompt', 'delete_napture_confirm_placeholder',
       'delete_napture_confirm_btn', 'delete_napture_deleting',
       'delete_napture_managed_apt', 'delete_napture_managed_dnf',
+      'delete_napture_managed_pacman',
       'delete_napture_managed_flatpak', 'delete_napture_managed_apt_btn',
-      'delete_napture_managed_dnf_btn', 'delete_napture_managed_flatpak_btn'
+      'delete_napture_managed_dnf_btn', 'delete_napture_managed_pacman_btn',
+      'delete_napture_managed_flatpak_btn'
     ];
     for (const lang of ['en-US', 'en-CA', 'cute']) {
       for (const key of keys) {

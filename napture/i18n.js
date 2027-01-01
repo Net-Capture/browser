@@ -323,9 +323,11 @@ const TRANSLATIONS = {
     delete_napture_deleting: 'Deleting Napture...',
     delete_napture_managed_apt: 'Napture is managed by APT. Run "sudo apt remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
     delete_napture_managed_dnf: 'Napture is managed by DNF. Run "sudo dnf remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_pacman: 'Napture is managed by pacman. Run "sudo pacman -Rns napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
     delete_napture_managed_flatpak: 'Napture is managed by Flatpak. Run "flatpak uninstall xyz.napture.Napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
     delete_napture_managed_apt_btn: 'Delete with APT',
     delete_napture_managed_dnf_btn: 'Delete with DNF',
+    delete_napture_managed_pacman_btn: 'Delete with pacman',
     delete_napture_managed_flatpak_btn: 'Delete with Flatpak',
 
     // About Section
@@ -334,6 +336,7 @@ const TRANSLATIONS = {
     updates_managed_by_flatpak: 'Napture updates come from Flatpak.',
     updates_managed_by_apt: 'Napture updates come from APT.',
     updates_managed_by_dnf: 'Napture updates come from DNF.',
+    updates_managed_by_pacman: 'Napture updates come from pacman.',
     widevine_label: 'Widevine DRM',
     widevine_checking: 'Checking the installed CDM and protected playback support...',
     version: 'Version',
@@ -1405,9 +1408,11 @@ const TRANSLATIONS = {
     delete_napture_deleting: 'Deleting Napture...',
     delete_napture_managed_apt: 'Napture is managed by APT, eh? Run "sudo apt remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
     delete_napture_managed_dnf: 'Napture is managed by DNF, eh? Run "sudo dnf remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_pacman: 'Napture is managed by pacman, eh? Run "sudo pacman -Rns napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
     delete_napture_managed_flatpak: 'Napture is managed by Flatpak, eh? Run "flatpak uninstall xyz.napture.Napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
     delete_napture_managed_apt_btn: 'Delete with APT',
     delete_napture_managed_dnf_btn: 'Delete with DNF',
+    delete_napture_managed_pacman_btn: 'Delete with pacman',
     delete_napture_managed_flatpak_btn: 'Delete with Flatpak',
 
     // About Section
@@ -1416,6 +1421,7 @@ const TRANSLATIONS = {
     updates_managed_by_flatpak: 'Napture updates come from Flatpak.',
     updates_managed_by_apt: 'Napture updates come from APT.',
     updates_managed_by_dnf: 'Napture updates come from DNF.',
+    updates_managed_by_pacman: 'Napture updates come from pacman.',
     widevine_label: 'Widevine DRM',
     widevine_checking: 'Checking the installed CDM and protected playback support, eh?...',
     version: 'Version',
@@ -2491,9 +2497,11 @@ const TRANSLATIONS = {
     delete_napture_deleting: 'Deweting Naptwwe...',
     delete_napture_managed_apt: 'Naptwwe is managed by APT! Wun "sudo apt remove napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
     delete_napture_managed_dnf: 'Naptwwe is managed by DNF! Wun "sudo dnf remove napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
+    delete_napture_managed_pacman: 'Naptwwe is managed by pacman! Wun "sudo pacman -Rns napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
     delete_napture_managed_flatpak: 'Naptwwe is managed by Flatpak! Wun "flatpak uninstall xyz.napture.Napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
     delete_napture_managed_apt_btn: 'Dewete with APT',
     delete_napture_managed_dnf_btn: 'Dewete with DNF',
+    delete_napture_managed_pacman_btn: 'Dewete with pacman',
     delete_napture_managed_flatpak_btn: 'Dewete with Flatpak',
 
     // About Section

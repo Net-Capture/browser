@@ -38,7 +38,7 @@ describe('GitHub Actions packaging workflow', () => {
     const { jobs } = loadWorkflow();
 
     expect(jobs.prepare.needs).toBe('test');
-    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar', 'build-macos', 'build-flatpak']) {
+    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-pacman', 'build-linux-tar', 'build-macos', 'build-flatpak']) {
       expect(jobs[name]).toBeDefined();
       expect(jobs[name].needs).toBe('prepare');
     }
@@ -153,9 +153,27 @@ describe('GitHub Actions release draft workflow', () => {
     const { jobs } = loadRelease();
 
     expect(Object.keys(jobs).sort()).toEqual([
-      'build-flatpak', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar',
+      'build-flatpak', 'build-linux-appimage', 'build-linux-deb', 'build-linux-pacman', 'build-linux-rpm', 'build-linux-tar',
       'build-macos', 'build-windows', 'prepare', 'test'
     ]);
+  });
+
+  test('builds and uploads the pacman repository package without adding it to the GitHub release', () => {
+    const job = loadRelease().jobs['build-linux-pacman'];
+
+    expect(job).toBeDefined();
+    expect(job.needs).toBe('prepare');
+    expect(job.if).toContain("inputs.platforms == 'all'");
+    expect(job.if).toContain("inputs.platforms == 'linux'");
+
+    const commands = job.steps.filter((step) => step.run).map((step) => step.run);
+    expect(commands.some((cmd) => cmd.includes('dist:linux:pacman'))).toBe(true);
+    expect(commands).toContain('bash scripts/publish/upload-repo-package.sh pacman');
+    expect(commands.some((cmd) => cmd.includes('PACMAN_UPLOAD_TOKEN'))).toBe(true);
+    // Pacman packages live only on pacman.napture.xyz, never in the draft release.
+    expect(commands.some((cmd) => cmd.includes('ci-publish.sh'))).toBe(false);
+    expect(commands.some((cmd) => cmd.includes('sign-assets.sh'))).toBe(false);
+    expect(commands.some((cmd) => /\bgh release\b/.test(cmd))).toBe(false);
   });
 
   test('builds and uploads the Flatpak bundle on the selected channel branch', () => {
