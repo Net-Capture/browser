@@ -153,6 +153,212 @@ describe('reader-mode extraction', () => {
     expect(article.contentHtml).not.toContain('style=');
     expect(article.contentHtml).not.toContain('tracked');
   });
+
+  it('extracts How-To Geek articles without their series and product widgets', () => {
+    const meta = document.createElement('meta');
+    meta.setAttribute('property', 'og:site_name');
+    meta.setAttribute('content', 'How-To Geek');
+    document.head.appendChild(meta);
+    document.body.innerHTML = `
+      <article class="w-article widget article layout-regular">
+        <header class="article-header"><h1>How to Clean Up Your Windows Start Menu</h1></header>
+        <aside class="w-quick-action-sidebar">Summary widget</aside>
+        <section id="article-body" class="article-body valnet-segment-Desktop" itemprop="articleBody">
+          <div class="w-article-series">
+            <a class="directory-warning" href="/series/">This article is part of a directory: Windows Tips</a>
+            <a class="article-series-previous">Previous: An older story</a>
+            <a class="article-series-next">Next: A newer story</a>
+          </div>
+          <div class="content-block-regular">
+            <p>${'The Start menu collects shortcuts, pinned apps, and recommendations over time, and a little cleanup makes it much easier to use. '.repeat(4)}</p>
+            <div class="w-google-addus-btn--article-header-variants">
+              <div class="w-google-addus-btn">Get more How-To Geek stories in your Google feed. Add to Favorites.</div>
+            </div>
+            <h2>Remove the clutter</h2>
+            <p>${'Open the Start menu settings and turn off the items you never use. Keep the apps you open every day. '.repeat(4)}</p>
+            <div class="display-card tag type-generic large">
+              <div class="display-card-main-content-wrapper">Editor's rating 9/10 Dimensions 300mm $1300 at ASUS</div>
+            </div>
+            <p>${'After the cleanup, the menu is shorter and the apps you need are easier to find. '.repeat(3)}</p>
+          </div>
+        </section>
+        <aside class="sidebar adsninja-rail-container">Sidebar promotion</aside>
+      </article>`;
+
+    const article = readerMode.extractArticle(document);
+    document.head.removeChild(meta);
+
+    expect(article).toBeTruthy();
+    expect(article.title).toBe('How to Clean Up Your Windows Start Menu');
+    expect(article.siteName).toBe('How-To Geek');
+    expect(article.contentHtml).toContain('The Start menu collects shortcuts');
+    expect(article.contentHtml).toContain('Remove the clutter');
+    expect(article.contentHtml).not.toContain('part of a directory');
+    expect(article.contentHtml).not.toContain('Previous:');
+    expect(article.contentHtml).not.toContain('Get more How-To Geek stories');
+    expect(article.contentHtml).not.toContain('Editor\'s rating');
+    expect(article.contentHtml).not.toContain('$1300');
+    expect(article.contentHtml).not.toContain('Sidebar promotion');
+    expect(article.contentHtml).not.toContain('Summary widget');
+  });
+});
+
+describe('reader-mode source adapters and fallbacks', () => {
+  const STORY = '<p>' + 'This is a real story paragraph with enough words, commas, and detail to pass the extractor. '.repeat(5) + '</p>';
+
+  function extractFrom(body, options) {
+    const settings = options || {};
+    const holder = document.createElement('div');
+    holder.innerHTML = settings.head || '';
+    const extras = Array.prototype.slice.call(holder.childNodes);
+    extras.forEach((node) => document.head.appendChild(node));
+    const previousTitle = document.title;
+    document.title = '';
+    document.body.innerHTML = body;
+    try {
+      return readerMode.extractArticle(document);
+    } finally {
+      extras.forEach((node) => { if (node.parentNode) node.parentNode.removeChild(node); });
+      document.title = previousTitle;
+    }
+  }
+
+  it('supports New York Times article bodies and drops inline messages', () => {
+    const article = extractFrom(`
+      <article>
+        <h1>Times Story</h1>
+        <section name="articleBody">
+          ${STORY}
+          <div data-testid="inline-message">Sign up for our newsletter</div>
+          <div class="share-tools">Share this story</div>
+          <div data-testid="article-footer">More from the Times</div>
+        </section>
+      </article>`, { url: 'https://www.nytimes.com/2026/01/02/us/story.html' });
+
+    expect(article).toBeTruthy();
+    expect(article.title).toBe('Times Story');
+    expect(article.contentHtml).toContain('This is a real story paragraph');
+    expect(article.contentHtml).not.toContain('Sign up for our newsletter');
+    expect(article.contentHtml).not.toContain('Share this story');
+    expect(article.contentHtml).not.toContain('More from the Times');
+  });
+
+  it('supports Substack posts and drops subscription and paywall blocks', () => {
+    const article = extractFrom(`
+      <article class="post">
+        <div class="post-header">Post header promo</div>
+        <div class="available-content">
+          <div class="body markup">
+            ${STORY}
+            <div class="subscription-widget-wrap">Subscribe to this newsletter</div>
+            <div class="paywall">Upgrade to read the rest</div>
+          </div>
+        </div>
+        <div class="post-footer">Share and comment</div>
+      </article>`, { head: '<meta name="generator" content="Substack">' });
+
+    expect(article).toBeTruthy();
+    expect(article.contentHtml).toContain('This is a real story paragraph');
+    expect(article.contentHtml).not.toContain('Post header promo');
+    expect(article.contentHtml).not.toContain('Subscribe to this newsletter');
+    expect(article.contentHtml).not.toContain('Upgrade to read the rest');
+    expect(article.contentHtml).not.toContain('Share and comment');
+  });
+
+  it('supports WordPress posts and drops sharing and related-post widgets', () => {
+    const article = extractFrom(`
+      <article>
+        <h1>WordPress Story</h1>
+        <div class="entry-content">
+          ${STORY}
+          <div class="sharedaddy">Share this post</div>
+          <div class="jp-relatedposts">Related posts from the site</div>
+        </div>
+        <aside class="sidebar">Sidebar promotion</aside>
+      </article>`, { head: '<meta name="generator" content="WordPress 6.5">' });
+
+    expect(article).toBeTruthy();
+    expect(article.title).toBe('WordPress Story');
+    expect(article.contentHtml).toContain('This is a real story paragraph');
+    expect(article.contentHtml).not.toContain('Share this post');
+    expect(article.contentHtml).not.toContain('Related posts from the site');
+    expect(article.contentHtml).not.toContain('Sidebar promotion');
+  });
+
+  it('supports Vox Media sites through their entry-content adapter', () => {
+    const article = extractFrom(`
+      <article>
+        <h1>Verge Story</h1>
+        <div class="c-entry-content">
+          ${STORY}
+          <div class="c-related-list">Related Verge stories</div>
+          <div class="c-newsletter-signup">Newsletter signup</div>
+        </div>
+      </article>`, { url: 'https://www.theverge.com/2026/1/2/story' });
+
+    expect(article).toBeTruthy();
+    expect(article.title).toBe('Verge Story');
+    expect(article.contentHtml).toContain('This is a real story paragraph');
+    expect(article.contentHtml).not.toContain('Related Verge stories');
+    expect(article.contentHtml).not.toContain('Newsletter signup');
+  });
+
+  it('supports Ghost blogs and drops upgrade and subscription widgets', () => {
+    const article = extractFrom(`
+      <article>
+        <h1>Ghost Story</h1>
+        <div class="gh-content">
+          ${STORY}
+          <div class="gh-post-upgrade-cta">Upgrade your subscription</div>
+          <div class="subscription-widget-wrap">Subscribe now</div>
+        </div>
+      </article>`, { head: '<meta name="generator" content="Ghost 5.0">' });
+
+    expect(article).toBeTruthy();
+    expect(article.contentHtml).toContain('This is a real story paragraph');
+    expect(article.contentHtml).not.toContain('Upgrade your subscription');
+    expect(article.contentHtml).not.toContain('Subscribe now');
+  });
+
+  it('restores lazy-loaded images before sanitising', () => {
+    const article = extractFrom(`
+      <article>
+        <h1>Lazy Image Story</h1>
+        ${STORY}
+        <img alt="A lazy image" data-src="https://example.com/photo.jpg">
+      </article>`);
+
+    expect(article).toBeTruthy();
+    expect(article.leadImage).toBe('https://example.com/photo.jpg');
+    expect(article.leadImageInContent).toBe(true);
+    expect(article.contentHtml).toContain('src="https://example.com/photo.jpg"');
+  });
+
+  it('uses JSON-LD article data when the page has no usable article markup', () => {
+    const jsonLd = {
+      '@type': 'NewsArticle',
+      headline: 'JSON Story',
+      author: { '@type': 'Person', name: 'JSON Author' },
+      datePublished: '2026-01-02T10:00:00Z',
+      image: 'https://example.com/lead.jpg',
+      publisher: { '@type': 'Organization', name: 'JSON News' },
+      articleBody: 'First JSON paragraph with words, commas, and detail. '.repeat(5)
+        + '\n\nSecond JSON paragraph with more words, commas, and detail. '.repeat(5)
+    };
+    const article = extractFrom(`
+      <main><p>Loading story...</p></main>
+      <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>`);
+
+    expect(article).toBeTruthy();
+    expect(article.title).toBe('JSON Story');
+    expect(article.byline).toBe('JSON Author');
+    expect(article.published).toBe('2026-01-02T10:00:00Z');
+    expect(article.siteName).toBe('JSON News');
+    expect(article.leadImage).toBe('https://example.com/lead.jpg');
+    expect(article.contentHtml).toContain('First JSON paragraph');
+    expect(article.contentHtml).toContain('Second JSON paragraph');
+    expect(article.contentHtml).not.toContain('<script');
+  });
 });
 
 describe('reader-mode view', () => {
