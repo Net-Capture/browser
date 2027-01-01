@@ -242,7 +242,7 @@ describe('Toolbar & Sidebar Bottom Customizer and Popups', () => {
     });
 
     it('contains omnibar popup styles and sidebar-bottom customizer styles in userChrome.css', () => {
-      const cssPath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
+      const cssPath = path.join(__dirname, '../../napture/chrome/userChrome.css');
       const cssContent = fs.readFileSync(cssPath, 'utf8');
 
       expect(cssContent).toContain('.omnibar-popup');
@@ -253,7 +253,7 @@ describe('Toolbar & Sidebar Bottom Customizer and Popups', () => {
     });
 
     it('keeps top-bar system buttons visually consistent with navigation buttons', () => {
-      const cssPath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
+      const cssPath = path.join(__dirname, '../../napture/chrome/userChrome.css');
       const cssContent = fs.readFileSync(cssPath, 'utf8');
       const systemButtonStyles = cssContent.slice(cssContent.indexOf('.toolbar-system-btn {'));
 

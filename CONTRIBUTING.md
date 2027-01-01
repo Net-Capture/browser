@@ -112,7 +112,7 @@ napture/
   styles/                 Design system: design-system.css, design-tokens.js, themes.css, DESIGN.md
   src/                    Shared UI builders and theme constants
   db/                     History and sync storage (better-sqlite3)
-  newebx/                 NeWebX engine assets and chrome CSS
+  chrome/                 Chrome CSS for the browser UI
   i18n.js                 User-facing strings
   updater-*.js            Update download, install and session handling
   memory-manager.js       Tab memory pressure and hibernation ranking

@@ -241,7 +241,7 @@ describe('Chrome material CSS', () => {
 
   it('drops the corner gradients and keeps one sheen for the material canvas', () => {
     ['userChrome.css', 'userContent.css'].forEach((file) => {
-      const css = fs.readFileSync(path.join(ROOT, 'napture', 'newebx', 'chrome', file), 'utf8');
+      const css = fs.readFileSync(path.join(ROOT, 'napture', 'chrome', file), 'utf8');
       expect(css).not.toContain('radial-gradient');
       expect(css).toMatch(/body\s*\{[^}]*background-image: none/s);
       expect(css).toMatch(/body\.is-material-background\s*\{[^}]*linear-gradient/s);

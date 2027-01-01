@@ -242,7 +242,7 @@ describe('Toolbar Customization Interaction Locking', () => {
 
   describe('CSS Rules Verification', () => {
     it('should contain pointer-events: none and opacity styling for sidebar top and brand menu under .toolbar-customizing', () => {
-      const cssPath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
+      const cssPath = path.join(__dirname, '../../napture/chrome/userChrome.css');
       const cssContent = fs.readFileSync(cssPath, 'utf8');
 
       expect(cssContent).toMatch(/\.toolbar-customizing\s+.*#sidebar/);
@@ -251,7 +251,7 @@ describe('Toolbar Customization Interaction Locking', () => {
     });
 
     it('should NOT grey out bottom toolbar buttons (.sidebar-bottom) under .toolbar-customizing', () => {
-      const cssPath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
+      const cssPath = path.join(__dirname, '../../napture/chrome/userChrome.css');
       const cssContent = fs.readFileSync(cssPath, 'utf8');
 
       // The entire #sidebar must not be faded out to prevent child .sidebar-bottom from being permanently greyed out
@@ -263,7 +263,7 @@ describe('Toolbar Customization Interaction Locking', () => {
     });
 
     it('should avoid using universal * selector on -webkit-app-region under .toolbar-customizing to prevent lag', () => {
-      const cssPath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
+      const cssPath = path.join(__dirname, '../../napture/chrome/userChrome.css');
       const cssContent = fs.readFileSync(cssPath, 'utf8');
 
       expect(cssContent).not.toContain('.toolbar-customizing .toolbar-customizer-workspace *');

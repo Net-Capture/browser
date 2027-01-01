@@ -9,7 +9,7 @@ const path = require('path');
 const { loadRendererFixture, setRendererSetting, sendContextMenuClosed, sendTabContextMenuAction } = require('./helpers/renderer-fixture');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
-const CSS_PATH = path.join(REPO_ROOT, 'napture', 'newebx', 'chrome', 'userChrome.css');
+const CSS_PATH = path.join(REPO_ROOT, 'napture', 'chrome', 'userChrome.css');
 const INDEX_PATH = path.join(REPO_ROOT, 'napture', 'renderer', 'index.html');
 
 let resizer;

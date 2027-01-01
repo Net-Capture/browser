@@ -56,16 +56,12 @@ function readPackageVersion() {
 
 function getAppVersions() {
   let naptureVersion = '1.1.3';
-  let newebChromiumVersion = 'v1.3b12';
   let electronVersion = process.versions.electron || 'Unknown';
   let chromiumVersion = process.versions.chrome || 'Unknown';
 
   const data = readVersionsConfig();
   if (data) {
     if (data.napture) naptureVersion = data.napture;
-    if (data.newebxEngine) newebChromiumVersion = data.newebxEngine;
-    else if (data.newebChromium) newebChromiumVersion = data.newebChromium;
-    else if (data.newebEngine) newebChromiumVersion = data.newebEngine;
     // Runtime versions win: versions.json is shared across platforms and can
     // lag behind the engine that is actually running (the UA reports runtime).
     if (!process.versions.electron && data.electronVersion) electronVersion = data.electronVersion;
@@ -77,7 +73,7 @@ function getAppVersions() {
     if (pkgVersion) naptureVersion = pkgVersion;
   }
 
-  return { naptureVersion, newebChromiumVersion, electronVersion, chromiumVersion };
+  return { naptureVersion, electronVersion, chromiumVersion };
 }
 
 function unwrapRedirectUrl(rawUrl) {

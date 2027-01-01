@@ -27,7 +27,7 @@ describe('Omnibar Popup WebContentsView Overlay (Downloads & History)', () => {
   describe('Overlay Files & Structure', () => {
     it('creates omnibar-popup.html with proper styles and containers', () => {
       expect(fs.existsSync(popupHtmlPath)).toBe(true);
-      expect(popupHtmlContent).toContain('../newebx/chrome/userChrome.css');
+      expect(popupHtmlContent).toContain('../chrome/userChrome.css');
       expect(popupHtmlContent).toContain('id="popup-container"');
       expect(popupHtmlContent).toContain('omnibar-popup.js');
     });

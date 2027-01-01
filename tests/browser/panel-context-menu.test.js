@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadRendererFixture, sendTabContextMenuAction } = require('./helpers/renderer-fixture');
 
-const CSS_PATH = path.join(__dirname, '..', '..', 'napture', 'newebx', 'chrome', 'userChrome.css');
+const CSS_PATH = path.join(__dirname, '..', '..', 'napture', 'chrome', 'userChrome.css');
 
 describe('Panel blank-space context menu', () => {
   let panelLayout;

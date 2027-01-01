@@ -1146,7 +1146,7 @@ ${'      <input type="text" name="q" id="si" placeholder="' + t('welcome_search_
 }
 
 function buildAboutPage() {
-  const { naptureVersion, newebChromiumVersion } = getAppVersions();
+  const { naptureVersion } = getAppVersions();
   const release = versioning.getVersionInfo(naptureVersion);
   const plainVersion = naptureVersion.replace(/^v/, '');
   const logoDataUrl = release.iconDataUrl || getLogoDataUrl();
@@ -1320,10 +1320,6 @@ function buildAboutPage() {
     '    <div class="version-item">',
     '      <span class="version-label">' + t('about_napture_version') + '</span>',
     '      <span class="version-value">v' + versionText + '</span>',
-    '    </div>',
-    '    <div class="version-item">',
-    '      <span class="version-label">Neweb-Chromium</span>',
-    '      <span class="version-value">' + newebChromiumVersion + '</span>',
     '    </div>',
     '  </div>',
     '  <button class="btn-tech-details" id="btn-tech-details">' + t('about_technical_details') + '</button>',

@@ -6,8 +6,8 @@ const path = require('path');
 const { loadRendererFixture, sendTabContextMenuAction, sendTabNavigated } = require('./helpers/renderer-fixture');
 
 const BOOKMARKS_PATH = path.join(__dirname, '..', '..', 'napture', 'renderer', 'bookmarks.js');
-const USER_CHROME_PATH = path.join(__dirname, '..', '..', 'napture', 'newebx', 'chrome', 'userChrome.css');
-const NAVIGATION_CSS_PATH = path.join(__dirname, '..', '..', 'napture', 'newebx', 'chrome', 'components', 'navigation.css');
+const USER_CHROME_PATH = path.join(__dirname, '..', '..', 'napture', 'chrome', 'userChrome.css');
+const NAVIGATION_CSS_PATH = path.join(__dirname, '..', '..', 'napture', 'chrome', 'components', 'navigation.css');
 const PIN_URL = 'https://pinned.example/';
 const CONTAINERS = [
   { id: 'work', name: 'Work', color: '#f18e32', icon: 'briefcase' },

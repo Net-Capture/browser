@@ -45,7 +45,6 @@ describe('Electron stable updater', () => {
       fs.mkdirSync(path.join(tmp, 'napture'), { recursive: true });
       const initial = {
         napture: '0.22.11-beta',
-        newebxEngine: 'v0.9b15265',
         chromiumVersion: '158.0.8127.88'
       };
       fs.writeFileSync(path.join(tmp, 'versions.json'), JSON.stringify(initial, null, 2));

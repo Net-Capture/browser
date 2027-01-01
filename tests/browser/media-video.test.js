@@ -44,7 +44,7 @@ describe('Video Multimedia Activity Widget', () => {
     let css;
 
     beforeAll(() => {
-      css = fs.readFileSync(path.resolve(__dirname, '../../napture/newebx/chrome/userChrome.css'), 'utf8');
+      css = fs.readFileSync(path.resolve(__dirname, '../../napture/chrome/userChrome.css'), 'utf8');
     });
 
     it('should define styles for .media-card.has-video', () => {

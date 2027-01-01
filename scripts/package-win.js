@@ -6,7 +6,7 @@ console.log('   Napture Windows Binary Packager      ');
 console.log('========================================\n');
 
 console.log('Starting build for Windows (x64 and ARM64)...');
-console.log('Bundling Napture UI and NEWEBX engine...\n');
+console.log('Bundling Napture UI and runtime...\n');
 
 const isWin = process.platform === 'win32';
 const spawnBin = isWin ? 'cmd.exe' : 'npm';

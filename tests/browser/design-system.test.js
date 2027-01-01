@@ -249,17 +249,17 @@ describe('Design system - component catalogue', () => {
 describe('Design system - adoption', () => {
   it('has no token definitions left in userChrome.css', () => {
     const chromeCss = fs.readFileSync(
-      path.join(root, 'napture/newebx/chrome/userChrome.css'),
+      path.join(root, 'napture/chrome/userChrome.css'),
       'utf8'
     );
-    expect(chromeCss.startsWith('@import "../../styles/design-system.css";')).toBe(true);
+    expect(chromeCss.startsWith('@import "../styles/design-system.css";')).toBe(true);
     expect(chromeCss).not.toMatch(/^:root\s*\{/m);
     expect(chromeCss).not.toMatch(/^body\.has-light-theme\s*\{/m);
   });
 
   it('has no byte-identical duplicate top-level rules in userChrome.css', () => {
     const chromeCss = fs.readFileSync(
-      path.join(root, 'napture/newebx/chrome/userChrome.css'),
+      path.join(root, 'napture/chrome/userChrome.css'),
       'utf8'
     );
     const seen = new Set();
@@ -275,7 +275,7 @@ describe('Design system - adoption', () => {
 
   it('drops the floating web-view frame on system pages', () => {
     const chromeCss = fs.readFileSync(
-      path.join(root, 'napture/newebx/chrome/userChrome.css'),
+      path.join(root, 'napture/chrome/userChrome.css'),
       'utf8'
     );
     const rule = chromeCss.match(/body\.is-system-page-tab #viewport-placeholder\s*\{([^}]*)\}/);
@@ -334,7 +334,7 @@ describe('Design system - adoption', () => {
 
     const shell = fs.readFileSync(path.join(root, 'napture/renderer/index.html'), 'utf8');
     expect(shell).toContain('data-nb-surface="chrome"');
-    expect(shell).toContain('../newebx/chrome/userChrome.css');
+    expect(shell).toContain('../chrome/userChrome.css');
   });
 
   it('builds main-process overlay menus from design system components', () => {
@@ -390,7 +390,7 @@ describe('Design system - adoption', () => {
 
     expect(popupHtml).toContain('class="nb-menu animate"');
     expect(popupHtml).toContain('id="popup-container"');
-    expect(popupHtml).toContain('../newebx/chrome/userChrome.css');
+    expect(popupHtml).toContain('../chrome/userChrome.css');
     expect(popupHtml).not.toContain('class="menu-item');
 
     expect(popupJs).toContain('nb-menu__item');
@@ -403,10 +403,10 @@ describe('Design system - adoption', () => {
 
   it('routes the injected content stylesheet through the system', () => {
     const contentCss = fs.readFileSync(
-      path.join(root, 'napture/newebx/chrome/userContent.css'),
+      path.join(root, 'napture/chrome/userContent.css'),
       'utf8'
     );
-    expect(contentCss.startsWith('@import "../../styles/design-system.css";')).toBe(true);
+    expect(contentCss.startsWith('@import "../styles/design-system.css";')).toBe(true);
     expect(contentCss).not.toMatch(/^:root\s*\{/m);
     expect(contentCss).not.toMatch(/^body\.has-light-theme\s*\{/m);
   });
@@ -435,7 +435,7 @@ describe('Design system - adoption', () => {
     const shell = fs.readFileSync(path.join(root, 'napture/renderer/index.html'), 'utf8');
     const renderer = fs.readFileSync(path.join(root, 'napture/renderer/renderer.js'), 'utf8');
     const chrome = fs.readFileSync(
-      path.join(root, 'napture/newebx/chrome/userChrome.css'),
+      path.join(root, 'napture/chrome/userChrome.css'),
       'utf8'
     );
 

@@ -6,7 +6,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const { menuOuterWidth } = require('../../napture/styles/design-tokens');
 
 describe('Popup menu redesign', () => {
-  const chrome = read('napture/newebx/chrome/userChrome.css');
+  const chrome = read('napture/chrome/userChrome.css');
   const designSystem = read('napture/styles/design-system.css');
   const main = require('./helpers/main-source').readMainSource();
   const renderer = read('napture/renderer/renderer.js');

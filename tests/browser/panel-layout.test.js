@@ -15,7 +15,7 @@ const {
 const { PANEL_LAYOUT_THEMES } = require('../../napture/panel-layout-themes');
 
 const CHROME_CSS = fs.readFileSync(
-  path.join(__dirname, '..', '..', 'napture', 'newebx', 'chrome', 'userChrome.css'),
+  path.join(__dirname, '..', '..', 'napture', 'chrome', 'userChrome.css'),
   'utf8'
 );
 const DESIGN_SYSTEM_CSS = fs.readFileSync(

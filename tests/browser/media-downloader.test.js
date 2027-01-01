@@ -266,7 +266,7 @@ describe('media downloader wiring', () => {
   const renderer = read('napture/renderer/renderer.js');
   const main = read('napture/main.js') + read('napture/main/ipc/media.js');
   const preload = read('napture/preload.js');
-  const css = read('napture/newebx/chrome/userChrome.css');
+  const css = read('napture/chrome/userChrome.css');
   const downloadsUi = read('napture/pages/downloads-page.js');
   const omnibar = read('napture/renderer/omnibar-popup.js');
 
