@@ -4756,7 +4756,7 @@ function setupTabView(view, tabId, win) {
     applyPageFaviconUpdate(webContents.getURL(), favicons);
   });
 
-  // Custom NewebX Context Menu handler
+  // Custom Context Menu handler
   webContents.on('context-menu', (e, params) => handleContextMenu(e, params, webContents));
 
   // A link to another application (a desktop-client login callback included)

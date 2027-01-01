@@ -99,7 +99,6 @@ const packageJsonPath = path.resolve(__dirname, '../package.json');
 
 let version = '0.18.1';
 let naptureVersion = '0.18.1';
-let newebxVersion = 'v0.9b4400';
 let enableBlurBackground = true;
 
 if (fs.existsSync(versionsPath)) {
@@ -108,11 +107,6 @@ if (fs.existsSync(versionsPath)) {
         if (loaded.napture) {
             naptureVersion = String(loaded.napture).trim();
             version = naptureVersion.replace(/^v/, '');
-        }
-        if (loaded.newebxEngine) {
-            newebxVersion = String(loaded.newebxEngine).trim();
-        } else if (loaded.newebChromium) {
-            newebxVersion = String(loaded.newebChromium).trim();
         }
         if (loaded.enableBlurBackground !== undefined) {
             enableBlurBackground = loaded.enableBlurBackground !== false;
@@ -219,7 +213,6 @@ function createUpdateManifest(targetDir, os, arch, zipPath, releaseNotes) {
     const manifest = {
         version: version,
         napture_version: naptureVersion,
-        newebx_version: newebxVersion,
         release_date: new Date().toISOString().split('T')[0],
         release_notes: (typeof releaseNotes === 'string') ? releaseNotes.trim() : 'Routine update',
         download_url: `/api/v1/download/${os}/${arch}/${archiveName}`,

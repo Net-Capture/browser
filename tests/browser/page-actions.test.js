@@ -398,7 +398,7 @@ describe('link-bar page actions wiring', () => {
   const renderer = read('napture/renderer/renderer.js');
   const main = readMainSource();
   const preload = read('napture/preload.js');
-  const css = read('napture/newebx/chrome/userChrome.css');
+  const css = read('napture/chrome/userChrome.css');
   const picker = read('napture/renderer/page-color-picker.html') + read('napture/renderer/page-color-picker.js');
 
   it('places a three-dot button at the right edge of the address container', () => {

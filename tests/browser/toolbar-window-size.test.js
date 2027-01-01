@@ -5,8 +5,8 @@ const path = require('path');
 describe('Toolbar Visibility Logic and Window Minimum Size Constraints', () => {
   const mainJsPath = path.join(__dirname, '../../napture/main.js');
   const rendererJsPath = path.join(__dirname, '../../napture/renderer/renderer.js');
-  const userChromeCssPath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
-  const userContentCssPath = path.join(__dirname, '../../napture/newebx/chrome/userContent.css');
+  const userChromeCssPath = path.join(__dirname, '../../napture/chrome/userChrome.css');
+  const userContentCssPath = path.join(__dirname, '../../napture/chrome/userContent.css');
 
   describe('Main Process: Native View Layering', () => {
     test('keeps the active page view below renderer-owned browser popups', () => {

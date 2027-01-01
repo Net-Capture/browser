@@ -6,7 +6,7 @@ const path = require('path');
 const { loadRendererFixture, setRendererSetting, sendOmnibarPopupAction } = require('./helpers/renderer-fixture');
 
 const CHROME_CSS = fs.readFileSync(
-  path.join(__dirname, '..', '..', 'napture', 'newebx', 'chrome', 'userChrome.css'),
+  path.join(__dirname, '..', '..', 'napture', 'chrome', 'userChrome.css'),
   'utf8'
 );
 

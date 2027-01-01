@@ -95,18 +95,16 @@ describe('shared-utils', () => {
 
       expect(versions).toEqual({
         naptureVersion: '1.1.3',
-        newebChromiumVersion: 'v1.3b12',
         electronVersion: process.versions.electron || 'Unknown',
         chromiumVersion: process.versions.chrome || 'Unknown'
       });
     });
 
-    it('reads napture, newebxEngine, and runtime versions from versions.json', () => {
+    it('reads napture and runtime versions from versions.json', () => {
       const mockFs = require('fs');
       mockFs.existsSync.mockImplementation((p) => p.endsWith('versions.json'));
       jest.doMock(versionsPath, () => ({
         napture: '2.0.0',
-        newebxEngine: 'v2.0b1',
         electronVersion: '46.0.0-alpha.13',
         chromiumVersion: '158.0.8127.88'
       }));
@@ -116,36 +114,9 @@ describe('shared-utils', () => {
 
       expect(versions).toEqual({
         naptureVersion: '2.0.0',
-        newebChromiumVersion: 'v2.0b1',
         electronVersion: '46.0.0-alpha.13',
         chromiumVersion: '158.0.8127.88'
       });
-    });
-
-    it('falls back to newebChromium if newebxEngine is missing in versions.json', () => {
-      const mockFs = require('fs');
-      mockFs.existsSync.mockImplementation((p) => p.endsWith('versions.json'));
-      jest.doMock(versionsPath, () => ({
-        newebChromium: 'v2.0b2'
-      }));
-
-      sharedUtils = require('../../napture/shared-utils');
-      const versions = sharedUtils.getAppVersions();
-
-      expect(versions.newebChromiumVersion).toBe('v2.0b2');
-    });
-
-    it('falls back to newebEngine if both newebxEngine and newebChromium are missing', () => {
-      const mockFs = require('fs');
-      mockFs.existsSync.mockImplementation((p) => p.endsWith('versions.json'));
-      jest.doMock(versionsPath, () => ({
-        newebEngine: 'v2.0b3'
-      }));
-
-      sharedUtils = require('../../napture/shared-utils');
-      const versions = sharedUtils.getAppVersions();
-
-      expect(versions.newebChromiumVersion).toBe('v2.0b3');
     });
 
     it('prefers the running engine version over a stale versions.json entry', () => {
@@ -206,7 +177,6 @@ describe('shared-utils', () => {
 
       expect(versions).toEqual({
         naptureVersion: '1.1.3',
-        newebChromiumVersion: 'v1.3b12',
         electronVersion: process.versions.electron || 'Unknown',
         chromiumVersion: process.versions.chrome || 'Unknown'
       });

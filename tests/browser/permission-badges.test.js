@@ -207,7 +207,7 @@ describe('link-bar permission badge wiring', () => {
   const renderer = read('napture/renderer/renderer.js');
   const preload = read('napture/preload.js');
   const main = read('napture/main.js');
-  const css = read('napture/newebx/chrome/userChrome.css');
+  const css = read('napture/chrome/userChrome.css');
 
   it('places the badge row inside the address container', () => {
     const addressStart = shell.indexOf('id="address-container"');

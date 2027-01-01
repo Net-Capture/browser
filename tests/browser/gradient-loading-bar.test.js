@@ -3,8 +3,8 @@ const path = require('path');
 
 describe('Link Bar (Search / Address Bar) Gradient Loading Bar', () => {
   const indexPath = path.join(__dirname, '../../napture/renderer/index.html');
-  const userChromePath = path.join(__dirname, '../../napture/newebx/chrome/userChrome.css');
-  const userContentPath = path.join(__dirname, '../../napture/newebx/chrome/userContent.css');
+  const userChromePath = path.join(__dirname, '../../napture/chrome/userChrome.css');
+  const userContentPath = path.join(__dirname, '../../napture/chrome/userContent.css');
   const rendererPath = path.join(__dirname, '../../napture/renderer/renderer.js');
 
   let indexHtml;

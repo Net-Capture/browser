@@ -652,7 +652,7 @@ Utilities never carry colour/identity — they adjust layout or emphasis only.
 
 1. Pick the surface: `data-nb-surface="chrome"` or `"page"`.
 2. Load the system once:
-   - Chrome renderer: `@import "../../styles/design-system.css";` (already done
+   - Chrome renderer: `@import "../styles/design-system.css";` (already done
      by `userChrome.css`).
    - Generated page: `${getSharedThemeCss()}` from
      `src/components/shared-ui.js`, or `<link rel="stylesheet" href="styles/design-system.css">`

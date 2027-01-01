@@ -145,20 +145,6 @@ async function resolveTargetElectron({ stable = false } = {}) {
   return stable ? null : { version: 'latest', chromium: null, releases };
 }
 
-function formatNewebxEngineVersion(chromeVer, fallbackElectronVer = '44.0.0') {
-  if (chromeVer && typeof chromeVer === 'string') {
-    const parts = chromeVer.trim().split('.');
-    if (parts.length >= 4) {
-      const major = parts[0];
-      const patch = parts[3];
-      return `v0.9b${major}${patch}`;
-    } else if (parts.length >= 1 && parts[0]) {
-      return `v0.9b${parts.join('')}`;
-    }
-  }
-  return `v0.9b${String(fallbackElectronVer).replace(/\./g, '')}`;
-}
-
 function writeVersionFiles(root, updates) {
   const versionsPath = path.join(root, 'versions.json');
   let currentVersions = {};
@@ -196,7 +182,7 @@ async function main() {
   const stable = args.has('--stable');
 
   console.log('\n========================================');
-  console.log('   Napture (NEWEBX) Engine Updater      ');
+  console.log('   Napture Engine Updater               ');
   console.log('========================================\n');
 
   const target = await resolveTargetElectron({ stable });
@@ -238,7 +224,7 @@ async function main() {
   console.log(`[OK] Declared Electron ${electronVer} / Chromium ${updated.chromiumVersion} in both versions.json files.`);
 
   console.log('\n======================================================');
-  console.log(' [OK] NEWEBX & Chromium Framework update complete!   ');
+  console.log(' [OK] Electron & Chromium Framework update complete! ');
   console.log('======================================================\n');
 }
 
@@ -251,7 +237,6 @@ if (require.main === module) {
 
 module.exports = {
   detectInstalledChromium,
-  formatNewebxEngineVersion,
   latestStableRelease,
   resolveElectronChromiumVersion,
   resolveTargetElectron,

@@ -7,7 +7,7 @@ console.log('   Napture macOS Binary Packager      ');
 console.log('========================================\n');
 
 console.log('Starting build for macOS (dmg & zip, ARM64 & x64)...');
-console.log('Bundling Napture UI and NEWEBX engine for Apple Silicon and Intel Macs...\n');
+console.log('Bundling Napture UI and runtime for Apple Silicon and Intel Macs...\n');
 
 const isWin = process.platform === 'win32';
 const spawnBin = isWin ? 'cmd.exe' : 'npm';

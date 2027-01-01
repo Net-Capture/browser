@@ -20,7 +20,6 @@ jest.mock('../../napture/db/history', () => ({
 jest.mock('../../napture/shared-utils', () => ({
   getAppVersions: () => ({
     naptureVersion: '1.0.0',
-    newebChromiumVersion: 'v0.9b15265',
     electronVersion: '46.0.0-alpha.15+wvcus',
     chromiumVersion: '160.0.8195.20'
   }),

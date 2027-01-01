@@ -211,7 +211,7 @@ describe('Favicon contrast controller', () => {
 
 describe('Favicon contrast in the chrome', () => {
   it('paints the plate only while the dynamic background is light', () => {
-    const css = [read('napture', 'newebx', 'chrome', 'userChrome.css'), read('napture', 'newebx', 'chrome', 'userContent.css')];
+    const css = [read('napture', 'chrome', 'userChrome.css'), read('napture', 'chrome', 'userContent.css')];
 
     css.forEach((sheet) => {
       expect(sheet).toContain(`body.has-light-theme .tab-favicon.${PLATE_CLASS}`);

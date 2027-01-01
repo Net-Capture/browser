@@ -336,7 +336,7 @@ function buildSettingsPage(options = {}) {
   }));
   const savedPanelLayouts = sanitizeCustomPanelLayouts(settings.customPanelLayouts);
   const livePanelLayout = currentPanelLayout(settings);
-  const { naptureVersion, newebChromiumVersion, electronVersion, chromiumVersion } = getAppVersions();
+  const { naptureVersion, electronVersion, chromiumVersion } = getAppVersions();
   // A saved channel choice is kept. With no saved choice, the installed build
   // sets the default channel.
   settings.updateChannel = resolveUpdateChannel({
@@ -3144,7 +3144,6 @@ function buildSettingsPage(options = {}) {
           <div class="card-group">
             <table class="metrics-table">
               <tr><td>${t('metric_napture_version')}</td><td>v${naptureVersion.replace(/^v/, '')}</td></tr>
-              <tr><td>${t('metric_neweb_engine')}</td><td>${newebChromiumVersion}</td></tr>
               <tr><td>${t('metric_embedded_chromium')}</td><td>v${versions.chrome}</td></tr>
               <tr><td>${t('metric_electron')}</td><td>v${versions.electron}</td></tr>
               <tr><td>${t('metric_node')}</td><td>v${versions.node}</td></tr>
