@@ -367,9 +367,28 @@
                 </div>
               </div>
 
+              <!-- Artwork Display Container -->
+              <div class="media-video-container media-artwork-container hidden" id="media-artwork-container">
+                <img class="media-video-player media-artwork-large" id="media-artwork-large" alt="Artwork" data-i18n-alt="artwork" />
+                <div class="media-video-overlay" id="media-artwork-overlay">
+                  <button class="media-video-return-btn" id="media-artwork-return-btn" title="Back to tab" aria-label="Back to tab" data-i18n-title="back_to_tab" data-i18n-aria-label="back_to_tab">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                      <polyline points="15 3 21 3 21 9"></polyline>
+                      <line x1="10" y1="14" x2="21" y2="3"></line>
+                    </svg>
+                  </button>
+                  <button class="media-video-minimize-btn" id="media-artwork-minimize-btn" title="Minimize artwork" aria-label="Minimize artwork" data-i18n-title="minimize_artwork" data-i18n-aria-label="minimize_artwork">
+                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
               <!-- Media Bottom / Controls Row -->
               <div class="media-bottom-row" id="media-bottom-row">
-                <div class="media-source-icon" id="media-source-icon">
+                <div class="media-source-icon" id="media-source-icon" data-widget-control="true">
                   <svg id="media-default-icon" viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 11.933a10.97 10.97 0 0 1 8-3.133"></path><path d="M8 15.5a8.973 8.973 0 0 1 7-2.5"></path><path d="M8 18.5a7.975 7.975 0 0 1 5-1.5"></path></svg>
                   <img id="media-artwork-img" class="media-artwork-img hidden" alt="Artwork" data-i18n-alt="artwork" />
                   <button class="media-expand-video-btn hidden" id="media-expand-video-btn" title="Expand video" aria-label="Expand video" data-i18n-title="expand_video" data-i18n-aria-label="expand_video">

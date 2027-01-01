@@ -1056,7 +1056,7 @@ window.hidePopup = function() {
 // controllers stay in one place.
 document.addEventListener('click', (e) => {
   if (document.body.dataset.overlayType !== 'active-widgets') return;
-  const control = e.target && e.target.closest ? e.target.closest('button[id]') : null;
+  const control = e.target && e.target.closest ? e.target.closest('button[id], [data-widget-control][id]') : null;
   if (!control) return;
   e.preventDefault();
   e.stopPropagation();
