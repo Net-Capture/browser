@@ -160,7 +160,7 @@ describe('Delete Napture derived path validation', () => {
 });
 
 describe('Delete Napture IPC handler registration and order', () => {
-  function buildHarness() {
+  function buildHarness(overrides = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-delete-ipc-'));
     const appData = path.join(root, 'appData');
     const userData = path.join(appData, 'Napture');
@@ -228,7 +228,8 @@ describe('Delete Napture IPC handler registration and order', () => {
       getSettingsWindow: () => settingsWin,
       getAllBrowserSessions: () => [sessionStub],
       setDeleting: (value) => events.push(`deleting:${value}`),
-      sleep: () => Promise.resolve()
+      sleep: () => Promise.resolve(),
+      ...overrides
     };
 
     deleteNapture(deps);
@@ -265,6 +266,36 @@ describe('Delete Napture IPC handler registration and order', () => {
       await expect(handler(event, '')).rejects.toThrow(/DELETE/);
       await expect(handler(event, 'delete')).rejects.toThrow(/DELETE/);
       await expect(handler(event, undefined)).rejects.toThrow(/DELETE/);
+      expect(harness.events).toEqual([]);
+      expect(fs.existsSync(harness.userData)).toBe(true);
+    } finally {
+      fs.rmSync(harness.root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['apt', /sudo apt remove napture/],
+    ['dnf', /sudo dnf remove napture/]
+  ])('refuses Delete Napture for %s installs and keeps all user data', async (manager, pattern) => {
+    const harness = buildHarness({ getPackageManager: () => manager });
+    try {
+      const handler = harness.handlers.get('delete-napture');
+      const event = { sender: harness.settingsWin.webContents };
+      await expect(handler(event, 'DELETE')).rejects.toThrow(pattern);
+      expect(harness.events).toEqual([]);
+      expect(fs.existsSync(harness.userData)).toBe(true);
+      expect(fs.existsSync(path.join(harness.homeDir, '.config', 'Napture', 'settings.json'))).toBe(true);
+    } finally {
+      fs.rmSync(harness.root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses Delete Napture inside Flatpak and keeps all user data', async () => {
+    const harness = buildHarness({ getPackageManager: () => null, isFlatpak: true });
+    try {
+      const handler = harness.handlers.get('delete-napture');
+      const event = { sender: harness.settingsWin.webContents };
+      await expect(handler(event, 'DELETE')).rejects.toThrow(/flatpak uninstall xyz\.napture\.Napture/);
       expect(harness.events).toEqual([]);
       expect(fs.existsSync(harness.userData)).toBe(true);
     } finally {
@@ -843,7 +874,10 @@ describe('Delete Napture settings UI', () => {
       'delete_napture_item_downloads', 'delete_napture_item_cache',
       'delete_napture_item_app', 'delete_napture_warning',
       'delete_napture_confirm_prompt', 'delete_napture_confirm_placeholder',
-      'delete_napture_confirm_btn', 'delete_napture_deleting'
+      'delete_napture_confirm_btn', 'delete_napture_deleting',
+      'delete_napture_managed_apt', 'delete_napture_managed_dnf',
+      'delete_napture_managed_flatpak', 'delete_napture_managed_apt_btn',
+      'delete_napture_managed_dnf_btn', 'delete_napture_managed_flatpak_btn'
     ];
     for (const lang of ['en-US', 'en-CA', 'cute']) {
       for (const key of keys) {

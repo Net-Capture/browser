@@ -321,6 +321,12 @@ const TRANSLATIONS = {
     delete_napture_confirm_placeholder: 'DELETE',
     delete_napture_confirm_btn: 'Delete Napture',
     delete_napture_deleting: 'Deleting Napture...',
+    delete_napture_managed_apt: 'Napture is managed by APT. Run "sudo apt remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_dnf: 'Napture is managed by DNF. Run "sudo dnf remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_flatpak: 'Napture is managed by Flatpak. Run "flatpak uninstall xyz.napture.Napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_apt_btn: 'Delete with APT',
+    delete_napture_managed_dnf_btn: 'Delete with DNF',
+    delete_napture_managed_flatpak_btn: 'Delete with Flatpak',
 
     // About Section
     sec_about: 'About Napture',
@@ -1397,6 +1403,12 @@ const TRANSLATIONS = {
     delete_napture_confirm_placeholder: 'DELETE',
     delete_napture_confirm_btn: 'Delete Napture',
     delete_napture_deleting: 'Deleting Napture...',
+    delete_napture_managed_apt: 'Napture is managed by APT, eh? Run "sudo apt remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_dnf: 'Napture is managed by DNF, eh? Run "sudo dnf remove napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_flatpak: 'Napture is managed by Flatpak, eh? Run "flatpak uninstall xyz.napture.Napture" in a terminal to remove the app. Your bookmarks, history, settings, and other browser data are kept.',
+    delete_napture_managed_apt_btn: 'Delete with APT',
+    delete_napture_managed_dnf_btn: 'Delete with DNF',
+    delete_napture_managed_flatpak_btn: 'Delete with Flatpak',
 
     // About Section
     sec_about: 'About Napture, eh?',
@@ -2477,6 +2489,12 @@ const TRANSLATIONS = {
     delete_napture_confirm_placeholder: 'DELETE',
     delete_napture_confirm_btn: 'Dewete Naptwwe',
     delete_napture_deleting: 'Deweting Naptwwe...',
+    delete_napture_managed_apt: 'Naptwwe is managed by APT! Wun "sudo apt remove napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
+    delete_napture_managed_dnf: 'Naptwwe is managed by DNF! Wun "sudo dnf remove napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
+    delete_napture_managed_flatpak: 'Naptwwe is managed by Flatpak! Wun "flatpak uninstall xyz.napture.Napture" in a tewminal to wemove it. Youw bwowsew data is kept (✿◠‿◠)',
+    delete_napture_managed_apt_btn: 'Dewete with APT',
+    delete_napture_managed_dnf_btn: 'Dewete with DNF',
+    delete_napture_managed_flatpak_btn: 'Dewete with Flatpak',
 
     // About Section
     sec_about: 'Abowt Naptwwe',

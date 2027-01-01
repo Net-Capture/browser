@@ -1311,6 +1311,9 @@ PAGE_DATA.releaseNotesSource
       return typeof value === 'string' && value.trim() === DELETE_CONFIRM_TEXT;
     }
     const btnDeleteNapture = document.getElementById('btn-delete-napture');
+    const deleteNaptureManaged = PAGE_DATA.deleteNaptureManaged === 'apt'
+      || PAGE_DATA.deleteNaptureManaged === 'dnf'
+      || PAGE_DATA.deleteNaptureManaged === 'flatpak';
     const modalDeleteNapture = document.getElementById('modal-delete-napture');
     const inputDeleteNapture = document.getElementById('delete-napture-input');
     const btnConfirmDeleteNapture = document.getElementById('btn-confirm-delete-napture');
@@ -1324,7 +1327,7 @@ PAGE_DATA.releaseNotesSource
       }
       if (modalDeleteNapture) modalDeleteNapture.style.display = 'none';
     }
-    if (btnDeleteNapture && modalDeleteNapture) {
+    if (btnDeleteNapture && modalDeleteNapture && !deleteNaptureManaged) {
       btnDeleteNapture.addEventListener('click', () => {
         resetDeleteNaptureModal();
         modalDeleteNapture.style.display = 'flex';
@@ -1341,6 +1344,7 @@ PAGE_DATA.releaseNotesSource
     }
     if (btnConfirmDeleteNapture) {
       btnConfirmDeleteNapture.addEventListener('click', () => {
+        if (deleteNaptureManaged) return;
         if (!inputDeleteNapture || !isDeleteNaptureConfirmed(inputDeleteNapture.value)) return;
         const api = window.naptureAPI;
         if (!api || typeof api.deleteNapture !== 'function') {
