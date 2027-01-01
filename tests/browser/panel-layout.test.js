@@ -25,9 +25,10 @@ const DESIGN_SYSTEM_CSS = fs.readFileSync(
 
 describe('KDE-style panel and widget chrome', () => {
   let panelLayout;
+  let renderer;
 
   beforeAll(() => {
-    loadRendererFixture();
+    renderer = loadRendererFixture();
     panelLayout = require('../../napture/renderer/panel-layout');
   });
 
@@ -1031,6 +1032,14 @@ describe('KDE-style panel and widget chrome', () => {
     expect(CHROME_CSS).toMatch(/\.chrome-panel--vertical \.panel-widget--pinned \.shortcuts-grid,\s*\.chrome-panel--vertical \.panel-widget--tabs #tabs-container,\s*\.chrome-panel--vertical \.panel-widget--bookmarks #bookmarks-container\s*\{[^}]*padding-top:\s*0[^}]*border-top:\s*none/s);
   });
 
+  it('hides panels with no visible content outside the editor', () => {
+    expect(CHROME_CSS).toMatch(/\.chrome-panel:not\(:has\(\.panel-widget:not\(\.is-empty\):not\(\.panel-widget--spacer\):not\(\.panel-widget--separator\)\)\)/s);
+    expect(CHROME_CSS).toMatch(/body:not\(\.panel-edit-mode\)[\s\S]*?\.chrome-panel:not\(:has\(\.panel-widget:not\(\.is-empty\)[^}]*display:\s*none\s*!important/s);
+    expect(CHROME_CSS).not.toMatch(/body:not\(\.panel-edit-mode\)[^}]*\.panel-widget--tabs\.is-empty\s*\{[^}]*display:\s*none/s);
+    expect(CHROME_CSS).toMatch(/body\.dragging-bookmark \.chrome-panel--vertical \.panel-widget--tabs #tabs-container[\s\S]*?min-height:\s*100px/s);
+    expect(CHROME_CSS).toMatch(/body\.dragging-bookmark \.chrome-panel\.panel-window-drag[^{]*#tabs-container[\s\S]*?-webkit-app-region:\s*no-drag\s*!important/s);
+  });
+
   it('hides empty bookmarks only while no drag is in progress', () => {
     const hideRule = CHROME_CSS.match(/body:not\(\.panel-edit-mode\)[^{]+\{\s*display:\s*none !important;/s);
     expect(hideRule).not.toBeNull();
@@ -1377,7 +1386,7 @@ describe('KDE-style panel and widget chrome', () => {
     panelLayout.reset();
   });
 
-  it('lets the bookmarks widget be resized from a drag handle and saves the width', () => {
+  it('does not give the bookmarks widget a resize handle', () => {
     if (document.body.classList.contains('toolbar-customizing')) {
       sendTabContextMenuAction('customize-toolbar');
     }
@@ -1406,23 +1415,8 @@ describe('KDE-style panel and widget chrome', () => {
 
     panelLayout.enterEditMode();
     const wrapper = document.querySelector('#napture-panel-panel-bookmarks [data-widget-id="bookmarks"]');
-    const handle = wrapper.querySelector('.panel-widget-width-resizer');
-    expect(handle).not.toBeNull();
-
-    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 400 }));
-    window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 460 }));
-    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 460 }));
-
-    expect(panelLayout.getLayout().panels
-      .find((panel) => panel.id === 'panel-bookmarks').widgets
-      .find((widget) => widget.id === 'bookmarks').width).toBe(360);
-    expect(wrapper.style.flex).toBe('0 1 360px');
-    expect(wrapper.style.width).toBe('360px');
-
-    handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-    expect(panelLayout.getLayout().panels
-      .find((panel) => panel.id === 'panel-bookmarks').widgets
-      .find((widget) => widget.id === 'bookmarks').width).toBeUndefined();
+    expect(wrapper).not.toBeNull();
+    expect(wrapper.querySelector('.panel-widget-width-resizer')).toBeNull();
 
     panelLayout.exitEditMode();
     panelLayout.reset();
@@ -1595,6 +1589,59 @@ describe('KDE-style panel and widget chrome', () => {
     expect(narrowRules).toMatch(/\.panel-widget--pinned \.shortcut-btn\s*\{[^}]*background-color:\s*transparent/s);
     expect(narrowRules).toMatch(/\.panel-widget--pinned \.shortcut-btn\.active\s*\{[^}]*background-color:\s*var\(--bg-active\)/s);
     expect(narrowRules).toMatch(/\.panel-widgets\s*\{[^}]*margin-left:\s*-5px/s);
+  });
+
+  it('shows editor-only empty icons and dotted size guides', () => {
+    expect(CHROME_CSS).not.toMatch(/active-widgets-placeholder/);
+    expect(CHROME_CSS).toMatch(/body\.panel-edit-mode \.panel-widget\.is-empty > \.panel-widget-empty-icon\s*\{[^}]*border:\s*1px solid var\(--nb-accent/s);
+    expect(CHROME_CSS).toMatch(/\.panel-widget--extensions\.is-empty\s*\{[^}]*display:\s*none\s*!important/s);
+    expect(CHROME_CSS).toMatch(/body\.panel-edit-mode \.panel-widget--extensions\.is-empty\s*\{[^}]*display:\s*flex\s*!important/s);
+    expect(CHROME_CSS).toMatch(/body\.panel-edit-mode \.panel-widget-edit-guide-line[\s\S]*?border-top:\s*1\.5px dotted var\(--nb-accent/s);
+    expect(CHROME_CSS).toMatch(/body\.panel-edit-mode \.chrome-panel--horizontal \.panel-widget--tabs \.panel-widget-edit-guide-cap--start[\s\S]*?display:\s*none/s);
+    expect(CHROME_CSS).toMatch(/body\.panel-edit-mode \.panel-separator-line\s*\{[^}]*background-color:\s*var\(--nb-accent/s);
+
+    const layout = panelLayout.getLayout();
+    const top = layout.panels.find((panel) => panel.id === 'panel-top');
+    const sidebar = layout.panels.find((panel) => panel.id === 'panel-sidebar');
+    top.widgets.push(
+      { id: 'edit-guide-spacer', type: 'spacer', enabled: true },
+      { id: 'edit-guide-separator', type: 'separator', enabled: true },
+      { id: 'edit-guide-top-bookmarks', type: 'bookmarks', enabled: true }
+    );
+    sidebar.widgets.push(
+      { id: 'edit-guide-bookmarks', type: 'bookmarks', enabled: true },
+      { id: 'extensions', type: 'extensions', enabled: true }
+    );
+    layout.panels.push({
+      id: 'panel-edit-guide',
+      edge: 'bottom',
+      thickness: 42,
+      widgets: [{ id: 'edit-guide-alone-bookmarks', type: 'bookmarks', enabled: true }]
+    });
+    panelLayout.render();
+
+    expect(document.querySelector('#header-bar [data-widget-id="edit-guide-spacer"] .panel-widget-edit-guide')).not.toBeNull();
+    expect(document.querySelector('#header-bar [data-widget-id="edit-guide-top-bookmarks"] .panel-widget-edit-guide')).toBeNull();
+    expect(document.querySelector('#napture-panel-panel-edit-guide [data-widget-id="edit-guide-alone-bookmarks"] .panel-widget-edit-guide')).not.toBeNull();
+
+    panelLayout.enterEditMode();
+    const tabs = document.querySelector('#sidebar [data-widget-id="tabs"]');
+    const bookmarks = document.querySelector('#sidebar [data-widget-id="edit-guide-bookmarks"]');
+    const extensions = document.querySelector('#sidebar [data-widget-id="extensions"]');
+    expect(tabs.querySelector('.panel-widget-empty-icon')).not.toBeNull();
+    expect(tabs.querySelector('.panel-widget-edit-guide')).not.toBeNull();
+    expect(bookmarks.querySelector('.panel-widget-empty-icon')).not.toBeNull();
+    expect(bookmarks.querySelector('.panel-widget-edit-guide')).toBeNull();
+    expect(extensions.classList.contains('is-empty')).toBe(true);
+    expect(extensions.querySelector('.panel-extensions-widget').classList.contains('is-empty')).toBe(true);
+    expect(extensions.querySelector('.panel-widget-empty-icon')).not.toBeNull();
+    expect(extensions.querySelector('.panel-widget-empty-icon svg')).not.toBeNull();
+    expect(document.querySelector('.active-widgets-placeholder')).toBeNull();
+
+    panelLayout.exitEditMode();
+    expect(document.querySelector('.panel-widget-empty-icon')).toBeNull();
+    expect(document.querySelector('.panel-widget-edit-guide')).toBeNull();
+    panelLayout.reset();
   });
 
   it('keeps panel editor chrome inside a narrow rail', () => {
@@ -2979,12 +3026,19 @@ describe('KDE-style panel and widget chrome', () => {
       .find((panel) => panel.id === 'panel-sidebar').widgets
       .find((widget) => widget.type === type);
 
-    let config = openConfig('#sidebar [data-widget-id="tabs"]');
+    let     config = openConfig('#sidebar [data-widget-id="tabs"]');
     expect(config.querySelector('[data-widget-option="full"]').classList.contains('is-active')).toBe(true);
     config.querySelector('[data-widget-option="icons"]').click();
     expect(sidebarWidget('tabs').display).toBe('icons');
     expect(document.querySelector('#sidebar [data-widget-id="tabs"]').dataset.display).toBe('icons');
     expect(savedSidebarWidget('tabs').display).toBe('icons');
+    const inlineNewTabToggle = config.querySelector('#panel-widget-config-inline-new-tab');
+    expect(inlineNewTabToggle).not.toBeNull();
+    expect(inlineNewTabToggle.checked).toBe(false);
+    inlineNewTabToggle.checked = true;
+    inlineNewTabToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(sidebarWidget('tabs').inlineNewTab).toBe(true);
+    expect(savedSidebarWidget('tabs').inlineNewTab).toBe(true);
 
     config = openConfig('#sidebar [data-widget-id="pinned"]');
     config.querySelector('[data-widget-option="rows"]').click();
@@ -3089,6 +3143,68 @@ describe('KDE-style panel and widget chrome', () => {
     setRendererSetting('showFullUrl', false);
     setRendererSetting('folderHoverOpen', false);
     setRendererSetting('openFolderInMenu', false);
+  });
+
+  it('moves New Tab into the Tabs widget as a + button', () => {
+    document.getElementById('btn-customizer-restore-defaults').click();
+    window.tabs = [];
+    window.activeTabId = null;
+    panelLayout.enterEditMode();
+    const layout = panelLayout.getLayout();
+    const sidebar = layout.panels.find((panel) => panel.id === 'panel-sidebar');
+    const top = layout.panels.find((panel) => panel.id === 'panel-top');
+
+    // Move the separate New Tab button to another panel so the setting must
+    // remove it from every panel, not only the one that holds the Tabs widget.
+    const newtab = sidebar.widgets.find((widget) => widget.id === 'newtab-btn');
+    sidebar.widgets = sidebar.widgets.filter((widget) => widget.id !== 'newtab-btn');
+    top.widgets.push(newtab);
+    panelLayout.render();
+    expect(document.querySelector('#header-bar [data-widget-id="newtab-btn"]')).not.toBeNull();
+    expect(document.querySelector('.tabs-new-tab-btn')).toBeNull();
+
+    document.querySelector('#sidebar [data-widget-id="tabs"]').dispatchEvent(new MouseEvent('mouseenter'));
+    document.querySelector('#panel-widget-tooltip [data-tooltip-configure]').click();
+    const toggle = document.getElementById('panel-widget-config').querySelector('#panel-widget-config-inline-new-tab');
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(document.querySelector('#header-bar [data-widget-id="newtab-btn"]')).toBeNull();
+    expect(document.querySelector('#sidebar [data-widget-id="newtab-btn"]')).toBeNull();
+    expect(document.querySelector('#sidebar [data-widget-id="tabs"]').dataset.inlineNewTab).toBe('true');
+    const plus = document.querySelector('#tabs-container .tabs-new-tab-btn');
+    expect(plus).not.toBeNull();
+    expect(plus.parentElement.lastElementChild).toBe(plus);
+
+    document.getElementById('btn-panel-add-widget').click();
+    expect(document.querySelector('#customizer-palette-grid [data-catalog-id="newtab-btn"]')).toBeNull();
+    document.getElementById('btn-panel-widget-sheet-close').click();
+
+    panelLayout.exitEditMode();
+    const createdBefore = window.tabs.length;
+    plus.click();
+    expect(window.tabs).toHaveLength(createdBefore + 1);
+    expect(window.tabs[window.tabs.length - 1].url).toBe('napture://welcome');
+    expect(window.activeTabId).toBe(window.tabs[window.tabs.length - 1].id);
+    const visibleTabId = renderer.createTab('https://example.com/', true);
+    expect(document.querySelector(`#tabs-container .tab[data-tab-id="${visibleTabId}"]`)).not.toBeNull();
+    expect(document.querySelector('#tabs-container').lastElementChild.classList.contains('tabs-new-tab-btn')).toBe(true);
+
+    // Turning the option off restores the separate New Tab button and removes +.
+    panelLayout.enterEditMode();
+    document.querySelector('#sidebar [data-widget-id="tabs"]').dispatchEvent(new MouseEvent('mouseenter'));
+    document.querySelector('#panel-widget-tooltip [data-tooltip-configure]').click();
+    const offToggle = document.getElementById('panel-widget-config').querySelector('#panel-widget-config-inline-new-tab');
+    offToggle.checked = false;
+    offToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(document.querySelector('.tabs-new-tab-btn')).toBeNull();
+    expect(document.querySelector('#header-bar [data-widget-id="newtab-btn"]')).not.toBeNull();
+
+    window.tabs = [];
+    window.activeTabId = null;
+    renderer.renderTabs();
+    panelLayout.exitEditMode();
+    document.getElementById('btn-customizer-restore-defaults').click();
   });
 
   it('resets to defaults and closes the editor', () => {

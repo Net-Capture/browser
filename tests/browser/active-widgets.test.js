@@ -122,7 +122,7 @@ describe('Active Widgets', () => {
     expect(CHROME_CSS).toContain('.panel-widget--active .activity-cards-container');
   });
 
-  it('uses the newest artwork and update badge in a horizontal bar, then opens the native hover menu', async () => {
+  it('uses the newest artwork and update badge in a horizontal bar, then opens the native menu on click', async () => {
     setRendererSetting('panelLayout', JSON.stringify(layoutWithActive('top')));
     const showOverlay = jest.fn(() => true);
     const hideOverlay = jest.fn();
@@ -151,6 +151,8 @@ describe('Active Widgets', () => {
     expect(icons[1].classList.contains('active-widget-icon--update')).toBe(true);
 
     content.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(showOverlay).not.toHaveBeenCalled();
+    icons[0].click();
     expect(showOverlay).toHaveBeenCalledTimes(1);
     const payload = showOverlay.mock.calls[0][0];
     expect(payload.html).toContain('activity-cards-container');
@@ -159,9 +161,9 @@ describe('Active Widgets', () => {
     expect(payload.placement).toBe('below');
     expect(payload.height).toBeGreaterThanOrEqual(80);
     expect(content.classList.contains('active-widgets-overlay-open')).toBe(true);
-    // The hovered trigger must stay visible while the full menu is open.
+    // The clicked trigger must stay visible while the full menu is open.
     expect(content.querySelector('.active-widget-icons').style.opacity).toBe('');
-    // A second enter/focus/click must not resend the menu and reset its height.
+    // Hover must not resend the menu and reset its height.
     content.dispatchEvent(new MouseEvent('mouseenter'));
     expect(showOverlay).toHaveBeenCalledTimes(1);
     // The compact cards stay hidden in the chrome; the cards in the overlay are
@@ -199,7 +201,7 @@ describe('Active Widgets', () => {
     const content = document.querySelector('#header-bar .active-widgets-content');
     activateCard('media-card');
     await tick();
-    content.dispatchEvent(new MouseEvent('mouseenter'));
+    content.querySelector('.active-widget-icon').click();
     expect(showOverlay).toHaveBeenCalledTimes(1);
 
     sendOmnibarPopupAction({ action: 'active-widget-click', data: { id: 'media-btn-play' } });
@@ -223,7 +225,7 @@ describe('Active Widgets', () => {
     const content = document.querySelector('#header-bar .active-widgets-content');
     activateCard('media-card');
     await tick();
-    content.dispatchEvent(new MouseEvent('mouseenter'));
+    content.querySelector('.active-widget-icon').click();
     expect(showOverlay).toHaveBeenCalledTimes(1);
 
     // A hidden card changing class triggers the active-card observer, but the
@@ -285,8 +287,13 @@ describe('Active Widgets', () => {
     activateCard('update-card');
     await tick();
     content.dispatchEvent(new MouseEvent('mouseenter'));
+    expect(content.classList.contains('active-widget-menu-open')).toBe(false);
+    const icon = content.querySelector('.active-widget-icon');
+    icon.click();
     expect(content.classList.contains('active-widget-menu-open')).toBe(true);
     expect(container.classList.contains('is-active-widget-menu')).toBe(true);
+    icon.click();
+    expect(content.classList.contains('active-widget-menu-open')).toBe(false);
     expect(CHROME_CSS).toContain(
       'body.sidebar-collapsed #sidebar .active-widgets-content.active-widget-menu-open .activity-cards-container.is-active-widget-menu'
     );

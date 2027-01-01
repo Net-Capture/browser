@@ -189,6 +189,40 @@ function folderUsesMenu(anchor) {
   return isFolderMenuEnabled() || isHorizontalPanelAnchor(anchor);
 }
 
+// The bookmarks widget scrolls with the wheel when its entries no longer fit:
+// sideways in a horizontal bar, and vertically in a vertical panel. In a
+// vertical panel the whole content host is the scroll region unless the list
+// itself is constrained, so return whichever element actually overflows.
+function bookmarksWheelTarget(container) {
+  if (!container) return null;
+  if (isHorizontalPanelAnchor(container)) {
+    return container.scrollWidth > container.clientWidth + 1 ? container : null;
+  }
+  if (container.scrollHeight > container.clientHeight + 1) return container;
+  const host = typeof container.closest === 'function'
+    ? container.closest('.sidebar-top, .panel-widgets--vertical')
+    : null;
+  if (host && host.scrollHeight > host.clientHeight + 1) return host;
+  return null;
+}
+
+function handleBookmarksWheel(event) {
+  if (!event || event.ctrlKey || event.metaKey) return;
+  const container = (typeof bookmarksContainer !== 'undefined' && bookmarksContainer) ||
+    (typeof document !== 'undefined' ? document.getElementById('bookmarks-container') : null);
+  if (!container) return;
+  const target = bookmarksWheelTarget(container);
+  if (!target) return;
+  const delta = folderWheelDelta(event);
+  if (!delta) return;
+  if (event.preventDefault) event.preventDefault();
+  if (isHorizontalPanelAnchor(container)) {
+    target.scrollLeft += delta;
+  } else {
+    target.scrollTop += delta;
+  }
+}
+
 // Convert a folder tree into menu rows. Nested folders become submenus, and a
 // leaf keeps the bookmark id so the click can open it with its saved tab and
 // container instead of treating it as a fresh URL.
@@ -1343,6 +1377,9 @@ function renderCustomBookmarks() {
           if (!folderWheelDelta(e)) return;
           const liveFolder = item && item.id ? (findBookmark(currentList, item.id)?.item || item) : item;
           if (collectFolderBookmarkLinks(liveFolder && liveFolder.children).length === 0) return;
+          // When the bookmarks list itself is out of room, the wheel scrolls
+          // the overflowing list instead of cycling the folder's tabs.
+          if (bookmarksWheelTarget(container)) return;
           // The wheel belongs to the folder even between steps; letting it
           // through would scroll the row out from under the pointer.
           if (e.preventDefault) e.preventDefault();
@@ -2462,6 +2499,7 @@ if (typeof window !== 'undefined') {
 // Drag & Drop into Bookmarks
 const targetBookmarksContainer = (typeof bookmarksContainer !== 'undefined' && bookmarksContainer) || (typeof document !== 'undefined' ? document.getElementById('bookmarks-container') : null);
 if (targetBookmarksContainer) {
+  targetBookmarksContainer.addEventListener('wheel', handleBookmarksWheel, { passive: false });
   targetBookmarksContainer.addEventListener('dragover', (e) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';

@@ -1778,7 +1778,7 @@ PAGE_DATA.releaseNotesSource
           showToast('Could not apply the panel layout');
         } finally {
           layoutPresetSelect.disabled = false;
-          layoutPresetSelect.value = '';
+          layoutPresetSelect.value = layoutPresetSelect.options[0] ? layoutPresetSelect.options[0].value : '';
         }
       });
     }

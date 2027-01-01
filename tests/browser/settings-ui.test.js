@@ -1195,20 +1195,15 @@ describe('Toolbar panel layouts', () => {
     expect(html).toContain('id="setting-inlineAutocomplete"');
   });
 
-  it('renders a simple layout preset selector with basic names', () => {
+  it('renders only the default layout in the panel layout selector', () => {
     const { buildSettingsPage } = require('../../napture/settings-ui');
     const html = inlinePageScripts(buildSettingsPage());
 
-    expect(PANEL_LAYOUT_THEMES.map((preset) => preset.name)).toEqual([
-      'Tab strip with toolbar and bookmarks',
-      'Sidebar for tabs with linkbar at top',
-      'Sidebar for tabs with top linkbar'
-    ]);
-
     expect(html).toContain('id="panel-layout-preset"');
-    for (const preset of PANEL_LAYOUT_THEMES) {
-      expect(html).toContain('<option value="' + preset.id + '">' + preset.name + '</option>');
-    }
+    expect(html).toContain('<option value="default">Default</option>');
+    expect(html).not.toContain('<option value="chrome">');
+    expect(html).not.toContain('<option value="arc">');
+    expect(html).not.toContain('<option value="napture">');
 
     // The old card gallery, preview artwork and confirmation dialog are gone.
     expect(html).not.toContain('data-panel-layout-theme');
@@ -1307,7 +1302,19 @@ describe('Toolbar panel layouts', () => {
   });
 
 
-  it('applies the chosen layout immediately and clears the selector', async () => {
+  it('applies the live layout as the default and clears the selector', async () => {
+    const liveLayout = {
+      version: 4,
+      panels: [
+        { id: 'panel-top', edge: 'top', thickness: 44, widgets: [{ id: 'brand-menu-btn', type: 'brand', enabled: true }] },
+        { id: 'panel-sidebar', edge: 'right', thickness: 260, widgets: [
+          { id: 'tabs', type: 'tabs', enabled: true }
+        ] }
+      ]
+    };
+    require('../../napture/db/history').getAllSettings.mockReturnValue({
+      panelLayout: JSON.stringify(liveLayout)
+    });
     const savedSettings = [];
     const api = {
       saveSetting: (key, value) => {
@@ -1347,25 +1354,24 @@ describe('Toolbar panel layouts', () => {
       const document = dom.window.document;
       const select = document.getElementById('panel-layout-preset');
       expect(select).not.toBeNull();
-      expect(select.value).toBe('');
+      expect(select.value).toBe('default');
 
-      select.value = 'napture';
+      expect(select.options).toHaveLength(1);
+      expect(select.options[0].value).toBe('default');
+      expect(select.options[0].textContent).toBe('Default');
+
+      select.value = 'default';
       select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 30));
 
       expect(savedSettings).toHaveLength(1);
       expect(savedSettings[0].key).toBe('panelLayout');
-
-      const layout = JSON.parse(savedSettings[0].value);
-      expect(layout.version).toBe(4);
-      expect(layout.panels.map((panel) => panel.id)).toEqual(['panel-top', 'panel-sidebar']);
-      expect(layout.panels[0].widgets.some((widget) => widget.id === 'address-container')).toBe(true);
-      expect(layout.panels[0].widgets.some((widget) => widget.id === 'brand-menu-btn')).toBe(true);
-      expect(layout.panels[1].widgets.some((widget) => widget.id === 'pinned')).toBe(true);
-      expect(select.value).toBe('');
+      expect(JSON.parse(savedSettings[0].value)).toEqual(liveLayout);
+      expect(select.value).toBe('default');
       expect(select.disabled).toBe(false);
     } finally {
       dom.window.close();
+      require('../../napture/db/history').getAllSettings.mockReturnValue({});
     }
   });
 });

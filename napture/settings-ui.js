@@ -185,8 +185,8 @@ function escapeHtmlText(value) {
     .replace(/"/g, '&quot;');
 }
 
-function buildPanelLayoutPresetOptions() {
-  return PANEL_LAYOUT_THEMES.map((preset) => (
+function buildPanelLayoutPresetOptions(presets) {
+  return (presets || []).map((preset) => (
     '<option value="' + escapeHtmlText(preset.id) + '">' + escapeHtmlText(preset.name) + '</option>'
   )).join('');
 }
@@ -336,6 +336,11 @@ function buildSettingsPage(options = {}) {
   }));
   const savedPanelLayouts = sanitizeCustomPanelLayouts(settings.customPanelLayouts);
   const livePanelLayout = currentPanelLayout(settings);
+  // The Toolbar & Navigation Bar selector exposes only the layout that is
+  // currently in use, as the default choice.
+  const selectorPanelLayouts = livePanelLayout
+    ? [{ id: 'default', name: 'Default', layout: livePanelLayout }]
+    : [];
   const { naptureVersion, electronVersion, chromiumVersion } = getAppVersions();
   // A saved channel choice is kept. With no saved choice, the installed build
   // sets the default channel.
@@ -449,7 +454,7 @@ function buildSettingsPage(options = {}) {
     grimoire_status_none: t('grimoire_status_none'),
     livePanelLayout: livePanelLayout,
     savedPanelLayouts: savedPanelLayouts,
-    panelLayoutThemes: PANEL_LAYOUT_THEMES.map((preset) => ({
+    panelLayoutThemes: selectorPanelLayouts.map((preset) => ({
           id: preset.id,
           name: preset.name,
           layout: preset.layout
@@ -2262,11 +2267,10 @@ function buildSettingsPage(options = {}) {
             <div class="card-row panel-layout-preset-row">
               <div class="row-info">
                 <label class="row-label" for="panel-layout-preset">Panel layout</label>
-                <div class="row-desc">Start from a basic layout. Applying one replaces your current panel layout.</div>
+                <div class="row-desc">Apply the default panel layout. This replaces your current panel layout.</div>
               </div>
               <select id="panel-layout-preset" aria-label="Panel layout">
-                <option value="">Choose a layout…</option>
-                ${buildPanelLayoutPresetOptions()}
+                ${buildPanelLayoutPresetOptions(selectorPanelLayouts)}
               </select>
             </div>
           </div>

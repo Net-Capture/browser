@@ -28,6 +28,27 @@ function dropEvent(payload) {
   return event;
 }
 
+function tabDragEvent(type, { x = 0, y = 0, screenX = x, screenY = y, dropEffect = 'none' } = {}) {
+  const event = new window.MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+    screenX,
+    screenY
+  });
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      dropEffect,
+      effectAllowed: 'all',
+      setDragImage: jest.fn(),
+      setData: jest.fn(),
+      getData: () => ''
+    }
+  });
+  return event;
+}
+
 function clearPinnedSites() {
   localStorage.setItem('pinned-sites', '[]');
   window.dispatchEvent(new window.StorageEvent('storage', { key: 'pinned-sites' }));
@@ -198,6 +219,27 @@ describe('Moving between Bookmarks and Pinned', () => {
     expect(pinBtns).toHaveLength(1);
     expect(pinBtns[0].title).toBe('Bookmark');
     expect(window.tabs.some((tab) => tab.url === 'https://bookmark.example')).toBe(true);
+  });
+
+  it('turns a dropped bookmark into a regular tab and removes the bookmark', () => {
+    window.customBookmarks = [
+      { id: 'b-1', type: 'link', title: 'Bookmark', url: 'https://bookmark.example', favicon: null, tabId: null }
+    ];
+
+    document.getElementById('tabs-container').dispatchEvent(dropEvent({
+      source: 'bookmark',
+      id: 'b-1',
+      type: 'link',
+      title: 'Bookmark',
+      url: 'https://bookmark.example',
+      favicon: null,
+      tabId: null
+    }));
+
+    expect(window.customBookmarks).toHaveLength(0);
+    const movedTabs = window.tabs.filter((tab) => tab.url === 'https://bookmark.example');
+    expect(movedTabs).toHaveLength(1);
+    expect(document.querySelector(`#tabs-container .tab[data-tab-id="${movedTabs[0].id}"]`)).not.toBeNull();
   });
 
   it('turns a dropped pinned site into a bookmark and removes the pin', () => {
@@ -393,6 +435,68 @@ describe('Bookmarked tab container association', () => {
     const bookmark = window.customBookmarks.find((item) => item.url === 'https://dropped.example/');
     expect(bookmark).toBeTruthy();
     expect(bookmark.containerId).toBe('work');
+  });
+});
+
+describe('Tab drag-out dead zone', () => {
+  function beginTabDrag() {
+    const id = renderer.createTab('https://example.com/', true);
+    const tabEl = document.querySelector(`#tabs-container .tab[data-tab-id="${id}"]`);
+    expect(tabEl).not.toBeNull();
+    tabEl.dispatchEvent(tabDragEvent('dragstart'));
+    jest.advanceTimersByTime(1);
+    return { id, tabEl };
+  }
+
+  beforeEach(() => {
+    jest.clearAllTimers();
+    window.naptureAPI.detachTab = jest.fn();
+    window.naptureAPI.windowClose = jest.fn();
+  });
+
+  it('keeps a tab released on the page inside the window', () => {
+    const { id, tabEl } = beginTabDrag();
+
+    tabEl.dispatchEvent(tabDragEvent('dragend', { x: 200, y: 300, dropEffect: 'none' }));
+    jest.advanceTimersByTime(1);
+
+    expect(window.naptureAPI.detachTab).not.toHaveBeenCalled();
+    expect(window.tabs.some((tab) => tab.id === id)).toBe(true);
+  });
+
+  it('keeps a tab released inside the window-edge dead zone', () => {
+    const { id, tabEl } = beginTabDrag();
+    const edgeX = window.innerWidth + 10;
+
+    tabEl.dispatchEvent(tabDragEvent('dragend', {
+      x: edgeX,
+      y: 40,
+      screenX: edgeX,
+      screenY: 40,
+      dropEffect: 'none'
+    }));
+    jest.advanceTimersByTime(1);
+
+    expect(window.naptureAPI.detachTab).not.toHaveBeenCalled();
+    expect(window.tabs.some((tab) => tab.id === id)).toBe(true);
+  });
+
+  it('detaches a tab released past the window-edge dead zone', () => {
+    const { id, tabEl } = beginTabDrag();
+    const outsideX = window.innerWidth + 40;
+
+    tabEl.dispatchEvent(tabDragEvent('dragend', {
+      x: outsideX,
+      y: 40,
+      screenX: outsideX,
+      screenY: 40,
+      dropEffect: 'none'
+    }));
+    jest.advanceTimersByTime(1);
+
+    expect(window.naptureAPI.detachTab).toHaveBeenCalledTimes(1);
+    expect(window.naptureAPI.detachTab.mock.calls[0][0].tabId).toBe(id);
+    expect(window.tabs.some((tab) => tab.id === id)).toBe(false);
   });
 });
 
