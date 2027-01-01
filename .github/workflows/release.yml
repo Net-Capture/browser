@@ -101,6 +101,94 @@ jobs:
           fi
       - run: bash scripts/publish/ci-publish.sh --ensure-only
 
+  # Builds the x86_64 Flatpak bundle and sends it to flatpak.napture.xyz. The
+  # repository service signs and imports it into the stable or beta branch.
+  build-flatpak:
+    needs: prepare
+    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_BETA: ${{ inputs.beta }}
+        run: node scripts/publish/prepare-release.js
+      - name: Check Flatpak upload secret
+        env:
+          FLATPAK_UPLOAD_TOKEN: ${{ secrets.FLATPAK_UPLOAD_TOKEN }}
+        run: |
+          if [ -z "${FLATPAK_UPLOAD_TOKEN:-}" ]; then
+            echo "::error::FLATPAK_UPLOAD_TOKEN is missing. Add the Flatpak repository upload token as a repository secret."
+            exit 1
+          fi
+      - name: Install Flatpak build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder gnupg
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y --noninteractive flathub \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 \
+            org.freedesktop.Sdk.Extension.node24//26.08 \
+            org.electronjs.Electron2.BaseApp//26.08
+      - name: Build Flatpak bundle
+        run: |
+          BRANCH="$(node -p "require('./scripts/publish/state.json').channel || 'stable'")"
+          if [ "$BRANCH" != "beta" ]; then BRANCH="stable"; fi
+          VERSION="$(node -p "require('./scripts/publish/state.json').version")"
+          echo "FLATPAK_BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/flatpak-state"
+          flatpak-builder \
+            --force-clean \
+            --arch=x86_64 \
+            --repo="$RUNNER_TEMP/napture-flatpak-repo" \
+            --default-branch="$BRANCH" \
+            --state-dir="$RUNNER_TEMP/flatpak-state" \
+            --disable-rofiles-fuse \
+            --subject="Napture $VERSION" \
+            "$RUNNER_TEMP/flatpak-build" \
+            flatpak/xyz.napture.Napture.yml
+          flatpak build-bundle --arch=x86_64 \
+            "$RUNNER_TEMP/napture-flatpak-repo" \
+            "$RUNNER_TEMP/napture.flatpak" \
+            xyz.napture.Napture "$BRANCH"
+      - name: Upload Flatpak to repository
+        env:
+          FLATPAK_UPLOAD_TOKEN: ${{ secrets.FLATPAK_UPLOAD_TOKEN }}
+        run: |
+          split -b 25M -d -a 3 "$RUNNER_TEMP/napture.flatpak" "$RUNNER_TEMP/flatpak-part-"
+          TOTAL="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'flatpak-part-*' | wc -l)"
+          UPLOAD_ID="$(openssl rand -hex 16)"
+          echo "Uploading $TOTAL chunk(s) in upload $UPLOAD_ID"
+          INDEX=0
+          for PART in "$RUNNER_TEMP"/flatpak-part-*; do
+            HTTP="$(curl --silent --show-error --max-time 600 \
+              -o "$RUNNER_TEMP/publish-response.json" -w '%{http_code}' \
+              -X POST "https://flatpak.napture.xyz/_publish?branch=$FLATPAK_BRANCH&arch=x86_64" \
+              -H "Authorization: Bearer $FLATPAK_UPLOAD_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              -H "X-Upload-Id: $UPLOAD_ID" \
+              -H "X-Chunk-Index: $INDEX" \
+              -H "X-Chunk-Total: $TOTAL" \
+              --data-binary @"$PART")"
+            cat "$RUNNER_TEMP/publish-response.json"
+            echo
+            if [ "$INDEX" -lt "$((TOTAL - 1))" ]; then
+              if [ "$HTTP" != "202" ]; then
+                echo "::error::Flatpak chunk $INDEX failed with HTTP $HTTP"
+                exit 1
+              fi
+            elif [ "$HTTP" != "200" ]; then
+              echo "::error::Flatpak upload failed with HTTP $HTTP"
+              exit 1
+            fi
+            INDEX=$((INDEX + 1))
+          done
+
   build-windows:
     needs: prepare
     if: inputs.platforms == 'all' || inputs.platforms == 'windows'
