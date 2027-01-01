@@ -235,6 +235,18 @@ describe('settings and preloads handle package-manager installs', () => {
     expect(html).not.toContain('id="setting-updateChannel"');
     expect(html).not.toContain('id="setting-autoDownloadUpdates"');
     expect(html).toContain(`"packageManager":"${manager}"`);
+    expect(html).toContain(`"deleteNaptureManaged":"${manager}"`);
+    expect(html).toMatch(/id="btn-delete-napture"[^>]*\bdisabled\b/);
+    expect(html).toContain(`sudo ${manager === 'apt' ? 'apt remove' : 'dnf remove'} napture`);
+    expect(html).toContain('browser data are kept');
+  });
+
+  test('flatpak settings page disables Delete Napture and explains how to remove it', () => {
+    const html = require('../../napture/settings-ui').buildSettingsPage({ flatpak: true });
+    expect(html).toContain('"deleteNaptureManaged":"flatpak"');
+    expect(html).toMatch(/id="btn-delete-napture"[^>]*\bdisabled\b/);
+    expect(html).toContain('flatpak uninstall xyz.napture.Napture');
+    expect(html).toContain('browser data are kept');
   });
 
   test('other builds keep the updater controls', () => {
@@ -243,6 +255,8 @@ describe('settings and preloads handle package-manager installs', () => {
     expect(html).toContain('id="setting-updateChannel"');
     expect(html).toContain('id="setting-autoDownloadUpdates"');
     expect(html).toContain('"packageManager":null');
+    expect(html).toContain('"deleteNaptureManaged":null');
+    expect(html).not.toMatch(/id="btn-delete-napture"[^>]*\bdisabled\b/);
   });
 
   test('preloads expose getUpdateManager and the UI checks it before updates', () => {
@@ -260,6 +274,7 @@ describe('settings and preloads handle package-manager installs', () => {
     const main = fs.readFileSync(path.join(ROOT, 'napture', 'main.js'), 'utf8');
     expect(main).toContain('updater.getPackageManager()');
     expect(main).toContain('buildSettingsPage({ devMode: !app.isPackaged, flatpak: runningInFlatpak, packageManager })');
+    expect(main).toContain('getPackageManager: () => updater.getPackageManager()');
 
     const protocol = fs.readFileSync(path.join(ROOT, 'napture', 'protocol-handler.js'), 'utf8');
     expect(protocol).toContain('detectManagedPackageManager({ platform: process.platform, isPackaged: app.isPackaged, fs })');
@@ -312,6 +327,9 @@ describe('Linux package repository wiring', () => {
     expect(script).toContain('/usr/share/keyrings/napture-archive-keyring.gpg');
     expect(script).toContain('/var/lib/napture/package-manager');
     expect(script).not.toContain('upgrade)');
+    expect(script).toContain("Browser data in the user's home folder is kept");
+    expect(script).toContain('Napture removed. Your browser profile data in ~/.config/Napture was kept.');
+    expect(script).not.toMatch(/rm\s+[^\n]*(?:\$HOME|\/home\/|\.config|\.local|userData)/);
   });
 
   test('DNF post-install adds the repository, selects stable/beta and marks dnf', () => {
@@ -333,5 +351,8 @@ describe('Linux package repository wiring', () => {
     expect(script).toContain('/etc/yum.repos.d/napture.repo');
     expect(script).toContain('/etc/pki/rpm-gpg/RPM-GPG-KEY-napture');
     expect(script).toContain('/var/lib/napture/package-manager');
+    expect(script).toContain("Browser data in the user's home folder is kept");
+    expect(script).toContain('Napture removed. Your browser profile data in ~/.config/Napture was kept.');
+    expect(script).not.toMatch(/rm\s+[^\n]*(?:\$HOME|\/home\/|\.config|\.local|userData)/);
   });
 });

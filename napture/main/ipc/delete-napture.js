@@ -24,8 +24,15 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { pkexecFailedBecauseBlocked, shellQuote } = require('../../update-install');
+const { detectManagedPackageManager } = require('../../package-manager');
+const { isFlatpak } = require('../../flatpak');
 
 const DELETE_CONFIRM_TEXT = 'DELETE';
+const MANAGED_REMOVAL_MESSAGES = {
+  apt: 'Napture is managed by APT. Run "sudo apt remove napture" in a terminal to remove it. Your browser data is kept.',
+  dnf: 'Napture is managed by DNF. Run "sudo dnf remove napture" in a terminal to remove it. Your browser data is kept.',
+  flatpak: 'Napture is managed by Flatpak. Run "flatpak uninstall xyz.napture.Napture" in a terminal to remove it. Your browser data is kept.'
+};
 const NAPTURE_FOLDER_NAMES = new Set(['napture', 'napture-dev']);
 const LINUX_PACKAGE_NAME = 'napture';
 const TEMP_ENTRY_PATTERN = /^(napture-updater\.log|napture-updater-|napture-update-|napture-update\.|napture-install\.|napture-delete-)/i;
@@ -1440,6 +1447,25 @@ function registerDeleteNaptureIpc(deps = {}) {
     }
     if (!isDeleteConfirmation(confirmation)) {
       throw new Error('Type DELETE to confirm.');
+    }
+
+    const packageManager = typeof deps.getPackageManager === 'function'
+      ? safeCall(() => deps.getPackageManager())
+      : detectManagedPackageManager({
+        platform: runtimeProcess.platform,
+        isPackaged: !!(app && app.isPackaged),
+        fs: fsImpl
+      });
+    const inFlatpak = runtimeProcess.platform === 'linux' && (
+      typeof deps.isFlatpak === 'boolean'
+        ? deps.isFlatpak
+        : isFlatpak(runtimeProcess.env || {}, (target) => safeCall(() => fsImpl.existsSync(target), false))
+    );
+    const managedRemoval = packageManager === 'apt' || packageManager === 'dnf'
+      ? packageManager
+      : (inFlatpak ? 'flatpak' : null);
+    if (managedRemoval) {
+      throw new Error(MANAGED_REMOVAL_MESSAGES[managedRemoval]);
     }
 
     const setDeleting = typeof deps.setDeleting === 'function' ? deps.setDeleting : (() => {});

@@ -338,6 +338,21 @@ function buildSettingsPage(options = {}) {
       : updateManager === 'dnf'
         ? t('updates_managed_by_dnf')
         : t('about_desc');
+  const deleteNaptureManaged = flatpak ? 'flatpak' : packageManager;
+  const deleteNaptureDescription = deleteNaptureManaged === 'apt'
+    ? t('delete_napture_managed_apt')
+    : deleteNaptureManaged === 'dnf'
+      ? t('delete_napture_managed_dnf')
+      : deleteNaptureManaged === 'flatpak'
+        ? t('delete_napture_managed_flatpak')
+        : t('delete_napture_desc');
+  const deleteNaptureButtonLabel = deleteNaptureManaged === 'apt'
+    ? t('delete_napture_managed_apt_btn')
+    : deleteNaptureManaged === 'dnf'
+      ? t('delete_napture_managed_dnf_btn')
+      : deleteNaptureManaged === 'flatpak'
+        ? t('delete_napture_managed_flatpak_btn')
+        : t('delete_napture_btn');
   const blockAiFeatureGroups = blockAi.getFeatureGroups().map((group) => ({
     label: t(group.key === 'shared' ? 'block_ai_all_sites' : 'block_ai_' + group.key),
     options: group.features.map((key) => ({
@@ -429,6 +444,7 @@ function buildSettingsPage(options = {}) {
     devMode: devMode,
     flatpak: flatpak,
     packageManager: packageManager,
+    deleteNaptureManaged: deleteNaptureManaged,
     containers_no_sites: t('containers_no_sites'),
     containers_no_containers: t('containers_no_containers'),
     extension_remove_btn: t('extension_remove_btn'),
@@ -3081,9 +3097,9 @@ function buildSettingsPage(options = {}) {
             <div class="card-row">
               <div class="row-info">
                 <div class="row-label" style="color: var(--danger, #ff4d4f); font-weight: 600;">${t('delete_napture_label')}</div>
-                <div class="row-desc">${t('delete_napture_desc')}</div>
+                <div class="row-desc" id="delete-napture-desc">${deleteNaptureDescription}</div>
               </div>
-              <button class="btn nb-btn btn-danger nb-btn--danger" id="btn-delete-napture" style="background: #e53935; border-color: #d32f2f;">${t('delete_napture_btn')}</button>
+              <button class="btn nb-btn btn-danger nb-btn--danger" id="btn-delete-napture" style="background: #e53935; border-color: #d32f2f;"${deleteNaptureManaged ? ' disabled aria-disabled="true"' : ''}>${deleteNaptureButtonLabel}</button>
             </div>
           </div>
         </div>

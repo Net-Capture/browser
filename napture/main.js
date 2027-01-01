@@ -9639,6 +9639,8 @@ require('./main/ipc/delete-napture')({
   browserWindows,
   getSettingsWindow: () => settingsWindow,
   getAllBrowserSessions,
+  getPackageManager: () => updater.getPackageManager(),
+  isFlatpak: runningInFlatpak,
   setDeleting: (value) => { deleteNaptureInProgress = !!value; }
 });
 
