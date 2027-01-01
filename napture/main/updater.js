@@ -68,6 +68,7 @@ let pendingUpdaterProgress = null;
 const {
   GITHUB_RELEASES_URL,
   resolveUpdateChannel,
+  compareVersions,
   buildUpdateCheckResult,
   sanitizeInstallerName
 } = require('../updater-core');
@@ -331,6 +332,36 @@ ipcMain.handle('check-for-updates', async () => {
     };
   }
 });
+
+// Asks GitHub for the newest release again while an update is being started.
+// Returns the fresh update info, or null when the check fails, the platform
+// updates itself (Flatpak) or a dev override is active. The caller decides
+// whether the fresh release is newer than the one it already has.
+async function refreshNewestUpdateInfo() {
+  if (updatesDisabledByFlatpak()) return null;
+  const devVersion = typeof getDevUpdateOverride === 'function' ? getDevUpdateOverride() : null;
+  if (devVersion) return null;
+  const channel = syncUpdateChannel();
+  const currentVersion = app.getVersion();
+  try {
+    const releases = await fetchGitHubReleases();
+    const result = buildUpdateCheckResult({
+      releases,
+      channel,
+      currentVersion,
+      platform: process.platform,
+      arch: process.arch,
+      installKind: detectInstallKind(),
+      lastDownloadSpeedBps: getLastDownloadSpeedBps()
+    });
+    if (!result.updateAvailable) return null;
+    return { ...result, currentVersion };
+  } catch (e) {
+    // An offline or rate-limited check must not block an update that is
+    // already known; the caller keeps the package selected before.
+    return null;
+  }
+}
 
 function openUpdaterWindow() {
   let logoBase64 = '';
@@ -1342,16 +1373,28 @@ async function performInstallUpdate() {
   if (latestUpdateInfo && latestUpdateInfo.dev) return simulateDevInstall();
   if (isUpdating) return { cancelled: true };
   if (!latestUpdateInfo) throw new Error("No update information available. Check for updates first.");
+
+  isUpdating = true;
+  updateCancelRequested = false;
+  updateApplyStarted = false;
+  cancelActiveUpdateDownload = null;
+
+  // A release can be published after the last check. Ask GitHub again as the
+  // update starts and switch to the newest release when there is one.
+  const newest = await refreshNewestUpdateInfo();
+  if (newest && compareVersions(newest.version, latestUpdateInfo.version) > 0) {
+    stopBackgroundUpdate();
+    latestUpdateInfo = newest;
+    ensureBackgroundUpdateDownload(latestUpdateInfo);
+  }
+
   if (!latestUpdateInfo.download_url) {
+    isUpdating = false;
     throw new Error(`Version ${latestUpdateInfo.version} has no automatic update package for this platform. Download it from ${latestUpdateInfo.release_url || 'https://github.com/Net-Capture/browser/releases'}.`);
   }
 
   const action = latestUpdateInfo.install_action || 'extract';
   closeUpdatePromptWindow();
-  isUpdating = true;
-  updateCancelRequested = false;
-  updateApplyStarted = false;
-  cancelActiveUpdateDownload = null;
   updaterWindow = openUpdaterWindow();
   const thisUpdaterWindow = updaterWindow;
 
@@ -1882,6 +1925,12 @@ ipcMain.handle('cancel-update', () => {
 ipcMain.handle('download-update-package', async () => {
   if (updatesDisabledByFlatpak()) throw new Error(FLATPAK_UPDATES_MESSAGE);
   if (!latestUpdateInfo) throw new Error('Check for updates first.');
+  // A manual download must also fetch the newest release, not the one a
+  // previous check found.
+  const newest = await refreshNewestUpdateInfo();
+  if (newest && compareVersions(newest.version, latestUpdateInfo.version) > 0) {
+    latestUpdateInfo = newest;
+  }
   // Only a real package is downloaded. When this system has none (snap/flatpak)
   // the UI falls back to opening the release page instead.
   const url = latestUpdateInfo.installer_url;
