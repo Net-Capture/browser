@@ -2201,7 +2201,7 @@ body.has-light-theme .drag-ghost-favicon.is-light-favicon {
 }
 
 .activity-card {
-  background: var(--nb-popup-glass, var(--popup-bg));
+  background: transparent;
   border: 1px solid var(--popup-border);
   border-radius: 12px;
   display: flex;
@@ -2209,10 +2209,24 @@ body.has-light-theme .drag-ghost-favicon.is-light-favicon {
   overflow: visible;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   position: relative;
+  z-index: 0;
+  animation: slideUpIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Paint the card's glass on its own layer. A backdrop-filter on the card
+   itself creates a backdrop root, which stopped the volume slider inside the
+   media card from blurring the content behind the card. */
+.activity-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--nb-popup-glass, var(--popup-bg));
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
-  animation: slideUpIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  pointer-events: none;
+  z-index: -1;
 }
 
 .activity-card:hover {
@@ -2590,11 +2604,12 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
   align-items: stretch;
   padding: 8px 12px;
   border-radius: 20px; /* Pill shape when compact */
-  background: var(--popup-bg);
+  background: transparent;
   transition: border-radius 0.25s ease, padding 0.25s ease;
 }
 
-.media-card.has-video {
+.media-card.has-video,
+.media-card.has-artwork {
   border-radius: 14px;
   padding: 8px;
   width: 100%;
@@ -2630,6 +2645,16 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
   cursor: pointer;
 }
 
+.media-artwork-container {
+  aspect-ratio: 1 / 1;
+  background: linear-gradient(160deg, rgba(138, 43, 226, 0.28), #0b0c12 72%);
+}
+
+.media-artwork-large {
+  object-fit: contain;
+  background: transparent;
+}
+
 /* At the narrowest sidebar widths the back-to-tab control starts competing
    with the minimize control, so keep only the minimize affordance. */
 @container sidebar-activity-cards (max-width: 210px) {
@@ -2637,11 +2662,13 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
     display: none !important;
   }
 
-  .media-card.has-video {
+  .media-card.has-video,
+  .media-card.has-artwork {
     padding: 6px;
   }
 
-  .media-card.has-video .media-controls {
+  .media-card.has-video .media-controls,
+  .media-card.has-artwork .media-controls {
     gap: 10px;
   }
 }
@@ -2742,7 +2769,8 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
   transition: all 0.2s ease;
 }
 
-.media-card.has-video .media-bottom-row {
+.media-card.has-video .media-bottom-row,
+.media-card.has-artwork .media-bottom-row {
   justify-content: center;
 }
 
@@ -2762,6 +2790,14 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
 
 .media-card.has-video .media-source-icon {
   display: none !important;
+}
+
+.media-card.has-artwork .media-source-icon {
+  display: none !important;
+}
+
+.media-source-icon {
+  cursor: pointer;
 }
 
 .media-expand-video-btn {
@@ -2831,6 +2867,12 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
   gap: 16px;
 }
 
+.media-card.has-artwork .media-controls {
+  justify-content: center;
+  width: 100%;
+  gap: 16px;
+}
+
 /* Compact row: source icon + previous/play/next/volume. The icon and the four
    controls need 176px of container width; below that the row is wider than the
    card and the volume control is pushed out past the card edge. Drop the
@@ -2839,7 +2881,7 @@ body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
    Video mode hides the source icon and tightens the gap, so it keeps all four
    controls at every supported width. */
 @container sidebar-activity-cards (max-width: 175px) {
-  .media-card:not(.has-video) #media-btn-prev {
+  .media-card:not(.has-video):not(.has-artwork) #media-btn-prev {
     display: none !important;
   }
 }
@@ -7008,7 +7050,7 @@ html.nb-alpha-blur .napture-dropdown-menu,
 html.nb-alpha-blur .menu-submenu,
 html.nb-alpha-blur .quick-menu-panel,
 html.nb-alpha-blur .media-volume-popup,
-html.nb-alpha-blur .activity-card,
+html.nb-alpha-blur .activity-card::before,
 html.nb-alpha-blur .active-widgets-content.is-compact.active-widget-menu-open .active-widgets-cards,
 html.nb-alpha-blur .active-widgets-cards.is-active-widget-floating,
 html.nb-alpha-blur .toolbar-folder-dropdown,

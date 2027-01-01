@@ -5581,8 +5581,11 @@ ${PAGE_MEDIA_HELPERS}
         const session = navigator.mediaSession;
         const metadata = session.metadata;
         const arts = metadata.artwork;
+        // 'none' means the page never published a state; let the caller fall
+        // back to audibility instead of treating it as playing.
+        const playbackState = session.playbackState;
         return {
-          playing: session.playbackState !== 'paused',
+          playing: playbackState === 'paused' ? false : (playbackState === 'playing' ? true : null),
           title: (metadata.title || '').trim(),
           artist: (metadata.artist || '').trim(),
           artwork: (arts && arts.length > 0) ? arts[arts.length - 1].src : null,
@@ -5708,7 +5711,12 @@ ${PAGE_MEDIA_HELPERS}
       // happens to publish stale metadata must not open the widget (#105).
       const audibleNow = typeof wc.isCurrentlyAudible === 'function' && wc.isCurrentlyAudible();
       const sessionOwned = mediaSessionTabIds.has(tabId) || audibleNow;
-      if (sessionOwned) playerInfo = await readMediaSessionInfo(wc, tabId);
+      if (sessionOwned) {
+        playerInfo = await readMediaSessionInfo(wc, tabId);
+        if (playerInfo && playerInfo.playing === null) {
+          playerInfo.playing = !!audibleNow;
+        }
+      }
     }
     const ownerWin = winHint || getWindowByTabId(tabId);
     const ms = ownerWin ? getMediaState(ownerWin) : null;

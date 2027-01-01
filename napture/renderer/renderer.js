@@ -4173,15 +4173,20 @@ function closeTab(tabId, event) {
   if (lastMediaSourceTabId === tabId) {
     lastMediaSourceTabId = null;
     isMediaActive = false;
+    isMediaArtworkExpanded = false;
+    pendingMediaPlayState = null;
     if (typeof stopVideoStream === 'function') stopVideoStream();
     const mCard = document.getElementById('media-card');
     const mVid = document.getElementById('media-video-container');
+    const mArt = document.getElementById('media-artwork-container');
     const mExp = document.getElementById('media-expand-video-btn');
     if (mCard) {
       mCard.classList.add('hidden');
       mCard.classList.remove('has-video');
+      mCard.classList.remove('has-artwork');
     }
     if (mVid) mVid.classList.add('hidden');
+    if (mArt) mArt.classList.add('hidden');
     if (mExp) mExp.classList.add('hidden');
     if (typeof updateActivityCardsVisibility === 'function') updateActivityCardsVisibility();
   }
@@ -8021,6 +8026,11 @@ const mediaBtnNext = document.getElementById('media-btn-next');
 const mediaBtnVolume = document.getElementById('media-btn-volume');
 const mediaArtworkImg = document.getElementById('media-artwork-img');
 const mediaDefaultIcon = document.getElementById('media-default-icon');
+const mediaSourceIcon = document.getElementById('media-source-icon');
+const mediaArtworkContainer = document.getElementById('media-artwork-container');
+const mediaArtworkLargeImg = document.getElementById('media-artwork-large');
+const mediaArtworkMinimizeBtn = document.getElementById('media-artwork-minimize-btn');
+const mediaArtworkReturnBtn = document.getElementById('media-artwork-return-btn');
 const mediaVideoContainer = document.getElementById('media-video-container');
 const mediaVideoPlayer = document.getElementById('media-video-player');
 const mediaVideoMinimizeBtn = document.getElementById('media-video-minimize-btn');
@@ -8041,6 +8051,10 @@ let isMediaMuted = false;
 let volumePopupHideTimeout = null;
 
 let isMediaVideoMinimized = false;
+let isMediaArtworkExpanded = false;
+let currentMediaArtwork = '';
+let pendingMediaPlayState = null;
+let pendingMediaPlayStateUntil = 0;
 let isMediaWatermarkActive = false;
 let mediaWatermarkShownTabId = null;
 let mediaWatermarkRefreshTimer = null;
@@ -8298,11 +8312,15 @@ setTimeout(initWhatsNewCard, 400);
 if (mediaCloseBtn) {
   mediaCloseBtn.addEventListener('click', () => {
     isMediaActive = false;
+    isMediaArtworkExpanded = false;
+    pendingMediaPlayState = null;
     stopVideoStream();
     mediaCard.classList.add('hidden');
     mediaCard.classList.add('dismissed');
     mediaCard.classList.remove('has-video');
+    mediaCard.classList.remove('has-artwork');
     if (mediaVideoContainer) mediaVideoContainer.classList.add('hidden');
+    if (mediaArtworkContainer) mediaArtworkContainer.classList.add('hidden');
     if (mediaExpandVideoBtn) mediaExpandVideoBtn.classList.add('hidden');
     updateActivityCardsVisibility();
   });
@@ -8341,11 +8359,20 @@ function returnVideoToPage() {
   const targetTabId = lastMediaSourceTabId;
   if (targetTabId && Array.isArray(tabs) && tabs.some(t => t.id === targetTabId)) {
     stopVideoStream();
+    isMediaArtworkExpanded = false;
+    isMediaVideoMinimized = false;
     if (mediaCard) {
       mediaCard.classList.remove('has-video');
+      mediaCard.classList.remove('has-artwork');
     }
     if (mediaVideoContainer) {
       mediaVideoContainer.classList.add('hidden');
+    }
+    if (mediaArtworkContainer) {
+      mediaArtworkContainer.classList.add('hidden');
+    }
+    if (mediaExpandVideoBtn) {
+      mediaExpandVideoBtn.classList.add('hidden');
     }
     if (typeof switchTab === 'function') {
       switchTab(targetTabId);
@@ -8434,9 +8461,49 @@ if (mediaVideoContainer) {
   });
 }
 
+function expandMediaArtwork() {
+  if (currentMediaHasVideo || !currentMediaArtwork || isMediaArtworkExpanded) return;
+  isMediaArtworkExpanded = true;
+  refreshMediaInfo();
+}
+
+function collapseMediaArtwork() {
+  if (!isMediaArtworkExpanded) return;
+  isMediaArtworkExpanded = false;
+  refreshMediaInfo();
+}
+
+if (mediaSourceIcon) {
+  mediaSourceIcon.addEventListener('click', (e) => {
+    e.stopPropagation();
+    expandMediaArtwork();
+  });
+}
+
 if (mediaArtworkImg) {
   mediaArtworkImg.addEventListener('click', (e) => {
     e.stopPropagation();
+    expandMediaArtwork();
+  });
+}
+
+if (mediaArtworkMinimizeBtn) {
+  mediaArtworkMinimizeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    collapseMediaArtwork();
+  });
+}
+
+if (mediaArtworkReturnBtn) {
+  mediaArtworkReturnBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    returnVideoToPage();
+  });
+}
+
+if (mediaArtworkContainer) {
+  mediaArtworkContainer.addEventListener('click', (e) => {
+    if (e.target.closest('#media-artwork-minimize-btn') || e.target.closest('#media-artwork-return-btn')) return;
     returnVideoToPage();
   });
 }
@@ -8452,7 +8519,12 @@ if (mediaVideoMinimizeBtn) {
 if (mediaExpandVideoBtn) {
   mediaExpandVideoBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    isMediaVideoMinimized = false;
+    if (currentMediaHasVideo) {
+      isMediaVideoMinimized = false;
+    } else {
+      expandMediaArtwork();
+      return;
+    }
     refreshMediaInfo();
   });
 }
@@ -8732,6 +8804,24 @@ if (window.naptureAPI && window.naptureAPI.onDevSeedAction) {
 // Rapid refreshes (focus moves, media events) can overlap; only the newest
 // request may apply its result, otherwise an older async check can re-show the
 // preview in a window that has already lost focus.
+const MEDIA_PLAY_ICON_PATH = '<path d="M8 5v14l11-7z"/>';
+const MEDIA_PAUSE_ICON_PATH = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+function setMediaPlayButtonState(isPlaying) {
+  if (!mediaBtnPlay) return;
+  const playState = isPlaying ? 'playing' : 'paused';
+  const playSvg = mediaBtnPlay.querySelector('svg');
+  // Keep the stored state and the drawn icon together. Updating only the
+  // markup left the old dataset value behind, so later refreshes skipped the
+  // update and the button stayed stuck on the opposite icon.
+  const needsUpdate = mediaBtnPlay.dataset.playState !== playState || (playSvg && !playSvg.querySelector('path'));
+  mediaBtnPlay.dataset.playState = playState;
+  if (needsUpdate && playSvg) {
+    playSvg.innerHTML = isPlaying ? MEDIA_PAUSE_ICON_PATH : MEDIA_PLAY_ICON_PATH;
+  }
+  mediaBtnPlay.title = isPlaying ? t('pause') : t('play');
+  mediaBtnPlay.setAttribute('aria-label', isPlaying ? t('pause') : t('play'));
+}
+
 let mediaInfoRequestSeq = 0;
 function refreshMediaInfo(infoOverride) {
   const requestSeq = ++mediaInfoRequestSeq;
@@ -8747,6 +8837,7 @@ function refreshMediaInfo(infoOverride) {
         if (mediaCard) mediaCard.classList.remove('dismissed');
         lastMediaSourceTabId = info.tabId;
         isMediaVideoMinimized = false;
+        isMediaArtworkExpanded = false;
       }
 
       if (mediaCard && mediaCard.classList.contains('dismissed')) {
@@ -8758,6 +8849,8 @@ function refreshMediaInfo(infoOverride) {
       }
 
       currentMediaHasVideo = !!(info.hasVideo);
+      const hasArtwork = !!info.artwork;
+      if (!hasArtwork) isMediaArtworkExpanded = false;
       // The container may still be hidden from the previous idle state; sync it
       // before deciding whether the widget can draw the video inline.
       updateActivityCardsVisibility();
@@ -8788,17 +8881,26 @@ function refreshMediaInfo(infoOverride) {
       const shouldShowVideo = preliminaryShow && !playingTabVisibleAnywhere;
       const canDisplayInlineVideo = shouldShowVideo && widgetCanDisplayInlineVideo();
       const shouldShowWatermark = shouldShowVideo && !canDisplayInlineVideo;
+      const shouldShowArtwork = !currentMediaHasVideo && hasArtwork && isMediaArtworkExpanded && isMediaActive;
 
       if (canDisplayInlineVideo) {
         hideMediaWatermark();
-        if (mediaCard) mediaCard.classList.add('has-video');
+        if (mediaCard) {
+          mediaCard.classList.add('has-video');
+          mediaCard.classList.remove('has-artwork');
+        }
         if (mediaVideoContainer) mediaVideoContainer.classList.remove('hidden');
+        if (mediaArtworkContainer) mediaArtworkContainer.classList.add('hidden');
         if (mediaExpandVideoBtn) mediaExpandVideoBtn.classList.add('hidden');
         scheduleMediaVideoFit();
         startVideoStream(info.tabId);
       } else if (shouldShowWatermark) {
-        if (mediaCard) mediaCard.classList.remove('has-video');
+        if (mediaCard) {
+          mediaCard.classList.remove('has-video');
+          mediaCard.classList.remove('has-artwork');
+        }
         if (mediaVideoContainer) mediaVideoContainer.classList.add('hidden');
+        if (mediaArtworkContainer) mediaArtworkContainer.classList.add('hidden');
         if (mediaExpandVideoBtn) mediaExpandVideoBtn.classList.add('hidden');
         showMediaWatermark(info.tabId);
         startVideoStream(info.tabId);
@@ -8808,36 +8910,43 @@ function refreshMediaInfo(infoOverride) {
         if (mediaVideoContainer) mediaVideoContainer.classList.add('hidden');
         stopVideoStream();
 
+        if (shouldShowArtwork) {
+          if (mediaCard) mediaCard.classList.add('has-artwork');
+          if (mediaArtworkContainer) mediaArtworkContainer.classList.remove('hidden');
+        } else {
+          if (mediaCard) mediaCard.classList.remove('has-artwork');
+          if (mediaArtworkContainer) mediaArtworkContainer.classList.add('hidden');
+        }
+
         // On a different tab with video available but user-minimized: show up arrow on thumbnail hover
         // (focused window only, and only when no window is displaying the playing tab).
         const canExpandVideo = currentMediaHasVideo && !isCurrentlyOnPlayingTab && isMediaVideoMinimized && isMediaActive && canShowMediaPreview() && !playingTabVisibleAnywhere;
+        const canExpandArtwork = !currentMediaHasVideo && hasArtwork && isMediaActive && !shouldShowArtwork;
         if (mediaExpandVideoBtn) {
-          if (canExpandVideo) {
+          if (canExpandVideo || canExpandArtwork) {
             mediaExpandVideoBtn.classList.remove('hidden');
           } else {
             mediaExpandVideoBtn.classList.add('hidden');
           }
+          const expandKey = (!currentMediaHasVideo && hasArtwork) ? 'expand_artwork' : 'expand_video';
+          mediaExpandVideoBtn.title = t(expandKey);
+          mediaExpandVideoBtn.setAttribute('aria-label', t(expandKey));
+          mediaExpandVideoBtn.setAttribute('data-i18n-title', expandKey);
+          mediaExpandVideoBtn.setAttribute('data-i18n-aria-label', expandKey);
         }
       }
 
       // Update Play/Pause Icon: When playing -> show Pause button (||). When paused -> show Play button (>).
-      if (mediaBtnPlay) {
-        const isPlaying = !!info.playing;
-        const playState = isPlaying ? 'playing' : 'paused';
-        // Re-writing the icon markup re-created its SVG nodes on every
-        // refresh, so the widget visibly redrew on each tab switch (#129).
-        const playSvg = mediaBtnPlay.dataset.playState === playState
-          ? null
-          : mediaBtnPlay.querySelector('svg');
-        mediaBtnPlay.dataset.playState = playState;
-        if (playSvg) {
-          playSvg.innerHTML = isPlaying
-            ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
-            : '<path d="M8 5v14l11-7z"/>';
+      // A click flips the icon at once; keep that state until main confirms it
+      // (or the short grace window ends) so an older poll cannot flicker it back.
+      const now = Date.now();
+      if (pendingMediaPlayState !== null) {
+        if (!!info.playing === pendingMediaPlayState || now >= pendingMediaPlayStateUntil) {
+          pendingMediaPlayState = null;
         }
-        mediaBtnPlay.title = isPlaying ? t('pause') : t('play');
-        mediaBtnPlay.setAttribute('aria-label', isPlaying ? t('pause') : t('play'));
       }
+      const displayPlaying = pendingMediaPlayState !== null ? pendingMediaPlayState : !!info.playing;
+      setMediaPlayButtonState(displayPlaying);
 
       // Update Volume & Mute State
       const vol = typeof info.volume === 'number' ? info.volume : currentMediaVolume;
@@ -8845,28 +8954,44 @@ function refreshMediaInfo(infoOverride) {
       updateVolumeVisualizer(vol, muted);
 
       // Update Thumbnail / Artwork
-      if (info.artwork && mediaArtworkImg) {
+      currentMediaArtwork = hasArtwork ? info.artwork : '';
+      if (hasArtwork) {
         // Re-assigning an unchanged src re-requested the artwork and flashed
         // the widget; only update the image when the track's art changed.
-        if (mediaArtworkImg.getAttribute('src') !== info.artwork) {
-          mediaArtworkImg.src = info.artwork;
+        if (mediaArtworkImg) {
+          if (mediaArtworkImg.getAttribute('src') !== info.artwork) {
+            mediaArtworkImg.src = info.artwork;
+          }
+          mediaArtworkImg.classList.remove('hidden');
         }
-        mediaArtworkImg.classList.remove('hidden');
+        if (mediaArtworkLargeImg) {
+          if (mediaArtworkLargeImg.getAttribute('src') !== info.artwork) {
+            mediaArtworkLargeImg.src = info.artwork;
+          }
+          mediaArtworkLargeImg.classList.remove('hidden');
+        }
         if (mediaDefaultIcon) mediaDefaultIcon.style.display = 'none';
       } else {
         if (mediaArtworkImg) mediaArtworkImg.classList.add('hidden');
+        if (mediaArtworkLargeImg) mediaArtworkLargeImg.classList.add('hidden');
         if (mediaDefaultIcon) mediaDefaultIcon.style.display = 'block';
       }
     } else {
       isMediaActive = false;
+      isMediaArtworkExpanded = false;
+      currentMediaArtwork = '';
+      pendingMediaPlayState = null;
       stopVideoStream();
       if (mediaCard) {
         mediaCard.classList.add('hidden');
         mediaCard.classList.remove('has-video');
+        mediaCard.classList.remove('has-artwork');
       }
       if (mediaVideoContainer) mediaVideoContainer.classList.add('hidden');
+      if (mediaArtworkContainer) mediaArtworkContainer.classList.add('hidden');
       if (mediaExpandVideoBtn) mediaExpandVideoBtn.classList.add('hidden');
       if (mediaArtworkImg) mediaArtworkImg.classList.add('hidden');
+      if (mediaArtworkLargeImg) mediaArtworkLargeImg.classList.add('hidden');
       if (mediaDefaultIcon) mediaDefaultIcon.style.display = 'block';
     }
     updateActivityCardsVisibility();
@@ -8883,12 +9008,16 @@ function refreshMediaInfo(infoOverride) {
     handleInfo(info);
   }).catch(() => {
     isMediaActive = false;
+    isMediaArtworkExpanded = false;
+    pendingMediaPlayState = null;
     stopVideoStream();
     if (mediaCard) {
       mediaCard.classList.add('hidden');
       mediaCard.classList.remove('has-video');
+      mediaCard.classList.remove('has-artwork');
     }
     if (mediaVideoContainer) mediaVideoContainer.classList.add('hidden');
+    if (mediaArtworkContainer) mediaArtworkContainer.classList.add('hidden');
     if (mediaExpandVideoBtn) mediaExpandVideoBtn.classList.add('hidden');
     updateActivityCardsVisibility();
   });
@@ -8954,19 +9083,20 @@ if (window.naptureAPI && window.naptureAPI.onOsWindowFocusChanged) {
 if (mediaBtnPlay) {
   mediaBtnPlay.addEventListener('click', () => {
     if (window.naptureAPI && window.naptureAPI.controlMedia) {
+      const isPlaying = mediaBtnPlay.dataset.playState === 'playing';
+      const willBePlaying = !isPlaying;
+      pendingMediaPlayState = willBePlaying;
+      pendingMediaPlayStateUntil = Date.now() + 1200;
+      setMediaPlayButtonState(willBePlaying);
       window.naptureAPI.controlMedia('play-pause');
-      // Invert icon optimistically for instant responsiveness
-      const playSvg = mediaBtnPlay.querySelector('svg');
-      if (playSvg) {
-        const isCurrentlyPause = playSvg.innerHTML.includes('M6 19h4V5H6v14zm8-14v14h4V5h-4z');
-        const willBePlaying = !isCurrentlyPause;
-        playSvg.innerHTML = willBePlaying
-          ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
-          : '<path d="M8 5v14l11-7z"/>';
-        mediaBtnPlay.title = willBePlaying ? t('pause') : t('play');
-        mediaBtnPlay.setAttribute('aria-label', willBePlaying ? t('pause') : t('play'));
-      }
       setTimeout(refreshMediaInfo, 120);
+      setTimeout(refreshMediaInfo, 400);
+      setTimeout(() => {
+        if (pendingMediaPlayState !== null && Date.now() >= pendingMediaPlayStateUntil) {
+          pendingMediaPlayState = null;
+          refreshMediaInfo();
+        }
+      }, 1250);
     }
   });
 }
@@ -9173,6 +9303,15 @@ if (window.naptureAPI && window.naptureAPI.onBrowserDataImported) {
 
 // Initial check for active media status
 setTimeout(refreshMediaInfo, 1000);
+
+// Media Session metadata changes (next track, new artwork, play/pause state)
+// do not fire a browser media event, so keep the widget in step with the page
+// while it is visible.
+setInterval(() => {
+  if (!isMediaActive) return;
+  if (!window.naptureAPI || !window.naptureAPI.getActiveMediaInfo) return;
+  refreshMediaInfo();
+}, 1000);
 
 if (window.naptureAPI && window.naptureAPI.onResetAllCompleted) {
   window.naptureAPI.onResetAllCompleted(() => {
