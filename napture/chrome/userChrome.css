@@ -7316,15 +7316,15 @@ html.nb-alpha-blur .panel-widget-config {
    site; localhost, 127.0.0.1, 0.0.0.0 and ::1 turn it on by default. */
 #address-container.developer-mode,
 body.has-light-theme #address-container.developer-mode {
-  background-color: color-mix(in srgb, var(--accent) 30%, #1c1c1e);
+  background-color: color-mix(in srgb, var(--accent) 30%, var(--nb-slate-750));
   background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, currentColor 6%, transparent) 12px 24px);
   border-color: color-mix(in srgb, currentColor 16%, transparent);
-  color: #f7f6fb;
+  color: var(--nb-white);
 }
 
 #address-container.developer-mode:hover,
 body.has-light-theme #address-container.developer-mode:hover {
-  background-color: color-mix(in srgb, var(--accent) 34%, #1c1c1e);
+  background-color: color-mix(in srgb, var(--accent) 34%, var(--nb-slate-750));
   background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, currentColor 6%, transparent) 12px 24px);
   border-color: color-mix(in srgb, currentColor 22%, transparent);
 }
@@ -7333,7 +7333,7 @@ body.has-light-theme #address-container.developer-mode:hover {
 #address-container.developer-mode.is-editing,
 body.has-light-theme #address-container.developer-mode:focus-within,
 body.has-light-theme #address-container.developer-mode.is-editing {
-  background-color: color-mix(in srgb, var(--accent) 38%, #1c1c1e);
+  background-color: color-mix(in srgb, var(--accent) 38%, var(--nb-slate-750));
   background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, currentColor 6%, transparent) 12px 24px);
   border-color: color-mix(in srgb, currentColor 30%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
@@ -7345,11 +7345,11 @@ body.has-light-theme #address-container.developer-mode.is-editing {
 
 #address-container.developer-mode .address-display .url-name,
 #address-container.developer-mode #address-input {
-  color: #f7f6fb;
+  color: var(--nb-white);
 }
 
 #address-container.developer-mode #address-input::placeholder {
-  color: color-mix(in srgb, #f7f6fb 65%, transparent);
+  color: color-mix(in srgb, var(--nb-white) 65%, transparent);
 }
 
 .developer-toolbar {
