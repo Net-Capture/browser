@@ -18,7 +18,7 @@ esac
 install -D -m 0644 "$resources/repo-apt/napture-archive-keyring.gpg" /usr/share/keyrings/napture-archive-keyring.gpg
 mkdir -p /etc/apt/sources.list.d
 cat > /etc/apt/sources.list.d/napture.list <<EOF
-deb [signed-by=/usr/share/keyrings/napture-archive-keyring.gpg] https://apt.napture.xyz $channel main
+deb [signed-by=/usr/share/keyrings/napture-archive-keyring.gpg] https://apt.napture.xyz/repo $channel main
 EOF
 chmod 0644 /etc/apt/sources.list.d/napture.list
 

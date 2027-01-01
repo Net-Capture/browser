@@ -301,7 +301,7 @@ describe('Linux package repository wiring', () => {
     expect(script).toContain('repo-apt/napture-archive-keyring.gpg');
     expect(script).toContain('/usr/share/keyrings/napture-archive-keyring.gpg');
     expect(script).toContain('/etc/apt/sources.list.d/napture.list');
-    expect(script).toContain('deb [signed-by=/usr/share/keyrings/napture-archive-keyring.gpg] https://apt.napture.xyz $channel main');
+    expect(script).toContain('deb [signed-by=/usr/share/keyrings/napture-archive-keyring.gpg] https://apt.napture.xyz/repo $channel main');
     expect(script).toContain("printf '%s\\n' apt > /var/lib/napture/package-manager");
   });
 
