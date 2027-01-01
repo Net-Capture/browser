@@ -38,7 +38,7 @@ describe('GitHub Actions packaging workflow', () => {
     const { jobs } = loadWorkflow();
 
     expect(jobs.prepare.needs).toBe('test');
-    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar', 'build-macos']) {
+    for (const name of ['build-windows', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar', 'build-macos', 'build-flatpak']) {
       expect(jobs[name]).toBeDefined();
       expect(jobs[name].needs).toBe('prepare');
     }
@@ -153,9 +153,37 @@ describe('GitHub Actions release draft workflow', () => {
     const { jobs } = loadRelease();
 
     expect(Object.keys(jobs).sort()).toEqual([
-      'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar',
+      'build-flatpak', 'build-linux-appimage', 'build-linux-deb', 'build-linux-rpm', 'build-linux-tar',
       'build-macos', 'build-windows', 'prepare', 'test'
     ]);
+  });
+
+  test('builds and uploads the Flatpak bundle on the selected channel branch', () => {
+    const job = loadRelease().jobs['build-flatpak'];
+
+    expect(job).toBeDefined();
+    expect(job.needs).toBe('prepare');
+    expect(job.if).toContain("inputs.platforms == 'all'");
+    expect(job.if).toContain("inputs.platforms == 'linux'");
+
+    const commands = job.steps.filter((step) => step.run).map((step) => step.run);
+    const build = commands.find((cmd) => cmd.includes('flatpak-builder \\') && cmd.includes('--repo='));
+    expect(build).toBeDefined();
+    expect(build).toContain('flatpak/xyz.napture.Napture.yml');
+    expect(build).toContain('--default-branch="$BRANCH"');
+    expect(build).toContain('flatpak build-bundle');
+    expect(build).toContain('xyz.napture.Napture "$BRANCH"');
+
+    const channel = commands.find((cmd) => cmd.includes('FLATPAK_BRANCH=$BRANCH'));
+    expect(channel).toBeDefined();
+    expect(channel).toContain("require('./scripts/publish/state.json').channel || 'stable'");
+
+    const upload = commands.find((cmd) => cmd.includes('/_publish'));
+    expect(upload).toBeDefined();
+    expect(upload).toContain('/_publish?branch=$FLATPAK_BRANCH&arch=x86_64');
+    expect(upload).toContain('X-Upload-Id');
+    expect(upload).toContain('X-Chunk-Index');
+    expect(upload).toContain('X-Chunk-Total');
   });
 
   test('publishes each platform through the shared lib.sh upload helper', () => {
