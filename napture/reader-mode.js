@@ -32,7 +32,7 @@
     'aside', 'footer', 'header', 'menu', 'dialog', 'link', 'meta'
   ];
 
-  const CLUTTER_PATTERN = /(^|[\s_-])(ads?|advert\w*|sponsor\w*|promo\w*|banners?|cookie\w*|consent|newsletter|subscribe\w*|sharing?|social|related|recommend\w*|sidebar|comments?|disqus|popups?|modal|overlays?|nav|navbar|navigation|menu|masthead|footer|header|breadcrumbs?|pagination|pager|paywall|toolbar|signup|skip-link)([\s_-]|$)/i;
+  const CLUTTER_PATTERN = /(^|[\s_-])(ads?|advert\w*|sponsor\w*|promo\w*|banners?|cookie\w*|consent|newsletter|subscribe\w*|share|sharing|social|related|recommend\w*|sidebar|comments?|disqus|popups?|modal|overlays?|nav|navbar|navigation|menu|masthead|footer|header|breadcrumbs?|pagination|pager|paywall|toolbar|signup|skip-link|byline|author-bio|read-more|read-next|more-stories|trending|outbrain|taboola|sharedaddy|cta)([\s_-]|$)/i;
 
   const CLUTTER_ROLES = [
     'navigation', 'banner', 'complementary', 'contentinfo', 'search',
@@ -43,11 +43,266 @@
   // which usually also hold navigation, category links and footers.
   const SEMANTIC_SELECTORS = [
     'article', 'main', '[role="main"]', '[itemprop="articleBody"]',
-    '.post-content', '.entry-content', '.article-body', '.article-content',
-    '.post-body', '.story-body', '.markdown-body', '.mw-parser-output'
+    '[data-testid="article-body"]', '[data-testid="articleBody"]',
+    '[data-testid="BodyWrapper"]', '[data-guide="article-body"]', '[name="articleBody"]',
+    '.post-content', '.entry-content', '.article-body', '.article-body__content',
+    '.article__body', '.article__content', '.article-content', '.article-text',
+    '.post-body', '.post-entry', '.story-body', '.story-content', '.storytext',
+    '#storytext', '.RichTextStoryBody', '.caas-body', '.c-entry-content',
+    '.duet--article--article-body-component', '.article-body-commercial-selector',
+    '.body__inner-container', '.main-page-content', '.docs-content',
+    '.markdown-body', '.mw-parser-output', '.gh-content', '.body.markup',
+    '.available-content'
   ];
 
   const GENERIC_CONTENT_SELECTORS = ['#content', '.content'];
+
+  // A shared set of common story containers and page widgets. Site adapters
+  // add their own selectors on top of these when a source needs special care.
+  const COMMON_ARTICLE_SELECTORS = [
+    '[data-testid="article-body"]', '[data-testid="articleBody"]',
+    '[itemprop="articleBody"]', '[name="articleBody"]',
+    '[data-guide="article-body"]', '.article-body-commercial-selector',
+    '.article-body', '.article-body__content', '.article__body',
+    '.article__content', '.article-content', '.article-text',
+    '.story-body', '.story-content', '.storytext', '#storytext',
+    '.RichTextStoryBody', '.caas-body', '.c-entry-content',
+    '.duet--article--article-body-component', '.entry-content',
+    '.post-content', '.post-entry', '.post-body', '.markdown-body',
+    '.gh-content', '.body.markup', '.main-page-content', '.docs-content',
+    'article'
+  ];
+
+  const COMMON_CLUTTER_SELECTORS = [
+    '.newsletter-signup', '.newsletter', '.subscribe', '.subscription-widget-wrap',
+    '.share-tools', '.share-buttons', '.social-share', '.sharing',
+    '.related-articles', '.related-stories', '.related-content', '.related-links',
+    '.author-bio', '.article-footer', '.post-footer', '.entry-footer',
+    '[data-testid="newsletter-signup"]', '[data-testid="share-tools"]',
+    '[data-testid="related-articles"]', '[data-testid="related"]'
+  ];
+
+  // Site adapters describe where a source keeps its story and which widgets
+  // sit inside that story. Host matches are tried first, then generator/site
+  // metadata, then DOM markers. A page with no matching adapter still uses the
+  // generic scorer below.
+  const SITE_ADAPTERS = [
+    {
+      name: 'valnet',
+      hosts: ['howtogeek.com', 'screenrant.com', 'collider.com', 'cbr.com', 'movieweb.com',
+        'gamerant.com', 'thegamer.com', 'givemesport.com', 'valnet.com'],
+      siteNames: [/how-?to\s*geek/i, /screen rant/i, /collider/i, /cbr/i, /movieweb/i,
+        /game rant/i, /thegamer/i, /givemesport/i],
+      markers: ['#article-body.article-body', '#article-body[itemprop="articleBody"]',
+        '[class*="valnet-segment-"]'],
+      pick: ['#article-body', 'section.article-body', '.article-body[itemprop="articleBody"]'],
+      clutter: [
+        '.w-article-series', '.w-directory-warning', '.article-series',
+        '.w-google-addus-btn', '[class*="w-google-addus-btn"]',
+        '.display-card', '.w-rating', '.article-waypoint'
+      ]
+    },
+    {
+      name: 'vox-media',
+      hosts: ['theverge.com', 'vox.com', 'polygon.com', 'eater.com', 'sbnation.com',
+        'nymag.com', 'thecut.com', 'vulture.com', 'grubstreet.com', 'curbed.com', 'strategist.com'],
+      markers: ['.c-entry-content', '.duet--article--article-body-component'],
+      pick: ['.c-entry-content', '.duet--article--article-body-component', '[data-testid="article-body"]'],
+      clutter: ['.c-related-list', '.c-newsletter-signup', '[data-testid="newsletter-signup"]',
+        '.c-share-tools', '.c-byline', '.c-article-footer', '[data-testid="share-tools"]']
+    },
+    {
+      name: 'medium',
+      hosts: ['medium.com'],
+      siteNames: [/^medium$/i],
+      markers: ['meta[property="al:ios:app_name"][content="Medium"]'],
+      pick: ['article'],
+      clutter: ['.js-postShareWidget', '.js-recommendedReading', '.js-postMetaLockup',
+        '.postActions', '.meter', '.speechify-ignore', '.js-postField--tags', '.js-postFooter']
+    },
+    {
+      name: 'substack',
+      hosts: ['substack.com'],
+      siteNames: [/substack/i],
+      generators: [/substack/i],
+      markers: ['.available-content .body.markup', '.subscription-widget-wrap', '.post .body.markup',
+        '.subscribe-widget'],
+      pick: ['.available-content .body.markup', '.body.markup', '.available-content', '.post-content', 'article'],
+      clutter: ['.subscription-widget-wrap', '.subscribe-widget', '.post-end-cta', '.post-cta',
+        '.share-dialog', '.paywall', '.paywall-cta', '.comments-page', '.post-header',
+        '.post-footer', '.post-ufi', '.digest-post-embed', '.captioned-button-wrap']
+    },
+    {
+      name: 'ghost',
+      hosts: ['ghost.org'],
+      generators: [/^ghost\b/i],
+      markers: ['.gh-content', '.gh-post-upgrade-cta', '.gh-post-footer'],
+      pick: ['.gh-content', '.post-content', '.article-content'],
+      clutter: ['.gh-post-upgrade-cta', '.subscription-widget-wrap', '.share-widget',
+        '.gh-post-footer', '.post-footer', '.read-more-wrap', '.gh-card']
+    },
+    {
+      name: 'wordpress',
+      hosts: ['wordpress.com', 'wordpress.org'],
+      generators: [/wordpress/i],
+      markers: ['.wp-block-post-content', '.wp-site-blocks .entry-content'],
+      pick: ['.wp-block-post-content', '.entry-content', '.post-content', '.post-entry'],
+      clutter: ['.sharedaddy', '.jp-relatedposts', '.wpcnt', '.wordads', '.entry-footer',
+        '.post-navigation', '.wp-block-latest-posts', '.wp-block-categories',
+        '.wp-block-tag-cloud', '.wp-block-search', '.wp-block-social-links']
+    },
+    {
+      name: 'blogger',
+      hosts: ['blogspot.com'],
+      generators: [/blogger/i],
+      markers: ['.post-body.entry-content'],
+      pick: ['.post-body', '.entry-content', 'article'],
+      clutter: ['.post-share-buttons', '.post-footer', '.post-header', '.comments',
+        '#comments', '.comment-form', '.blog-pager', '.related-posts']
+    },
+    {
+      name: 'new-york-times',
+      hosts: ['nytimes.com'],
+      markers: ['section[name="articleBody"]', '.StoryBodyCompanionColumn', '[data-testid="article-body"]'],
+      pick: ['[data-testid="article-body"]', 'section[name="articleBody"]', '.StoryBodyCompanionColumn'],
+      clutter: ['[data-testid="inline-message"]', '[data-testid="share-tools"]',
+        '[data-testid="article-footer"]', '[data-testid="newsletter-inline"]',
+        '.share-tools', '.related-links', '.inline-message', 'aside']
+    },
+    {
+      name: 'bbc',
+      hosts: ['bbc.com', 'bbc.co.uk'],
+      markers: ['[data-component="text-block"]', '[data-component="byline-block"]'],
+      pick: ['#main-content article', 'article'],
+      clutter: ['[data-component="ad-slot"]', '[data-component="share-tools"]',
+        '[data-component="related-links"]', '[data-component="links-block"]',
+        '[data-component="newsletter-inline-link-block"]', '[data-component="topic-list"]',
+        '[data-component="tag-list"]']
+    },
+    {
+      name: 'the-guardian',
+      hosts: ['theguardian.com'],
+      markers: ['.article-body-commercial-selector', '[data-guide="article-body"]'],
+      pick: ['.article-body-commercial-selector', '[data-guide="article-body"]', '#maincontent article'],
+      clutter: ['[data-component="ad-slot"]', '[data-component="newsletter"]',
+        '[data-component="share-box"]', '.submeta', '.element-rich-link']
+    },
+    {
+      name: 'cnn',
+      hosts: ['cnn.com'],
+      markers: ['.article__content', '.zn-body__paragraph'],
+      pick: ['.article__content', '.article-body', '[data-component-name="articleBody"]', 'article'],
+      clutter: ['.ad-slot', '.related-content', '.newsletter-signup', '.article__share',
+        '[data-component-name="share"]', '.zn-body__read-all']
+    },
+    {
+      name: 'npr',
+      hosts: ['npr.org'],
+      markers: ['#storytext', '.storytext'],
+      pick: ['#storytext', '.storytext', 'article'],
+      clutter: ['.bucketwrap.internals', '.share-tools', '.adwrap', '.newsletter',
+        '.story-tools']
+    },
+    {
+      name: 'ap-news',
+      hosts: ['apnews.com'],
+      markers: ['.RichTextStoryBody'],
+      pick: ['.RichTextStoryBody', 'article'],
+      clutter: ['.Page-actions', '.related-stories', '.trust-project', '.ad-container', '.newsletter']
+    },
+    {
+      name: 'reuters',
+      hosts: ['reuters.com'],
+      markers: ['[data-testid="ArticleBody"]', '[class*="article-body__content"]'],
+      pick: ['[data-testid="ArticleBody"]', '[class*="article-body__content"]', 'article'],
+      clutter: ['[data-testid="share-buttons"]', '[data-testid="article-related"]',
+        '[data-testid="newsletter"]', '.related-content', '.article-body__footer',
+        '[class*="ad-mount"]']
+    },
+    {
+      name: 'washington-post',
+      hosts: ['washingtonpost.com'],
+      pick: ['[data-testid="article-body"]', '.article-body', 'article'],
+      clutter: ['[data-testid="newsletter-inline"]', '[data-testid="share-tools"]',
+        '[data-testid="article-footer"]', '.article-body__footer', '.inline-newsletter']
+    },
+    {
+      name: 'yahoo-engadget',
+      hosts: ['engadget.com', 'yahoo.com', 'autoblog.com'],
+      markers: ['.caas-body'],
+      pick: ['.caas-body', 'article'],
+      clutter: ['.caas-share-buttons', '.caas-related', '.caas-read-more', '.caas-newsletter',
+        '.caas-xray']
+    },
+    {
+      name: 'ars-technica',
+      hosts: ['arstechnica.com'],
+      pick: ['.article-content', 'article'],
+      clutter: ['.ars-interlude-container', '.related-stories', '.share-links',
+        '.article-footer', '.newsletter-signup']
+    },
+    {
+      name: 'future-publishing',
+      hosts: ['tomsguide.com', 'tomshardware.com', 'techradar.com', 'pcgamer.com',
+        'gamesradar.com', 'windowscentral.com', 'androidcentral.com', 'imore.com',
+        'laptopmag.com', 'space.com', 'livescience.com', 'whathifi.com', 'creativebloq.com'],
+      markers: ['#article-body.text-copy', '.text-copy.bodyCopy'],
+      pick: ['#article-body.text-copy', '#article-body', '[data-testid="article-body"]',
+        '.article-body', '.text-copy.bodyCopy'],
+      clutter: ['[data-widget-type="related"]', '[data-widget-type="newsletter"]',
+        '.newsletter-signup', '.ad-unit', '[data-component="advertisement"]',
+        '.article-widget', '.related-widget', '.boxever', '.vanilla-ads',
+        '[data-testid="related"]']
+    },
+    {
+      name: 'ziff-davis',
+      hosts: ['pcmag.com', 'mashable.com', 'lifehacker.com', 'ign.com', 'extremetech.com'],
+      pick: ['.article-body', '[data-testid="article-body"]', '.article-content', 'article'],
+      clutter: ['.related-articles', '.newsletter-signup', '.ad-unit',
+        '[data-testid="related"]', '.article-footer', '.share-bar']
+    },
+    {
+      name: 'conde-nast',
+      hosts: ['wired.com', 'newyorker.com', 'vanityfair.com', 'gq.com', 'vogue.com',
+        'bonappetit.com', 'architecturaldigest.com', 'cntraveler.com'],
+      markers: ['[data-testid="BodyWrapper"]', '.body__inner-container'],
+      pick: ['[data-testid="BodyWrapper"]', '.body__inner-container', '[data-testid="article-body"]', '.article-body'],
+      clutter: ['.related-links', '[data-testid="newsletter-signup"]', '.share-tools',
+        '.article-footer', '.author-bio']
+    },
+    {
+      name: 'wikipedia',
+      hosts: ['wikipedia.org', 'wikimedia.org'],
+      markers: ['.mw-parser-output'],
+      pick: ['.mw-parser-output', '#mw-content-text'],
+      clutter: ['.mw-editsection', '.navbox', '.vertical-navbox', '.catlinks', '.printfooter',
+        '.mw-jump-link', '.mw-indicators', '.ambox', '.sistersitebox']
+    },
+    {
+      name: 'dev-to',
+      hosts: ['dev.to'],
+      pick: ['#article-body', '.article-body', 'article'],
+      clutter: ['.article-actions', '.article-author', '.article-footer', '.newsletter-cta',
+        '.comments', '.related-articles']
+    },
+    {
+      name: 'reddit',
+      hosts: ['reddit.com'],
+      markers: ['shreddit-post', '[slot="text-body"]'],
+      pick: ['[slot="text-body"]', '.md', 'shreddit-post'],
+      clutter: ['shreddit-comment', '.commentarea', '.promotedlink', 'faceplate-tracker']
+    },
+    {
+      name: 'major-news',
+      hosts: ['wsj.com', 'bloomberg.com', 'economist.com', 'ft.com', 'time.com', 'newsweek.com',
+        'forbes.com', 'fortune.com', 'businessinsider.com', 'insider.com', 'axios.com',
+        'politico.com', 'thehill.com', 'theatlantic.com', 'usatoday.com', 'latimes.com',
+        'bostonglobe.com', 'foxnews.com', 'nbcnews.com', 'cbsnews.com', 'abcnews.go.com',
+        'nationalgeographic.com', 'scientificamerican.com', 'smithsonianmag.com', 'britannica.com'],
+      pick: COMMON_ARTICLE_SELECTORS,
+      clutter: COMMON_CLUTTER_SELECTORS
+    }
+  ];
 
   const BYLINE_SELECTORS = [
     '[rel="author"]', '[itemprop="author"] [itemprop="name"]',
@@ -143,6 +398,79 @@
     });
   }
 
+  function documentHostname(doc) {
+    try {
+      return new URL(String((doc && doc.location && doc.location.href) || (doc && doc.baseURI) || '')).hostname;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function hostMatches(host, domain) {
+    const value = String(host || '').toLowerCase();
+    const wanted = String(domain || '').toLowerCase();
+    return value === wanted || value.endsWith('.' + wanted);
+  }
+
+  function matchesPattern(value, patterns) {
+    if (!value || !patterns) return false;
+    return patterns.some((pattern) => pattern.test(value));
+  }
+
+  function adapterHasHost(adapter, host) {
+    if (!host || !adapter.hosts) return false;
+    return adapter.hosts.some((domain) => hostMatches(host, domain));
+  }
+
+  function getSiteAdapter(doc) {
+    if (!doc || !doc.querySelector) return null;
+    const host = documentHostname(doc);
+    const siteName = metaContent(doc, 'meta[property="og:site_name"]');
+    const generator = metaContent(doc, 'meta[name="generator"]');
+
+    // Host-specific rules are the strongest match. Then use the site name and
+    // generator, and finally DOM markers so saved pages and tests without a URL
+    // still get source-aware cleanup.
+    for (let i = 0; i < SITE_ADAPTERS.length; i += 1) {
+      if (adapterHasHost(SITE_ADAPTERS[i], host)) return SITE_ADAPTERS[i];
+    }
+    for (let i = 0; i < SITE_ADAPTERS.length; i += 1) {
+      if (matchesPattern(siteName, SITE_ADAPTERS[i].siteNames)) return SITE_ADAPTERS[i];
+    }
+    for (let i = 0; i < SITE_ADAPTERS.length; i += 1) {
+      if (matchesPattern(generator, SITE_ADAPTERS[i].generators)) return SITE_ADAPTERS[i];
+    }
+    for (let i = 0; i < SITE_ADAPTERS.length; i += 1) {
+      const markers = SITE_ADAPTERS[i].markers || [];
+      for (let j = 0; j < markers.length; j += 1) {
+        if (doc.querySelector(markers[j])) return SITE_ADAPTERS[i];
+      }
+    }
+    return null;
+  }
+
+  function pickFromSelectors(root, selectors) {
+    if (!selectors) return null;
+    for (let i = 0; i < selectors.length; i += 1) {
+      const candidates = queryAll(root, selectors[i]);
+      for (let j = 0; j < candidates.length; j += 1) {
+        const el = candidates[j];
+        if (textLength(el) < MIN_TEXT_LENGTH) continue;
+        if (!el.querySelector('p, pre, blockquote')) continue;
+        if (linkDensity(el) > MAX_LINK_DENSITY) continue;
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function cleanWithAdapter(root, adapter) {
+    if (!adapter || !adapter.clutter) return;
+    adapter.clutter.forEach((selector) => {
+      queryAll(root, selector).forEach(removeElement);
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Extraction
   // ---------------------------------------------------------------------------
@@ -230,13 +558,146 @@
     });
   }
 
-  function cleanArticleElement(el) {
+  const LAZY_IMAGE_ATTRIBUTES = [
+    'data-src', 'data-lazy-src', 'data-original', 'data-url',
+    'data-hi-res-src', 'data-full-src', 'data-actualsrc'
+  ];
+  const LAZY_SRCSET_ATTRIBUTES = ['data-srcset', 'data-lazy-srcset'];
+
+  // Many sites keep the real image URL in a data attribute until the image
+  // scrolls into view. Copy it to the real attribute before sanitising so the
+  // reader does not drop the picture.
+  function normalizeMediaSources(root) {
+    queryAll(root, 'img, source').forEach((el) => {
+      const src = el.getAttribute('src') || '';
+      if (!src || /^data:/i.test(src)) {
+        for (let i = 0; i < LAZY_IMAGE_ATTRIBUTES.length; i += 1) {
+          const value = normalizeText(el.getAttribute(LAZY_IMAGE_ATTRIBUTES[i]));
+          if (value) {
+            el.setAttribute('src', value);
+            break;
+          }
+        }
+      }
+      if (!el.getAttribute('srcset')) {
+        for (let i = 0; i < LAZY_SRCSET_ATTRIBUTES.length; i += 1) {
+          const value = normalizeText(el.getAttribute(LAZY_SRCSET_ATTRIBUTES[i]));
+          if (value) {
+            el.setAttribute('srcset', value);
+            break;
+          }
+        }
+      }
+    });
+  }
+
+  function stripDuplicateTitle(root, title) {
+    const heading = root && root.querySelector ? root.querySelector('h1') : null;
+    if (!heading) return;
+    const headingText = normalizeText(heading.textContent).toLowerCase();
+    const titleText = normalizeText(title).toLowerCase();
+    if (!headingText || !titleText) return;
+    if (headingText === titleText || titleText.indexOf(headingText) === 0 || headingText.indexOf(titleText) === 0) {
+      removeElement(heading);
+    }
+  }
+
+  function cleanArticleElement(el, title) {
     stripClutter(el);
+    stripDuplicateTitle(el, title);
+    normalizeMediaSources(el);
     pruneEmpty(el);
     sanitize(el);
   }
 
-  function readByline(doc, candidate) {
+  const JSONLD_ARTICLE_TYPES = /article|blogposting|liveblogposting/i;
+
+  function jsonLdAuthor(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return normalizeText(value);
+    if (Array.isArray(value)) return value.map(jsonLdAuthor).filter(Boolean).join(', ');
+    if (typeof value === 'object') return normalizeText(value.name || value.alternateName || '');
+    return '';
+  }
+
+  function jsonLdImage(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return normalizeText(value);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) {
+        const image = jsonLdImage(value[i]);
+        if (image) return image;
+      }
+      return '';
+    }
+    if (typeof value === 'object') return jsonLdImage(value.url || value.contentUrl || value['@id']);
+    return '';
+  }
+
+  function jsonLdPublisher(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return normalizeText(value);
+    if (typeof value === 'object') return normalizeText(value.name || '');
+    return '';
+  }
+
+  function collectJsonLdArticles(node, records) {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      node.forEach((child) => collectJsonLdArticles(child, records));
+      return;
+    }
+    if (typeof node !== 'object') return;
+    if (Array.isArray(node['@graph'])) {
+      node['@graph'].forEach((child) => collectJsonLdArticles(child, records));
+    }
+    const types = Array.isArray(node['@type']) ? node['@type'].join(' ') : String(node['@type'] || '');
+    if (JSONLD_ARTICLE_TYPES.test(types)) records.push(node);
+    if (node.mainEntity && typeof node.mainEntity === 'object') {
+      collectJsonLdArticles(node.mainEntity, records);
+    }
+  }
+
+  // JSON-LD is a useful fallback for sites that render the story with scripts
+  // or that put metadata there but leave the server HTML thin.
+  function readJsonLdMeta(doc) {
+    const records = [];
+    queryAll(doc, 'script[type="application/ld+json"]').forEach((script) => {
+      const raw = script.textContent || '';
+      if (!raw.trim()) return;
+      try {
+        collectJsonLdArticles(JSON.parse(raw), records);
+      } catch (e) {}
+    });
+    const result = { headline: '', author: '', published: '', image: '', articleBody: '', siteName: '' };
+    records.forEach((record) => {
+      if (!result.headline) result.headline = normalizeText(record.headline || record.name || '');
+      if (!result.author) result.author = jsonLdAuthor(record.author || record.creator);
+      if (!result.published) result.published = normalizeText(record.datePublished || '');
+      if (!result.image) result.image = jsonLdImage(record.image || record.thumbnailUrl);
+      if (!result.articleBody && typeof record.articleBody === 'string') {
+        result.articleBody = record.articleBody;
+      }
+      if (!result.siteName) result.siteName = jsonLdPublisher(record.publisher);
+    });
+    return result;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function htmlFromPlainText(value) {
+    return String(value == null ? '' : value).trim().split(/\n+/).map((block) => block.trim())
+      .filter(Boolean).map((block) => '<p>' + escapeHtml(block) + '</p>').join('');
+  }
+
+  function readByline(doc, candidate, jsonLd) {
     const sources = [];
     if (candidate) {
       BYLINE_SELECTORS.forEach((selector) => {
@@ -250,6 +711,7 @@
       const meta = metaContent(doc, 'meta[name="author"]');
       if (meta) sources.push(meta);
     }
+    if (jsonLd && jsonLd.author) sources.push(jsonLd.author);
     for (let i = 0; i < sources.length; i += 1) {
       const value = sources[i].replace(/^by\s+/i, '').trim();
       if (value && value.length <= 120) return value;
@@ -257,12 +719,13 @@
     return '';
   }
 
-  function readPublished(doc) {
+  function readPublished(doc, jsonLd) {
     if (!doc) return '';
     const meta = metaContent(doc, 'meta[property="article:published_time"]')
       || metaContent(doc, 'meta[name="date"]')
       || metaContent(doc, 'meta[itemprop="datePublished"]');
     if (meta) return meta;
+    if (jsonLd && jsonLd.published) return jsonLd.published;
     const time = doc.querySelector('article time[datetime], time[datetime]');
     return time ? normalizeText(time.getAttribute('datetime') || time.textContent) : '';
   }
@@ -276,13 +739,14 @@
     return title.replace(new RegExp('\\s*[|—\\-–]\\s*' + escaped + '\\s*$', 'i'), '').trim() || title;
   }
 
-  function readTitle(doc, candidate) {
+  function readTitle(doc, candidate, jsonLd) {
     const candidates = [];
     candidates.push(metaContent(doc, 'meta[property="og:title"]'));
     candidates.push(metaContent(doc, 'meta[name="twitter:title"]'));
     const h1 = doc && doc.querySelector ? doc.querySelector('article h1, main h1, h1') : null;
     if (h1) candidates.push(normalizeText(h1.textContent));
-    if (doc && doc.title) candidates.push(stripSiteSuffix(normalizeText(doc.title), readSiteName(doc)));
+    if (jsonLd && jsonLd.headline) candidates.push(jsonLd.headline);
+    if (doc && doc.title) candidates.push(stripSiteSuffix(normalizeText(doc.title), readSiteName(doc, jsonLd)));
     if (candidate) {
       // Last resort: a heading inside the extracted container.
       const heading = candidate.querySelector('h1, h2');
@@ -294,15 +758,12 @@
     return '';
   }
 
-  function readSiteName(doc) {
+  function readSiteName(doc, jsonLd) {
     const site = metaContent(doc, 'meta[property="og:site_name"]');
     if (site) return site;
-    try {
-      const host = new URL(String((doc && doc.location && doc.location.href) || (doc && doc.baseURI) || '')).hostname;
-      return host ? host.replace(/^www\./i, '') : '';
-    } catch (e) {
-      return '';
-    }
+    if (jsonLd && jsonLd.siteName) return jsonLd.siteName;
+    const host = documentHostname(doc);
+    return host ? host.replace(/^www\./i, '') : '';
   }
 
   function countWords(text) {
@@ -339,34 +800,55 @@
       return null;
     }
     const bylineSource = doc.querySelector('article') || doc.body;
+    const jsonLd = readJsonLdMeta(doc);
 
     // Metadata is read from the live document: cleaning the clone removes the
     // byline and headings inside page furniture.
-    const title = readTitle(doc, bylineSource);
-    const byline = readByline(doc, bylineSource);
-    const published = readPublished(doc);
-    const siteName = readSiteName(doc);
+    const title = readTitle(doc, bylineSource, jsonLd);
+    const byline = readByline(doc, bylineSource, jsonLd);
+    const published = readPublished(doc, jsonLd);
+    const siteName = readSiteName(doc, jsonLd);
     const metaImage = metaContent(doc, 'meta[property="og:image"]')
-      || metaContent(doc, 'meta[name="twitter:image"]');
+      || metaContent(doc, 'meta[name="twitter:image"]')
+      || jsonLd.image;
 
     stripClutter(body);
+    const siteAdapter = getSiteAdapter(doc);
+    if (siteAdapter) cleanWithAdapter(body, siteAdapter);
 
-    const candidate = pickArticleElement(body);
-    if (!candidate) return null;
+    let candidate = (siteAdapter && pickFromSelectors(body, siteAdapter.pick)) || pickArticleElement(body);
+    let contentHtml = '';
+    let text = '';
+    let firstImage = null;
 
-    cleanArticleElement(candidate);
+    if (candidate) {
+      cleanArticleElement(candidate, title);
+      contentHtml = candidate.innerHTML || '';
+      text = normalizeText(candidate.textContent);
+      firstImage = candidate.querySelector('img[src]');
+    }
 
-    const contentHtml = candidate.innerHTML || '';
-    const text = normalizeText(candidate.textContent);
-    if (text.length < MIN_TEXT_LENGTH || !normalizeText(candidate.innerHTML)) return null;
+    // Some sources ship only a small server-rendered shell and put the full
+    // story in JSON-LD. Use that text when the DOM has no usable article.
+    if ((!contentHtml || text.length < MIN_TEXT_LENGTH || !normalizeText(contentHtml)) && jsonLd.articleBody) {
+      const fallbackText = normalizeText(jsonLd.articleBody);
+      if (fallbackText.length >= MIN_TEXT_LENGTH) {
+        contentHtml = htmlFromPlainText(jsonLd.articleBody);
+        text = fallbackText;
+        firstImage = null;
+        candidate = null;
+      }
+    }
 
-    const firstImage = candidate.querySelector('img[src]');
+    if (!contentHtml || text.length < MIN_TEXT_LENGTH || !normalizeText(contentHtml)) return null;
+
     const leadImage = firstImage ? firstImage.getAttribute('src') : metaImage;
     const leadImageInContent = !!firstImage;
+    const heading = candidate ? candidate.querySelector('h1, h2') : null;
 
     const words = countWords(text);
     return {
-      title: title || normalizeText(candidate.querySelector('h1, h2') && candidate.querySelector('h1, h2').textContent) || 'Untitled',
+      title: title || normalizeText(heading && heading.textContent) || 'Untitled',
       byline,
       published,
       siteName,
