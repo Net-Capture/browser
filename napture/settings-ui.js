@@ -235,6 +235,7 @@ function getDefaultSettings() {
     // 1. Appearance & Features
     dynamicBackground: true,
     customBackgroundRules: '[]',
+    developerModeSites: {},
     forceDarkMode: false,
     defaultZoom: '100',
     folderHoverOpen: false,

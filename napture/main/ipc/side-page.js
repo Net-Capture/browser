@@ -4,11 +4,13 @@
 // tracking, shortcuts), and closing it only hides the live view. Opening the
 // same Custom Link again shows the page exactly as it was, without reloading.
 const { closeWebContents } = require('../web-contents-teardown');
+const { normalizeDevToolsPanel, selectDevToolsPanel } = require('../devtools-panel');
 
 module.exports = function registerSidePageIpc(deps) {
   const {
     ipcMain,
     BrowserWindow,
+    WebContentsView,
     getWindowFromWebContents,
     getWindowState,
     getPooledView,
@@ -350,17 +352,242 @@ module.exports = function registerSidePageIpc(deps) {
     }
     try { view.setBounds(bounds); } catch (e) {}
     setViewBackgroundThrottled(view, false);
-    sendSidePageState(win, record);
+    if (record.kind !== 'devtools') sendSidePageState(win, record);
     return true;
+  }
+
+  // DevTools side page: DevTools renders into its own WebContentsView and is
+  // shown in the same docked pane as a Custom Link side page. Electron ignores
+  // a custom DevTools host while its own DevTools window exists, so any older
+  // window is closed first. A DevTools host cannot be reused after it navigates;
+  // closing the pane destroys it and the next open creates a fresh one.
+  function normalizeInspectPoint(point) {
+    if (!point || typeof point !== 'object') return null;
+    const x = Math.round(Number(point.x));
+    const y = Math.round(Number(point.y));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x: x, y: y };
+  }
+
+  function findDevToolsTarget(state, data) {
+    if (!state) return null;
+    const candidateIds = [];
+    if (data && typeof data.tabId === 'string' && data.tabId) candidateIds.push(data.tabId);
+    if (state.activeTabId && candidateIds.indexOf(state.activeTabId) === -1) candidateIds.push(state.activeTabId);
+    for (const tabId of candidateIds) {
+      const view = tabViews.get(tabId);
+      if (view && view.webContents && !view.webContents.isDestroyed()) {
+        return { tabId: tabId, contents: view.webContents };
+      }
+    }
+    return null;
+  }
+
+  function applyDevToolsInspectPoint(record) {
+    if (!record || !record.inspectPoint) return;
+    const point = record.inspectPoint;
+    const contents = record.targetContents;
+    record.inspectPoint = null;
+    if (!contents || contents.isDestroyed()) return;
+    try {
+      if (typeof contents.inspectElement === 'function') contents.inspectElement(point.x, point.y);
+    } catch (e) {}
+  }
+
+  function selectDevToolsRecordPanel(record) {
+    if (!record || record.closed || record.closing) return;
+    const contents = record.targetContents;
+    if (!contents || contents.isDestroyed()) return;
+    selectDevToolsPanel(contents, record.panel);
+    applyDevToolsInspectPoint(record);
+  }
+
+  function detachDevToolsRecord(win, state, record, options = {}) {
+    if (!record || record.kind !== 'devtools' || record.closed) return;
+    record.closed = true;
+    record.closing = true;
+    const target = record.targetContents;
+    if (target && !target.isDestroyed()) {
+      try {
+        if (record.handleDevToolsClosed) target.removeListener('devtools-closed', record.handleDevToolsClosed);
+      } catch (e) {}
+      try {
+        if (record.handleTargetDestroyed) target.removeListener('destroyed', record.handleTargetDestroyed);
+      } catch (e) {}
+      if (options.closeTargetDevTools !== false) {
+        try {
+          if (typeof target.isDevToolsOpened !== 'function' || target.isDevToolsOpened()) {
+            target.closeDevTools();
+          }
+        } catch (e) {}
+      }
+    }
+    if (state) {
+      if (state.sidePage === record) state.sidePage = null;
+      if (state.sidePages) state.sidePages.delete(record.key);
+    }
+    const view = record.view;
+    try {
+      if (win && !win.isDestroyed() && view && win.contentView && win.contentView.children.includes(view)) {
+        win.contentView.removeChildView(view);
+      }
+    } catch (e) {}
+    try {
+      if (view && view.webContents && !view.webContents.isDestroyed()) closeWebContents(view.webContents);
+    } catch (e) {}
+  }
+
+  function notifyDevToolsSidePageClosed(win, state, record) {
+    const wasActive = !!(state && state.sidePage === record);
+    detachDevToolsRecord(win, state, record, { closeTargetDevTools: false });
+    if (wasActive && win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+      try { win.webContents.send('side-page-closed'); } catch (e) {}
+    }
+  }
+
+  function createDevToolsRecord(win, state, target, data) {
+    if (typeof WebContentsView !== 'function') return null;
+    let view;
+    try {
+      view = new WebContentsView({
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false
+        }
+      });
+    } catch (e) {
+      return null;
+    }
+    // Match the 12px rounded card frame drawn by the renderer (1px border).
+    if (typeof view.setBorderRadius === 'function') {
+      try { view.setBorderRadius(11); } catch (e) {}
+    }
+    const record = {
+      kind: 'devtools',
+      key: 'devtools',
+      tabId: null,
+      targetTabId: target.tabId,
+      targetContents: target.contents,
+      view: view,
+      panel: normalizeDevToolsPanel(data.panel),
+      inspectPoint: normalizeInspectPoint(data.inspectPoint),
+      side: data.side === 'left' ? 'left' : 'right',
+      widgetId: null,
+      visible: false,
+      bounds: normalizeBounds(data.bounds),
+      closed: false,
+      closing: false
+    };
+    record.handleDevToolsClosed = () => notifyDevToolsSidePageClosed(win, state, record);
+    record.handleTargetDestroyed = () => notifyDevToolsSidePageClosed(win, state, record);
+    return record;
+  }
+
+  function attachDevToolsHost(record) {
+    if (!record || record.closed) return false;
+    const contents = record.targetContents;
+    const view = record.view;
+    if (!contents || contents.isDestroyed() || !isViewAlive(view)) return false;
+    record.closing = false;
+    record.closed = false;
+    try {
+      if (typeof contents.isDevToolsOpened === 'function' && contents.isDevToolsOpened()) {
+        contents.closeDevTools();
+      }
+    } catch (e) {}
+    const onOpened = () => {
+      if (record.closed || record.closing) return;
+      setTimeout(() => selectDevToolsRecordPanel(record), 0);
+    };
+    try {
+      if (typeof contents.once === 'function') {
+        contents.once('devtools-closed', record.handleDevToolsClosed);
+        contents.once('destroyed', record.handleTargetDestroyed);
+        contents.once('devtools-opened', onOpened);
+      }
+      contents.setDevToolsWebContents(view.webContents);
+      contents.openDevTools({ mode: 'detach', activate: false });
+    } catch (e) {
+      try { if (record.handleDevToolsClosed) contents.removeListener('devtools-closed', record.handleDevToolsClosed); } catch (err) {}
+      try { if (record.handleTargetDestroyed) contents.removeListener('destroyed', record.handleTargetDestroyed); } catch (err) {}
+      try { if (typeof contents.removeListener === 'function') contents.removeListener('devtools-opened', onOpened); } catch (err) {}
+      return false;
+    }
+    // The DevTools frontend may still be loading after openDevTools. Try once
+    // more when its document is ready and shortly afterwards.
+    try {
+      const devTools = contents.devToolsWebContents;
+      if (devTools && typeof devTools.once === 'function') {
+        devTools.once('did-finish-load', () => {
+          if (record.closed || record.closing) return;
+          setTimeout(() => selectDevToolsRecordPanel(record), 0);
+        });
+      }
+    } catch (e) {}
+    setTimeout(() => selectDevToolsRecordPanel(record), 150);
+    return true;
+  }
+
+  function showDevToolsSidePage(win, state, data) {
+    const pages = getSidePages(state);
+    const target = findDevToolsTarget(state, data);
+    if (!target) return;
+    const key = 'devtools';
+    let record = pages.get(key);
+    if (record && (record.kind !== 'devtools' || record.targetContents !== target.contents || !isViewAlive(record.view))) {
+      detachDevToolsRecord(win, state, record, { closeTargetDevTools: true });
+      pages.delete(key);
+      record = null;
+    }
+
+    // Only one side page shows at once. Other custom-link pages stay alive.
+    for (const other of pages.values()) {
+      if (other !== record && other.visible) parkRecord(win, other);
+    }
+    if (state.sidePage && state.sidePage !== record) {
+      parkRecord(win, state.sidePage);
+      state.sidePage = null;
+    }
+
+    if (!record) {
+      record = createDevToolsRecord(win, state, target, data);
+      if (!record) return;
+      pages.set(key, record);
+      const shown = showRecord(win, state, record, data);
+      if (!shown) {
+        detachDevToolsRecord(win, state, record, { closeTargetDevTools: false });
+        return;
+      }
+      if (!attachDevToolsHost(record)) {
+        detachDevToolsRecord(win, state, record, { closeTargetDevTools: false });
+        if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+          try { win.webContents.send('side-page-closed'); } catch (e) {}
+        }
+        return;
+      }
+      try { record.view.webContents.focus(); } catch (e) {}
+      return;
+    }
+
+    record.panel = normalizeDevToolsPanel(data.panel);
+    if (data.inspectPoint) record.inspectPoint = normalizeInspectPoint(data.inspectPoint);
+    showRecord(win, state, record, data);
+    selectDevToolsRecordPanel(record);
+    try { record.view.webContents.focus(); } catch (e) {}
   }
 
   function openSidePage(win, payload) {
     if (!win || win.isDestroyed()) return;
     const data = payload && typeof payload === 'object' ? payload : {};
-    const url = typeof data.url === 'string' ? data.url.trim() : '';
-    if (!url) return;
     const state = getWindowState(win);
     if (!state) return;
+    if (data.kind === 'devtools') {
+      showDevToolsSidePage(win, state, data);
+      return;
+    }
+    const url = typeof data.url === 'string' ? data.url.trim() : '';
+    if (!url) return;
     const pages = getSidePages(state);
     const key = data.widgetId ? ('widget:' + String(data.widgetId)) : ('url:' + url);
 
@@ -418,7 +645,11 @@ module.exports = function registerSidePageIpc(deps) {
     if (!state || !state.sidePage) return;
     const record = state.sidePage;
     state.sidePage = null;
-    parkRecord(win, record);
+    if (record.kind === 'devtools') {
+      detachDevToolsRecord(win, state, record, { closeTargetDevTools: true });
+    } else {
+      parkRecord(win, record);
+    }
     // Hand the keyboard back to the page behind the side page.
     try {
       const activeView = state.activeTabId ? tabViews.get(state.activeTabId) : null;
@@ -458,7 +689,7 @@ module.exports = function registerSidePageIpc(deps) {
     if (!win || win.isDestroyed()) return null;
     const state = getWindowState(win);
     const record = state && state.sidePage;
-    if (!record || !isViewAlive(record.view)) return null;
+    if (!record || record.kind === 'devtools' || !isViewAlive(record.view)) return null;
     return { win: win, record: record };
   }
 

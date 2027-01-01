@@ -46,6 +46,7 @@ module.exports = function registerSettingsIpc(deps) {
       theme: 'dark',
       dynamicBackground: true,
       customBackgroundRules: '[]',
+      developerModeSites: {},
       forceDarkMode: false,
       roundedCorners: true,
       enableAnimations: true,

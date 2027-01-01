@@ -422,6 +422,13 @@ function setupLinkbarOverlay(container, meta) {
       sendMenuAction('linkbar-permission-menu', badge)(e);
     });
   }
+  bar.querySelectorAll('#developer-toolbar [data-dev-action]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerAction('linkbar-dev-action', { action: btn.getAttribute('data-dev-action') });
+    });
+  });
 }
 
 /**

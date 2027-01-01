@@ -273,6 +273,14 @@
     #popup-container.linkbar-popup-overlay #address-container:hover {
       background-color: var(--bg-darkest, #171720);
     }
+    #popup-container.linkbar-popup-overlay #address-container.developer-mode,
+    #popup-container.linkbar-popup-overlay #address-container.developer-mode:hover,
+    body.light-theme #popup-container.linkbar-popup-overlay #address-container.developer-mode {
+      background-color: color-mix(in srgb, var(--accent, #7f8cff) 30%, #1c1c1e);
+      background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, #f7f6fb 6%, transparent) 12px 24px);
+      border-color: color-mix(in srgb, #f7f6fb 16%, transparent);
+      color: #f7f6fb;
+    }
     #popup-container.linkbar-popup-overlay #address-container.is-editing,
     #popup-container.linkbar-popup-overlay #address-container:focus-within {
       border-color: var(--accent, #818cf8);

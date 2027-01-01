@@ -1,6 +1,8 @@
-// Three-dot page menu IPC: color picking, inspect, view-source, save-as and
-// reader mode. The page target resolution and overlay/window helpers stay in
-// the main process and are injected.
+// Three-dot page menu IPC: color picking, inspect, view-source, save-as,
+// developer DevTools panels and reader mode. The page target resolution and
+// overlay/window helpers stay in the main process and are injected.
+const { normalizeDevToolsPanel } = require('../devtools-panel');
+
 module.exports = function registerPageActionsIpc(deps) {
   const {
     ipcMain,
@@ -83,20 +85,34 @@ module.exports = function registerPageActionsIpc(deps) {
     hidePageColorPicker(win, state);
   });
 
-  ipcMain.handle('inspect-active-tab', (event) => {
-    const target = getPageActionTarget(event);
-    if (!target) return false;
+  // DevTools opens in the side pane, never in its own window. The renderer
+  // owns the pane frame and asks the side-page IPC to fill it with DevTools;
+  // this handler only tells the window renderer which panel to show.
+  function requestDevToolsSidePage(target, panel, extra) {
+    if (!target || !target.win || target.win.isDestroyed() || !target.win.webContents) return false;
     try {
-      const contents = target.view.webContents;
-      if (typeof contents.isDevToolsOpened === 'function' && contents.isDevToolsOpened()) {
-        contents.focus();
-        return true;
-      }
-      contents.openDevTools({ mode: 'detach' });
+      target.win.webContents.send('request-devtools-side-page', {
+        panel: normalizeDevToolsPanel(panel),
+        tabId: target.state && target.state.activeTabId ? target.state.activeTabId : null,
+        ...(extra || {})
+      });
       return true;
     } catch (e) {
       return false;
     }
+  }
+
+  ipcMain.handle('inspect-active-tab', (event) => {
+    const target = getPageActionTarget(event);
+    if (!target) return false;
+    return requestDevToolsSidePage(target, 'elements');
+  });
+
+  ipcMain.handle('open-active-tab-devtools', (event, panel) => {
+    const target = getPageActionTarget(event);
+    if (!target) return false;
+    const name = panel && typeof panel === 'object' ? panel.panel : panel;
+    return requestDevToolsSidePage(target, name);
   });
 
   ipcMain.handle('page-actions-view-source', (event) => {

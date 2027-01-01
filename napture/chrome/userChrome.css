@@ -7310,6 +7310,152 @@ html.nb-alpha-blur .panel-widget-config {
   display: none;
 }
 
+/* Developer mode (like Zen's developer toolbar): a local development page
+   turns the link bar into a dark, diagonally striped surface and adds the
+   developer shortcut icons. The lock-badge menu can turn it on or off for any
+   site; localhost, 127.0.0.1, 0.0.0.0 and ::1 turn it on by default. */
+#address-container.developer-mode,
+body.has-light-theme #address-container.developer-mode {
+  background-color: color-mix(in srgb, var(--accent) 30%, var(--nb-slate-750));
+  background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, currentColor 6%, transparent) 12px 24px);
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+  color: var(--nb-white);
+}
+
+#address-container.developer-mode:hover,
+body.has-light-theme #address-container.developer-mode:hover {
+  background-color: color-mix(in srgb, var(--accent) 34%, var(--nb-slate-750));
+  background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, currentColor 6%, transparent) 12px 24px);
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+#address-container.developer-mode:focus-within,
+#address-container.developer-mode.is-editing,
+body.has-light-theme #address-container.developer-mode:focus-within,
+body.has-light-theme #address-container.developer-mode.is-editing {
+  background-color: color-mix(in srgb, var(--accent) 38%, var(--nb-slate-750));
+  background-image: repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, currentColor 6%, transparent) 12px 24px);
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+#address-container.developer-mode .address-display .url-domain {
+  color: color-mix(in srgb, currentColor 70%, transparent);
+}
+
+#address-container.developer-mode .address-display .url-name,
+#address-container.developer-mode #address-input {
+  color: var(--nb-white);
+}
+
+#address-container.developer-mode #address-input::placeholder {
+  color: color-mix(in srgb, var(--nb-white) 65%, transparent);
+}
+
+.developer-toolbar {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding-left: 5px;
+  margin-left: 2px;
+  border-left: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  -webkit-app-region: no-drag !important;
+}
+
+#address-container.developer-mode .developer-toolbar {
+  display: flex;
+}
+
+.developer-toolbar.hidden {
+  display: none !important;
+}
+
+.developer-toolbar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.82;
+  cursor: pointer;
+  -webkit-app-region: no-drag !important;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.developer-toolbar-btn:hover {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  opacity: 1;
+}
+
+.developer-toolbar-btn:active {
+  background-color: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.developer-toolbar-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 60%, transparent);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.developer-toolbar-btn[data-dev-action="console"] {
+  margin-left: 5px;
+}
+
+.developer-toolbar-btn[data-dev-action="console"]::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 5px;
+  bottom: 5px;
+  width: 1px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+/* Fold the developer shortcuts into the link bar's width, like Zen does for
+   its developer toolbar: secondary tools drop first, Inspect stays. */
+@container linkbar (max-width: 520px) {
+  .developer-toolbar-btn[data-dev-action="copy"],
+  .developer-toolbar-btn[data-dev-action="network"] {
+    display: none;
+  }
+}
+
+@container linkbar (max-width: 420px) {
+  .developer-toolbar-btn[data-dev-action="source"],
+  .developer-toolbar-btn[data-dev-action="reload"] {
+    display: none;
+  }
+}
+
+@container linkbar (max-width: 340px) {
+  .developer-toolbar-btn[data-dev-action="console"] {
+    display: none;
+  }
+}
+
+.chrome-panel #developer-toolbar {
+  gap: calc(2px * var(--panel-scale, 1));
+}
+
+.chrome-panel .developer-toolbar-btn {
+  width: calc(24px * var(--panel-scale, 1));
+  height: calc(24px * var(--panel-scale, 1));
+  border-radius: calc(6px * var(--panel-scale, 1));
+}
+
+.chrome-panel .developer-toolbar-btn svg {
+  width: max(9px, calc(14px * var(--panel-scale, 1)));
+  height: max(9px, calc(14px * var(--panel-scale, 1)));
+}
+
 /* Blocked-permission badges at the right edge of the link bar.
    Each badge slides in with its name, then the name slides into the icon while
    a slash draws across it; the compact slashed icon stays for as long as the
@@ -9131,6 +9277,18 @@ body.is-resizing-side-page .side-page-body {
 
 .side-page.hidden {
   display: none;
+}
+
+/* DevTools side page: the pane shows DevTools, so web navigation buttons have
+   no meaning. Only the close button stays in the header toolbar. */
+.side-page--devtools #side-page-back,
+.side-page--devtools #side-page-forward,
+.side-page--devtools #side-page-reload {
+  display: none;
+}
+
+.side-page-close-btn {
+  color: inherit;
 }
 
 .side-page--left {
