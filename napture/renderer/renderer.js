@@ -212,6 +212,7 @@ let currentSettings = {
   showHomeBtn: true,
   homeUrl: 'napture://welcome',
   dynamicBackground: true,
+  developerModeSites: {},
   forceDarkMode: false,
   folderHoverOpen: false,
   openFolderInMenu: false,
@@ -477,13 +478,21 @@ function applySettingsToUI() {
       if (typeof updateAddressBarDisplay === 'function') {
         updateAddressBarDisplay(activeTab.url, activeTab.title);
       }
+      if (typeof updateDeveloperMode === 'function') {
+        updateDeveloperMode(activeTab.url);
+      }
       if (typeof applyThemeColor === 'function') {
         applyTintForTab(activeTab);
       }
-    } else if (typeof applyThemeColor === 'function') {
-      lastPageThemeColor = null;
-      chromeUsesMaterial = true;
-      applyThemeColor(null);
+    } else {
+      if (typeof updateDeveloperMode === 'function') {
+        updateDeveloperMode('');
+      }
+      if (typeof applyThemeColor === 'function') {
+        lastPageThemeColor = null;
+        chromeUsesMaterial = true;
+        applyThemeColor(null);
+      }
     }
   }
 }
@@ -1077,6 +1086,9 @@ function ensureSidePageElement() {
         '<button type="button" class="side-page-toolbar-btn" id="side-page-reload" title="Reload Page" aria-label="Reload Page" data-i18n-title="reload_page" data-i18n-aria-label="reload_page">' +
           '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"></path></svg>' +
         '</button>' +
+        '<button type="button" class="side-page-toolbar-btn side-page-close-btn" id="side-page-close" title="Close" aria-label="Close" data-i18n-title="close" data-i18n-aria-label="close">' +
+          '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' +
+        '</button>' +
       '</div>' +
     '</div>' +
     '<div class="side-page-body" id="side-page-body"></div>' +
@@ -1102,6 +1114,12 @@ function ensureSidePageElement() {
     event.preventDefault();
     event.stopPropagation();
     if (window.naptureAPI && typeof window.naptureAPI.sidePageReload === 'function') window.naptureAPI.sidePageReload();
+  });
+  const closeBtn = page.querySelector('#side-page-close');
+  if (closeBtn) closeBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    closeSidePage();
   });
   const resizer = page.querySelector('#side-page-resizer');
   if (resizer) bindSidePageResizer(page, resizer);
@@ -1261,21 +1279,31 @@ function updateSidePageNavState(state) {
 }
 
 function openSidePage(options) {
-  if (!options || !options.url) return;
+  if (!options) return;
+  const isDevTools = options.kind === 'devtools';
+  if (!isDevTools && !options.url) return;
+  const panel = isDevTools
+    ? (options.panel === 'console' || options.panel === 'network' ? options.panel : 'elements')
+    : null;
+  const sidePageUrl = isDevTools ? ('devtools://' + panel) : options.url;
   const side = options.side === 'left' ? 'left' : 'right';
   readSidePageWidthSetting();
   const page = ensureSidePageElement();
   page.classList.remove('hidden');
+  page.classList.toggle('side-page--devtools', isDevTools);
   page.classList.toggle('side-page--left', side === 'left');
   page.classList.toggle('side-page--right', side !== 'left');
   page.dataset.side = side;
   applySidePageWidth(page);
   updateSidePageNavState({ canGoBack: false, canGoForward: false });
   const body = page.querySelector('.side-page-body');
-  if (body) body.dataset.url = options.url;
+  if (body) body.dataset.url = sidePageUrl;
   activeSidePage = {
+    kind: isDevTools ? 'devtools' : 'page',
+    panel: panel,
+    tabId: options.tabId || null,
     widgetId: options.widgetId || null,
-    url: options.url,
+    url: sidePageUrl,
     side: side,
     title: options.title || '',
     requestMobileSite: options.requestMobileSite !== false
@@ -1301,19 +1329,48 @@ function openSidePage(options) {
     }
   }
   if (window.naptureAPI && window.naptureAPI.openSidePage) {
-    window.naptureAPI.openSidePage({
-      url: options.url,
+    const payload = {
       side: side,
       widgetId: activeSidePage.widgetId,
       title: activeSidePage.title,
       requestMobileSite: activeSidePage.requestMobileSite,
       bounds: initialBounds
-    });
+    };
+    if (isDevTools) {
+      payload.kind = 'devtools';
+      payload.panel = panel;
+      if (activeSidePage.tabId) payload.tabId = activeSidePage.tabId;
+      if (options.inspectPoint && Number.isFinite(Number(options.inspectPoint.x)) && Number.isFinite(Number(options.inspectPoint.y))) {
+        payload.inspectPoint = { x: Number(options.inspectPoint.x), y: Number(options.inspectPoint.y) };
+      }
+    } else {
+      payload.url = options.url;
+    }
+    window.naptureAPI.openSidePage(payload);
   }
   syncSideLinkButtons();
   if (currentSidePagePageBounds()) syncSidePageBounds();
   sendViewResize();
   scheduleSidePageBounds();
+}
+
+function openDevToolsSidePage(panel, options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const name = panel === 'console' || panel === 'network' ? panel : 'elements';
+  const activeTab = typeof tabs !== 'undefined' && Array.isArray(tabs)
+    ? tabs.find((tab) => tab.id === activeTabId)
+    : null;
+  if (!activeTab) return false;
+  const reuse = !!(activeSidePage && activeSidePage.kind === 'devtools' && activeSidePage.tabId === activeTab.id);
+  openSidePage({
+    kind: 'devtools',
+    panel: name,
+    tabId: activeTab.id,
+    side: reuse ? activeSidePage.side : 'right',
+    title: opts.title || '',
+    inspectPoint: opts.inspectPoint || null
+  });
+  return true;
 }
 
 function closeSidePage(options) {
@@ -1374,6 +1431,24 @@ if (window.naptureAPI && typeof window.naptureAPI.onSidePageState === 'function'
     if (!activeSidePage || !state) return;
     if (activeSidePage.widgetId && state.widgetId && state.widgetId !== activeSidePage.widgetId) return;
     updateSidePageNavState(state);
+  });
+}
+
+if (window.naptureAPI && typeof window.naptureAPI.onRequestDevToolsSidePage === 'function') {
+  window.naptureAPI.onRequestDevToolsSidePage((data) => {
+    if (!data || typeof data !== 'object') return;
+    if (data.toggle) {
+      if (activeSidePage && activeSidePage.kind === 'devtools') {
+        closeSidePage();
+        return;
+      }
+      openDevToolsSidePage(data.panel || 'elements');
+      return;
+    }
+    openDevToolsSidePage(data.panel || 'elements', {
+      inspectPoint: data.inspectPoint || null,
+      title: data.title || ''
+    });
   });
 }
 
@@ -3292,6 +3367,7 @@ function updateHeaderVisibility(url) {
   refreshSitePermissions();
   refreshAdblockSiteState();
   refreshBlockAiSiteState();
+  updateDeveloperMode(url);
 }
 
 // The three-dot page menu only makes sense for a real page, not the new-tab
@@ -3302,6 +3378,69 @@ function updatePageActionsButton(url) {
   const canUse = !!url && !isWelcomeUrl(url) && !isInternalUrl(url);
   btn.classList.toggle('hidden', !canUse);
   scheduleZoomBadgeFit();
+}
+
+// Developer mode, like Zen's developer toolbar: local development addresses
+// (localhost, 127.0.0.1, 0.0.0.0 and ::1) turn the link bar into the striped
+// developer toolbar automatically. Every other site can switch it on or off
+// from the lock-badge menu; those choices live in `developerModeSites`.
+function readDeveloperModeSites() {
+  const api = window.NaptureDeveloperMode;
+  if (!api || typeof api.normalizeSitePrefs !== 'function') return {};
+  return api.normalizeSitePrefs(currentSettings ? currentSettings.developerModeSites : null);
+}
+
+function isDeveloperModeActiveForUrl(url) {
+  const api = window.NaptureDeveloperMode;
+  if (!api || typeof api.isDeveloperModeEnabled !== 'function') return false;
+  if (!url || isWelcomeUrl(url) || isInternalUrl(url)) return false;
+  return api.isDeveloperModeEnabled(url, readDeveloperModeSites());
+}
+
+function updateDeveloperMode(url) {
+  const bar = document.getElementById('address-container');
+  const toolbar = document.getElementById('developer-toolbar');
+  const active = isDeveloperModeActiveForUrl(url);
+  if (bar) {
+    bar.classList.toggle('developer-mode', active);
+    if (active) bar.setAttribute('data-developer-mode', 'true');
+    else bar.removeAttribute('data-developer-mode');
+  }
+  if (toolbar) toolbar.classList.toggle('hidden', !active);
+  if (document.body) document.body.classList.toggle('developer-mode', active);
+  if (typeof scheduleZoomBadgeFit === 'function') scheduleZoomBadgeFit();
+}
+
+function toggleDeveloperModeForActiveTab() {
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const api = window.NaptureDeveloperMode;
+  if (!activeTab || !api || typeof api.hostFromUrl !== 'function' || !api.hostFromUrl(activeTab.url)) return;
+  const next = !isDeveloperModeActiveForUrl(activeTab.url);
+  const sites = typeof api.setDeveloperModeForSite === 'function'
+    ? api.setDeveloperModeForSite(readDeveloperModeSites(), activeTab.url, next)
+    : {};
+  currentSettings.developerModeSites = sites;
+  window.currentSettings = currentSettings;
+  if (window.naptureAPI && window.naptureAPI.saveSetting) {
+    window.naptureAPI.saveSetting('developerModeSites', sites);
+  }
+  updateDeveloperMode(activeTab.url);
+}
+
+// Shortcuts offered by the developer link bar map onto the same page actions
+// the three-dot menu uses, so both entries stay in step.
+const DEVELOPER_TOOLBAR_ACTIONS = {
+  copy: 'page-actions-copy-url',
+  reload: 'page-actions-reload',
+  source: 'page-actions-view-source',
+  console: 'page-actions-open-console',
+  network: 'page-actions-open-network',
+  inspect: 'page-actions-inspect'
+};
+
+function handleDeveloperToolbarAction(action) {
+  const mapped = DEVELOPER_TOOLBAR_ACTIONS[action];
+  if (mapped) handlePageAction(mapped);
 }
 
 function getActivePageRule() {
@@ -3544,7 +3683,8 @@ function buildSecurityMenuItems() {
   if (!window.NapturePageActions || typeof window.NapturePageActions.buildSecurityMenu !== 'function') return [];
   return window.NapturePageActions.buildSecurityMenu({
     url: activeTab ? activeTab.url : '',
-    permissions: sitePermissionsState.list
+    permissions: sitePermissionsState.list,
+    developerModeActive: isDeveloperModeActiveForUrl(activeTab ? activeTab.url : '')
   });
 }
 
@@ -3728,8 +3868,23 @@ function handlePageAction(action, payload) {
       });
       break;
     }
+    case 'page-actions-toggle-developer-mode':
+      toggleDeveloperModeForActiveTab();
+      break;
+    case 'page-actions-open-console':
+      if (!openDevToolsSidePage('console') && window.naptureAPI && typeof window.naptureAPI.openActiveTabDevTools === 'function') {
+        window.naptureAPI.openActiveTabDevTools('console');
+      }
+      break;
+    case 'page-actions-open-network':
+      if (!openDevToolsSidePage('network') && window.naptureAPI && typeof window.naptureAPI.openActiveTabDevTools === 'function') {
+        window.naptureAPI.openActiveTabDevTools('network');
+      }
+      break;
     case 'page-actions-inspect':
-      if (window.naptureAPI && window.naptureAPI.inspectActiveTab) window.naptureAPI.inspectActiveTab();
+      if (!openDevToolsSidePage('elements') && window.naptureAPI && window.naptureAPI.inspectActiveTab) {
+        window.naptureAPI.inspectActiveTab();
+      }
       break;
     case 'page-actions-move-container': {
       if (!activeTab) break;
@@ -3833,6 +3988,17 @@ if (pageActionsBtn) {
   });
 }
 
+const developerToolbarEl = document.getElementById('developer-toolbar');
+if (developerToolbarEl) {
+  developerToolbarEl.addEventListener('click', (event) => {
+    const btn = event.target && event.target.closest ? event.target.closest('[data-dev-action]') : null;
+    if (!btn || isToolbarCustomizing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    handleDeveloperToolbarAction(btn.getAttribute('data-dev-action'));
+  });
+}
+
 // A prompt answered (or a Settings reset) changes decisions elsewhere; mirror
 // the new state in the badge row immediately.
 if (window.naptureAPI && typeof window.naptureAPI.onSiteDataChanged === 'function') {
@@ -3847,6 +4013,9 @@ function switchTab(tabId) {
   if (!isValidTabId(tabId)) return;
   if (isToolbarCustomizing) return;
   if (containerPicker && !containerPicker.classList.contains('hidden')) closeContainerPicker();
+  if (activeSidePage && activeSidePage.kind === 'devtools' && activeSidePage.tabId !== tabId) {
+    closeSidePage();
+  }
   activeTabId = tabId;
   _lastSentBounds = null;
 
@@ -5521,17 +5690,22 @@ function buildLinkbarPopupHtml(side) {
     displayHtml = '<span class="url-domain">' + escapeHtml(formatted.domain) + '</span>' +
       '<span class="url-name">' + escapeHtml(formatted.name) + '</span>';
   }
+  const developerActive = isDeveloperModeActiveForUrl(url);
+  const developerToolbar = document.getElementById('developer-toolbar');
+  const developerToolbarHtml = developerToolbar ? developerToolbar.outerHTML : '';
+  const developerClass = developerActive ? ' class="developer-mode" data-developer-mode="true"' : '';
   const permissionHtml = permissionBadgesEl ? permissionBadgesEl.outerHTML : '';
   const zoomHtml = zoomControl ? zoomControl.outerHTML : '';
   const loadingHtml = loadingIndicator
     ? loadingIndicator.outerHTML
     : '<div id="loading-indicator" class="loading-spinner hidden"></div>';
   const pageActionsHtml = pageActionsBtn ? pageActionsBtn.outerHTML : '';
-  return '<div id="address-container" data-side="' + (side === 'right' ? 'right' : 'left') + '">' +
+  return '<div id="address-container" data-side="' + (side === 'right' ? 'right' : 'left') + '"' + developerClass + '>' +
     securityHtml +
     containerBadgeHtml +
     '<div id="address-display" class="address-display">' + displayHtml + '</div>' +
     '<input type="text" id="address-input" class="hidden" placeholder="' + placeholder + '" autocomplete="off" value="' + escapeHtml(String(url)) + '">' +
+    developerToolbarHtml +
     permissionHtml +
     zoomHtml +
     loadingHtml +
@@ -6271,7 +6445,8 @@ function handleShortcutAction(action, data) {
     const blockedActions = [
       'new-tab', 'open-history', 'close-tab', 'reopen-tab',
       'focus-location', 'reload', 'force-reload', 'next-tab',
-      'prev-tab', 'switch-tab-index', 'go-back', 'go-forward'
+      'prev-tab', 'switch-tab-index', 'go-back', 'go-forward',
+      'toggle-developer-mode'
     ];
     if (blockedActions.includes(action)) return;
   }
@@ -6342,6 +6517,12 @@ function handleShortcutAction(action, data) {
       break;
     case 'zoom-reset':
       if (window.naptureAPI && window.naptureAPI.zoomReset) window.naptureAPI.zoomReset();
+      break;
+    case 'toggle-developer-mode':
+      toggleDeveloperModeForActiveTab();
+      break;
+    case 'inspect-element':
+      openDevToolsSidePage('elements');
       break;
   }
 }
@@ -10780,6 +10961,10 @@ if (window.naptureAPI && window.naptureAPI.onOmnibarPopupAction) {
     }
     if (action === 'linkbar-zoom-reset') {
       if (window.naptureAPI && window.naptureAPI.zoomReset) window.naptureAPI.zoomReset();
+      return;
+    }
+    if (action === 'linkbar-dev-action' && data && data.action) {
+      handleDeveloperToolbarAction(data.action);
       return;
     }
     if (action === 'container-pick' && data && data.containerId) {

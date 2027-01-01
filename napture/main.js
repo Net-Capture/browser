@@ -1434,19 +1434,15 @@ const handleContextMenu = (e, params, targetWebContents) => {
         label: t('inspect_element'),
         accelerator: 'Ctrl+Shift+I',
         click: () => {
-          if (targetWebContents && !targetWebContents.isDestroyed()) {
-            try {
-              if (typeof targetWebContents.inspectElement === 'function') {
-                targetWebContents.inspectElement(params.x, params.y);
-              }
-              if (typeof targetWebContents.isDevToolsOpened === 'function' && !targetWebContents.isDevToolsOpened()) {
-                if (typeof targetWebContents.openDevTools === 'function') {
-                  targetWebContents.openDevTools();
-                }
-              }
-            } catch (err) {
-              console.error('[ContextMenu] Inspect failed:', err);
-            }
+          try {
+            const win = getWindowFromWebContents(targetWebContents) || getMainWindow();
+            if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return;
+            win.webContents.send('request-devtools-side-page', {
+              panel: 'elements',
+              inspectPoint: { x: params.x, y: params.y }
+            });
+          } catch (err) {
+            console.error('[ContextMenu] Inspect failed:', err);
           }
         }
       }
@@ -2689,6 +2685,7 @@ if (!components || typeof components.whenReady !== 'function') {
 registerCustomProtocols();
 
 const { createCertificateExceptions } = require('./main/certificate-exceptions');
+const developerMode = require('./developer-mode');
 const {
   buildErrorPageUrl,
   parseErrorPageUrl,
@@ -2715,11 +2712,19 @@ const networkLimiter = createNetworkLimiter({
 });
 
 // A certificate error is denied unless the user pressed "Continue anyway" for
-// this tab. That grant covers exactly one navigation and is used up here.
+// this tab, or Developer Mode is on for the site. The one-navigation grant is
+// used up here. Developer Mode sites, including the default-on local hosts,
+// bypass certificate errors on every load.
 app.on('certificate-error', (event, webContents, url, error, certificate, callback) => {
   event.preventDefault();
   const webContentsId = webContents && typeof webContents.id === 'number' ? webContents.id : null;
   if (webContentsId !== null && certificateExceptions.allowOnce(webContentsId, url)) {
+    callback(true);
+    return;
+  }
+  let developerModeSites = {};
+  try { developerModeSites = getSetting('developerModeSites', {}); } catch (e) {}
+  if (developerMode.isDeveloperModeEnabled(url, developerModeSites)) {
     callback(true);
     return;
   }
@@ -3001,6 +3006,16 @@ function cleanupSidePagesForWindow(win, state) {
   state.sidePage = null;
   for (const record of records) {
     if (!record) continue;
+    if (record.kind === 'devtools') {
+      try {
+        record.closing = true;
+        if (record.targetContents && !record.targetContents.isDestroyed()) {
+          try { record.targetContents.removeListener('devtools-closed', record.handleDevToolsClosed); } catch (e) {}
+          try { record.targetContents.removeListener('destroyed', record.handleTargetDestroyed); } catch (e) {}
+          try { record.targetContents.closeDevTools(); } catch (e) {}
+        }
+      } catch (e) {}
+    }
     const view = record.view;
     if (record.tabId) {
       try { stopMediaVideoStream(record.tabId); } catch (e) {}
@@ -6398,6 +6413,14 @@ function setupKeyboardShortcuts(targetWebContents) {
       return;
     }
 
+    // F12 / Ctrl+Shift+I / Cmd+Alt+I -> Inspect Element in the side pane
+    if ((!modifier && !input.shift && !input.alt && (key === 'f12' || code === 'F12')) ||
+        (modifier && input.shift && !input.alt && (key === 'i' || code === 'KeyI')) ||
+        (isMac && modifier && input.alt && !input.shift && (key === 'i' || code === 'KeyI'))) {
+      sendAction('inspect-element');
+      return;
+    }
+
     // Ctrl+T / Cmd+T -> New Tab
     if (modifier && !input.shift && !input.alt && (key === 't' || code === 'KeyT')) {
       sendAction('new-tab');
@@ -6419,6 +6442,12 @@ function setupKeyboardShortcuts(targetWebContents) {
     // Ctrl+W / Cmd+W -> Close Tab
     if (modifier && !input.shift && !input.alt && (key === 'w' || code === 'KeyW')) {
       sendAction('close-tab');
+      return;
+    }
+
+    // Ctrl+Alt+D / Cmd+Alt+D -> Toggle Developer Mode for the active site
+    if (modifier && input.alt && !input.shift && (key === 'd' || code === 'KeyD')) {
+      sendAction('toggle-developer-mode');
       return;
     }
 
@@ -8616,10 +8645,12 @@ require('./main/ipc/extensions')({
   shopInstaller
 });
 
-// Side page for Custom Links opened in sidebar mode.
+// Side page for Custom Links opened in sidebar mode, plus the docked DevTools
+// pane.
 const sidePageIpc = require('./main/ipc/side-page')({
   ipcMain,
   BrowserWindow,
+  WebContentsView,
   getWindowFromWebContents,
   getWindowState,
   getPooledView,

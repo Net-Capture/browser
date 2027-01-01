@@ -370,6 +370,7 @@ contextBridge.exposeInMainWorld('naptureAPI', {
     return () => ipcRenderer.removeListener('page-color-picked', subscription);
   },
   inspectActiveTab: () => ipcRenderer.invoke('inspect-active-tab'),
+  openActiveTabDevTools: (panel) => ipcRenderer.invoke('open-active-tab-devtools', { panel }),
   viewPageSource: () => ipcRenderer.invoke('page-actions-view-source'),
   savePageAs: () => ipcRenderer.invoke('page-actions-save-as'),
   toggleReaderMode: () => ipcRenderer.invoke('page-actions-toggle-reader-mode'),
@@ -442,6 +443,11 @@ contextBridge.exposeInMainWorld('naptureAPI', {
     const subscription = (event, state) => callback(state);
     ipcRenderer.on('side-page-state', subscription);
     return () => ipcRenderer.removeListener('side-page-state', subscription);
+  },
+  onRequestDevToolsSidePage: (callback) => {
+    const subscription = (event, data) => callback(data);
+    ipcRenderer.on('request-devtools-side-page', subscription);
+    return () => ipcRenderer.removeListener('request-devtools-side-page', subscription);
   },
   onActivateTab: (callback) => {
     const subscription = (event, data) => callback(data);

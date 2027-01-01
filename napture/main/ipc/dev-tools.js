@@ -254,13 +254,18 @@ function registerDevToolsIpc(deps) {
 
   ipcMain.handle('dev:toggle-devtools', () => {
     const win = typeof getMainWindow === 'function' ? getMainWindow() : null;
-    if (!win || win.isDestroyed()) return { open: false };
+    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return { open: false };
     const view = typeof getActiveView === 'function' ? getActiveView(win) : null;
     if (!view || !view.webContents || view.webContents.isDestroyed()) return { open: false };
     const contents = view.webContents;
-    if (contents.isDevToolsOpened()) contents.closeDevTools();
-    else contents.openDevTools({ mode: 'detach' });
-    return { open: contents.isDevToolsOpened() };
+    let wasOpen = false;
+    try { wasOpen = typeof contents.isDevToolsOpened === 'function' && contents.isDevToolsOpened(); } catch (e) {}
+    try {
+      win.webContents.send('request-devtools-side-page', { panel: 'elements', toggle: true });
+    } catch (e) {
+      return { open: wasOpen };
+    }
+    return { open: !wasOpen };
   });
 
   ipcMain.handle('dev:clear-swap-archive', () => {
