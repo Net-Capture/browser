@@ -4,6 +4,13 @@ name: Update NetWatch blocklist
 # daily and on demand, then opens (or refreshes) a pull request so the new list
 # can be reviewed before a release picks it up. The app itself never fetches the
 # list at runtime.
+#
+# Pull requests use NETWATCH_PR_TOKEN when it is set. This is needed while the
+# organization disables "Allow GitHub Actions to create and approve pull
+# requests", because GITHUB_TOKEN cannot open pull requests then. Add a
+# fine-grained personal access token with Contents and Pull requests read/write
+# access to this repository as the NETWATCH_PR_TOKEN repository secret, or turn
+# that setting on in the organization settings.
 on:
   schedule:
     - cron: '0 8 * * *'   # 4am Toronto during EDT (approx. Mar–Nov); 3am during EST
@@ -53,7 +60,7 @@ jobs:
       - name: Open or refresh the update pull request
         if: steps.changes.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.NETWATCH_PR_TOKEN || secrets.GITHUB_TOKEN }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
@@ -120,5 +127,7 @@ jobs:
             echo '```'
             echo
             echo "Open a pull request from \`${branch}\` manually: ${compare_url}"
+            echo
+            echo "To let Actions open pull requests itself, turn on \"Allow GitHub Actions to create and approve pull requests\" in the Net-Capture organization settings, or add a fine-grained personal access token with Contents and Pull requests read/write access as the \`NETWATCH_PR_TOKEN\` repository secret."
           } >> "$GITHUB_STEP_SUMMARY"
           exit 0
