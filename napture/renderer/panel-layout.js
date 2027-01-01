@@ -61,6 +61,10 @@
     ]
   };
   const WIDGET_DISPLAY_DEFAULT = { pinned: 'icons', tabs: 'full', bookmarks: 'full' };
+  // Widgets that claim flexible space in a panel. A bookmarks widget alone
+  // (or with only compact buttons) fills the panel like the tabs widget; when
+  // one of these shares the panel, bookmarks sizes to its own content instead.
+  const FULL_WIDTH_WIDGET_TYPES = new Set(['tabs', 'urlbar', 'bookmarks']);
   const WIDGET_WIDTH_MIN = 120;
   const WIDGET_WIDTH_MAX = 900;
   // A collapsed vertical side panel shrinks to a slim clickable strip.
@@ -362,6 +366,31 @@
     return !!WIDGET_DISPLAY_OPTIONS[item.type] || item.type === 'urlbar' || item.type === 'link' || item.type === 'collapse' || item.type === 'window-controls';
   }
 
+  function tabsInlineNewTab(item) {
+    return !!(item && item.type === 'tabs' && item.inlineNewTab === true);
+  }
+
+  function inlineNewTabEnabled() {
+    if (!layout || !Array.isArray(layout.panels)) return false;
+    return layout.panels.some((panel) => Array.isArray(panel.widgets) && panel.widgets.some((item) => (
+      item && item.enabled !== false && tabsInlineNewTab(item)
+    )));
+  }
+
+  function isTabsNewTabWidget(item) {
+    return !!(item && item.type === 'system' && item.id === 'newtab-btn');
+  }
+
+  function panelHasOtherFullWidthWidget(panel, item) {
+    if (!panel || !Array.isArray(panel.widgets) || !item) return false;
+    return panel.widgets.some((candidate) => (
+      candidate &&
+      candidate.enabled !== false &&
+      candidate.id !== item.id &&
+      FULL_WIDTH_WIDGET_TYPES.has(candidate.type)
+    ));
+  }
+
   function defaultWidget(id, type) {
     const widget = { id: id, type: type, enabled: true };
     if (WIDGET_DISPLAY_DEFAULT[type]) widget.display = WIDGET_DISPLAY_DEFAULT[type];
@@ -547,6 +576,9 @@
       }
       if (normalized.type === 'urlbar' && typeof raw.showFullUrl === 'boolean') {
         normalized.showFullUrl = raw.showFullUrl;
+      }
+      if (normalized.type === 'tabs' && raw.inlineNewTab === true) {
+        normalized.inlineNewTab = true;
       }
       if (normalized.type === 'bookmarks') {
         if (typeof raw.folderHoverOpen === 'boolean') normalized.folderHoverOpen = raw.folderHoverOpen;
@@ -1426,6 +1458,7 @@
       entries = [];
     }
     const usable = entries.filter((entry) => entry && entry.extensionId);
+    box.classList.toggle('is-empty', usable.length === 0);
     usable.forEach((entry) => {
       const descriptor = ctx.getExtensionDescriptor ? ctx.getExtensionDescriptor(entry.extensionId) : null;
       const name = entry.name || (descriptor && descriptor.name) || 'Extension';
@@ -1639,6 +1672,10 @@
       button.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (activeOverlayContent === content || content.classList.contains('active-widget-menu-open')) {
+          closeActiveWidgetMenu(content);
+          return;
+        }
         openActiveWidgetMenu(content, button);
       });
       icons.appendChild(button);
@@ -1931,9 +1968,7 @@
         cards.style.width = '';
         cards.style.maxHeight = '';
         if (cards.parentElement === document.body) {
-          const placeholder = content.querySelector('.active-widgets-placeholder');
-          if (placeholder) content.insertBefore(cards, placeholder);
-          else content.appendChild(cards);
+          content.appendChild(cards);
         }
       }
       setActiveIconsExpanded(content, false);
@@ -1978,52 +2013,30 @@
   }
 
   function bindActiveWidget(content) {
-    let closeTimer = null;
-    const clearCloseTimer = () => {
-      if (closeTimer) clearTimeout(closeTimer);
-      closeTimer = null;
-    };
-    const requestClose = () => {
-      clearCloseTimer();
-      if (activeOverlayContent === content) {
-        scheduleActiveOverlayClose();
-        return;
-      }
-      closeTimer = setTimeout(() => closeActiveWidgetMenu(content), 180);
-    };
-    const requestOpen = () => {
-      clearCloseTimer();
-      openActiveWidgetMenu(content);
-    };
-    content.addEventListener('mouseenter', requestOpen);
-    content.addEventListener('mouseleave', requestClose);
-    content.addEventListener('focusin', requestOpen);
     content.addEventListener('focusout', (event) => {
       // Clicking a non-focusable card area reports a null relatedTarget. The
-      // pointer is still on the widget, so mouseleave/outside-click will close
-      // the menu; only an explicit focus move to another control closes here.
+      // menu stays open until a click outside, Escape or another trigger
+      // click; only an explicit focus move to another control closes here.
       if (!event.relatedTarget) return;
       if (content.contains(event.relatedTarget)) return;
-      requestClose();
+      if (activeOverlayContent === content || content.classList.contains('active-widget-menu-open')) {
+        closeActiveWidgetMenu(content);
+      }
     });
     const cards = activeCardsFor(content);
     if (cards) {
-      // The menu is position:fixed, so crossing the small gap between the
-      // icons and the cards can fire mouseleave on the widget. Entering the
-      // menu cancels the pending close.
-      cards.addEventListener('mouseenter', requestOpen);
-      cards.addEventListener('mouseleave', requestClose);
       // The floating menu lives outside the widget, so its focus does not
       // bubble through the content's focusout handler.
       cards.addEventListener('focusout', (event) => {
         if (!event.relatedTarget) return;
         if (cards.contains(event.relatedTarget)) return;
-        requestClose();
+        if (activeOverlayContent === content || content.classList.contains('active-widget-menu-open')) {
+          closeActiveWidgetMenu(content);
+        }
       });
     }
     content.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
-      clearCloseTimer();
       closeActiveWidgetMenu(content);
     });
   }
@@ -2043,12 +2056,8 @@
       activeCardsElement.classList.remove('is-active-widget-unplaced');
       cards.appendChild(activeCardsElement);
     }
-    const placeholder = makeDiv('active-widgets-placeholder');
-    placeholder.innerHTML = '<span class="active-widgets-placeholder-icon">' + ICONS.active + '</span>' +
-      '<span class="active-widgets-placeholder-text">' + esc(tOr('active_widgets_empty', 'No active widgets')) + '</span>';
     content.appendChild(icons);
     content.appendChild(cards);
-    content.appendChild(placeholder);
     bindActiveWidget(content);
     updateActiveWidgetMode(content, panel);
     refreshActiveWidget(content);
@@ -2085,7 +2094,6 @@
       window.naptureAPI.onActiveWidgetsOverlayHover((hovered) => {
         if (!activeOverlayContent) return;
         if (hovered) clearActiveOverlayClose();
-        else scheduleActiveOverlayClose();
       });
     }
     if (window.naptureAPI && typeof window.naptureAPI.onActiveWidgetsOverlayClosed === 'function') {
@@ -2254,6 +2262,15 @@
       wrapper.dataset.display = display;
       wrapper.classList.add('panel-widget--display-' + display);
     }
+    if (item.type === 'tabs') {
+      wrapper.dataset.inlineNewTab = item.inlineNewTab === true ? 'true' : 'false';
+    }
+    if (item.type === 'bookmarks') {
+      const fillsPanel = !panelHasOtherFullWidthWidget(panel, item);
+      wrapper.dataset.fullWidth = fillsPanel ? 'true' : 'false';
+      wrapper.classList.toggle('panel-widget--full-width', fillsPanel);
+      wrapper.classList.toggle('panel-widget--fit-content', !fillsPanel);
+    }
 
     if (editing) {
       wrapper.classList.add('is-editable');
@@ -2265,17 +2282,12 @@
       // (address input, bookmark, window buttons) from firing while dragging.
       wrapper.appendChild(makeDiv('panel-widget-shield'));
 
-      if ((item.type === 'urlbar' || item.type === 'bookmarks') && isHorizontal(panel)) {
-        const isBookmarks = item.type === 'bookmarks';
+      if (item.type === 'urlbar' && isHorizontal(panel)) {
         const widthHandle = makeDiv('panel-widget-width-resizer');
         widthHandle.setAttribute('role', 'separator');
         widthHandle.setAttribute('aria-orientation', 'vertical');
-        widthHandle.title = isBookmarks
-          ? tOr('panel_resize_bookmarks_tip', 'Drag to resize the bookmarks widget. Double-click to reset.')
-          : tOr('panel_resize_address_tip', 'Drag to resize the address bar. Double-click to reset.');
-        widthHandle.setAttribute('aria-label', isBookmarks
-          ? tOr('panel_resize_bookmarks', 'Resize bookmarks widget')
-          : tOr('panel_resize_address', 'Resize address bar'));
+        widthHandle.title = tOr('panel_resize_address_tip', 'Drag to resize the address bar. Double-click to reset.');
+        widthHandle.setAttribute('aria-label', tOr('panel_resize_address', 'Resize address bar'));
         widthHandle.addEventListener('pointerdown', (event) => beginWidgetWidthResize(event, widthHandle, panel.id, item.id));
         widthHandle.addEventListener('dblclick', (event) => {
           event.preventDefault();
@@ -2379,12 +2391,36 @@
 
     // Keep the empty state on the wrapper too, so separator rules can tell
     // which neighbours gave their slot back without a nested `:has()`.
-    if (item.type === 'tabs' || item.type === 'pinned' || item.type === 'bookmarks' || item.type === 'active') {
-      const section = wrapper.querySelector('.tabs-section, .bookmarks-section, .pinned-shortcuts, .active-widgets-content');
-      wrapper.classList.toggle('is-empty', !!(section && section.classList.contains('is-empty')));
+    if (item.type === 'tabs' || item.type === 'pinned' || item.type === 'bookmarks' || item.type === 'active' || item.type === 'extensions') {
+      const section = wrapper.querySelector('.tabs-section, .bookmarks-section, .pinned-shortcuts, .active-widgets-content, .panel-extensions-widget');
+      const inlineNewTab = tabsInlineNewTab(item);
+      wrapper.classList.toggle('is-empty', !inlineNewTab && !!(section && section.classList.contains('is-empty')));
     }
 
     if (editing) {
+      const canBeEmpty = item.type === 'tabs' || item.type === 'pinned' ||
+        item.type === 'bookmarks' || item.type === 'active' || item.type === 'extensions';
+      if (canBeEmpty) {
+        const emptyIcon = makeDiv('panel-widget-empty-icon');
+        emptyIcon.setAttribute('aria-hidden', 'true');
+        emptyIcon.innerHTML = emptyWidgetIcon(item);
+        wrapper.appendChild(emptyIcon);
+      }
+      const guideType = item.type === 'spacer'
+        ? 'spacer'
+        : (item.type === 'tabs' || (item.type === 'bookmarks' && wrapper.dataset.fullWidth === 'true'))
+          ? 'full-width'
+          : null;
+      if (guideType) {
+        const guide = makeDiv('panel-widget-edit-guide panel-widget-edit-guide--' + guideType);
+        guide.setAttribute('aria-hidden', 'true');
+        guide.appendChild(makeDiv('panel-widget-edit-guide-line'));
+        if (guideType === 'full-width') {
+          guide.appendChild(makeDiv('panel-widget-edit-guide-cap panel-widget-edit-guide-cap--start'));
+          guide.appendChild(makeDiv('panel-widget-edit-guide-cap panel-widget-edit-guide-cap--end'));
+        }
+        wrapper.appendChild(guide);
+      }
       // KDE-style hover affordance: the remove/configure controls live in a
       // floating chip so a wide widget never has a badge clipped by its panel.
       wrapper.addEventListener('mouseenter', () => handleWidgetTooltipEnter(panel.id, item.id, wrapper));
@@ -2442,6 +2478,16 @@
       host.appendChild(wrapper);
     });
     flushNavRow();
+  }
+
+  function emptyWidgetIcon(item) {
+    if (item.type === 'tabs') return ICONS.tabs;
+    if (item.type === 'pinned') return ICONS.pinned;
+    if (item.type === 'bookmarks') return ICONS.bookmark;
+    if (item.type === 'active') return ICONS.active;
+    if (item.type === 'extensions') return ICONS.extension;
+    const entry = BASE_CATALOG.find((candidate) => candidate.id === item.id);
+    return (entry && entry.icon) || ICONS.panel;
   }
 
   function widgetLabel(item) {
@@ -2722,6 +2768,10 @@
         applyFullUrlSetting(!!event.target.checked);
         return;
       }
+      if (event.target.id === 'panel-widget-config-inline-new-tab') {
+        applyTabsInlineNewTab(!!event.target.checked);
+        return;
+      }
       if (event.target.id === 'panel-widget-config-folder-hover') {
         applyBookmarkFolderSetting('folderHoverOpen', !!event.target.checked);
         return;
@@ -2786,6 +2836,14 @@
             '</button>'
           )).join('') +
         '</div>';
+      if (item.type === 'tabs') {
+        markup += widgetConfigSwitchMarkup(
+          'panel-widget-config-inline-new-tab',
+          tOr('panel_widget_inline_new_tab', 'Show + in the tab strip'),
+          tOr('panel_widget_inline_new_tab_desc', 'Add a + after the last tab and remove the New Tab button from every panel.'),
+          item.inlineNewTab === true
+        );
+      }
       // Folder behaviour belongs with the bookmark widget it controls, not in
       // the global Settings page.
       if (item.type === 'bookmarks') {
@@ -3011,6 +3069,17 @@
     if (!item || item.type !== 'window-controls') return;
     if (value) item[key] = true;
     else delete item[key];
+    persist();
+    render();
+  }
+
+  function applyTabsInlineNewTab(value) {
+    if (!widgetConfigTarget) return;
+    const panel = getPanel(widgetConfigTarget.panelId);
+    const item = panel && panel.widgets.find((widget) => widget.id === widgetConfigTarget.widgetId);
+    if (!item || item.type !== 'tabs') return;
+    if (value) item.inlineNewTab = true;
+    else delete item.inlineNewTab;
     persist();
     render();
   }
@@ -4704,7 +4773,10 @@
     applyAutoHidePanelState(panel, el);
     if (horizontal) panel.collapsed = false;
 
-    const visibleWidgets = panel.widgets.filter((item) => item && item.enabled !== false);
+    const inlineNewTab = inlineNewTabEnabled();
+    const visibleWidgets = panel.widgets.filter((item) => (
+      item && item.enabled !== false && !(inlineNewTab && isTabsNewTabWidget(item))
+    ));
     el.classList.toggle('panel-is-empty', visibleWidgets.length === 0);
 
     // The sidebar keeps its actions in a real bottom row, but only when a
@@ -4950,6 +5022,7 @@
 
     if (syncEmptyPanelAutoHide()) persist();
     layout.panels.forEach(renderPanel);
+    if (ctx && typeof ctx.syncTabsNewTabButton === 'function') ctx.syncTabsNewTabButton();
     // The old widget wrappers were just cleared. Re-home the real activity
     // cards into the new Active Widgets instance, or back to the sidebar when
     // the widget is not in the layout.
@@ -5666,8 +5739,10 @@
 
   function getCatalog() {
     // Every installed extension lives in the single Extensions widget, so the
-    // palette does not offer one card per extension.
-    return BASE_CATALOG.slice();
+    // palette does not offer one card per extension. The separate New Tab
+    // widget is not offered while the Tabs widget owns the + button.
+    const inlineNewTab = inlineNewTabEnabled();
+    return BASE_CATALOG.filter((entry) => !(inlineNewTab && entry.id === 'newtab-btn'));
   }
 
   function placedWidgetForEntry(entry) {

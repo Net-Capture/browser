@@ -1629,6 +1629,39 @@ function endDrag() {
 // first one should tear the tab out, otherwise a second window is created for
 // a tab that is already gone.
 const pendingDetachTabIds = new Set();
+// A tab must be released past this margin outside the window before it opens
+// in a new window. The dead zone stops an edge overshoot or a release on the
+// page from turning a tab into a new window by mistake.
+const TAB_DETACH_DEADZONE_PX = 32;
+
+function isOutsideTabDetachDeadzone(clientX, clientY, screenX, screenY) {
+  const margin = TAB_DETACH_DEADZONE_PX;
+  const viewportWidth = Number(window.innerWidth) || 0;
+  const viewportHeight = Number(window.innerHeight) || 0;
+  if (Number.isFinite(clientX) && Number.isFinite(clientY) &&
+      (clientX < -margin || clientY < -margin ||
+       clientX > viewportWidth + margin || clientY > viewportHeight + margin)) {
+    return true;
+  }
+  const windowX = Number(window.screenX);
+  const windowY = Number(window.screenY);
+  const windowWidth = Number(window.outerWidth) > 0 ? Number(window.outerWidth) : viewportWidth;
+  const windowHeight = Number(window.outerHeight) > 0 ? Number(window.outerHeight) : viewportHeight;
+  return Number.isFinite(screenX) && Number.isFinite(screenY) &&
+    Number.isFinite(windowX) && Number.isFinite(windowY) &&
+    (screenX < windowX - margin || screenY < windowY - margin ||
+     screenX > windowX + windowWidth + margin || screenY > windowY + windowHeight + margin);
+}
+
+function shouldDetachDraggedTab(event) {
+  if (!event) return false;
+  const dropEffect = event.dataTransfer && event.dataTransfer.dropEffect;
+  if (dropEffect !== 'none') return false;
+  return isOutsideTabDetachDeadzone(
+    Number(event.clientX), Number(event.clientY),
+    Number(event.screenX), Number(event.screenY)
+  );
+}
 
 function scheduleDetachCheck(tabData, x, y) {
   if (!tabData) return;
@@ -1709,7 +1742,7 @@ window.addEventListener('drop', (e) => {
 
 document.addEventListener('mousemove', updateDragGhostPosition);
 document.addEventListener('dragend', (e) => {
-  if (draggedTab && e.dataTransfer && e.dataTransfer.dropEffect === 'none') {
+  if (draggedTab && shouldDetachDraggedTab(e)) {
     scheduleDetachCheck(draggedTab, e.screenX, e.screenY);
   }
   endDrag();
@@ -4403,6 +4436,50 @@ function updateTabRow(tabEl, tab) {
   renderTabIcon(tab, tabEl._iconEl || tabEl.querySelector('.tab-favicon'));
 }
 
+function tabsInlineNewTabEnabled() {
+  const widget = tabsContainer && tabsContainer.closest ? tabsContainer.closest('.panel-widget--tabs') : null;
+  return !!(widget && widget.dataset && widget.dataset.inlineNewTab === 'true');
+}
+
+function syncTabsNewTabButton() {
+  if (!tabsContainer) return;
+  const inlineNewTab = tabsInlineNewTabEnabled();
+  let btn = tabsContainer.querySelector('.tabs-new-tab-btn');
+  if (!inlineNewTab) {
+    if (btn) btn.remove();
+  } else {
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'tabs-new-tab-btn';
+      btn.className = 'tabs-new-tab-btn';
+      btn.title = t('new_tab');
+      btn.setAttribute('aria-label', t('new_tab'));
+      btn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
+      btn.addEventListener('click', (e) => {
+        if (isToolbarCustomizing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        createTab('napture://welcome', true);
+      });
+      btn.addEventListener('contextmenu', (e) => {
+        if (isToolbarCustomizing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openContainerPicker({ mode: 'new', url: 'napture://welcome', switchTo: true, anchor: btn });
+      });
+    }
+    if (tabsContainer.lastElementChild !== btn) tabsContainer.appendChild(btn);
+  }
+  const tabsSection = tabsContainer.closest ? tabsContainer.closest('.tabs-section') : null;
+  if (tabsSection) {
+    const tabsIsEmpty = !inlineNewTab && !tabsContainer.querySelector('.tab');
+    tabsSection.classList.toggle('is-empty', tabsIsEmpty);
+    const tabsWidget = tabsSection.closest ? tabsSection.closest('.panel-widget--tabs') : null;
+    if (tabsWidget) tabsWidget.classList.toggle('is-empty', tabsIsEmpty);
+  }
+}
+
 function renderTabs() {
   // Pinned tabs live in the pinned area only — never show them in the tabs list
   const pinnedTabIds = new Set(pinnedSites.map(p => p.tabId));
@@ -4411,7 +4488,7 @@ function renderTabs() {
   const regularTabs = tabs.filter(tab => !pinnedTabIds.has(tab.id) && !bookmarkTabIds.has(tab.id) && !isWelcomeUrl(tab.url));
   const tabsSection = tabsContainer.closest ? tabsContainer.closest('.tabs-section') : null;
   if (tabsSection) {
-    const tabsIsEmpty = regularTabs.length === 0;
+    const tabsIsEmpty = regularTabs.length === 0 && !tabsInlineNewTabEnabled();
     tabsSection.classList.toggle('is-empty', tabsIsEmpty);
     const tabsWidget = tabsSection.closest ? tabsSection.closest('.panel-widget--tabs') : null;
     if (tabsWidget) tabsWidget.classList.toggle('is-empty', tabsIsEmpty);
@@ -4431,6 +4508,7 @@ function renderTabs() {
   // nodes survive, including the fallback icon of a tab without a favicon.
   if (sameRows) {
     regularTabs.forEach((tab, index) => updateTabRow(currentTabEls[index], tab));
+    syncTabsNewTabButton();
     if (previousScrollLeft) tabsContainer.scrollLeft = previousScrollLeft;
     scheduleSessionSave();
     return;
@@ -4502,10 +4580,7 @@ function renderTabs() {
         tabEl.classList.remove('dragging');
         document.body.classList.remove('dragging-tab');
 
-        const isOutOfBounds = e.clientX < 0 || e.clientY < 0 || e.clientX > window.innerWidth || e.clientY > window.innerHeight;
-        const isDropNone = e.dataTransfer && e.dataTransfer.dropEffect === 'none';
-
-        if (draggedTab && (isDropNone || isOutOfBounds)) {
+        if (draggedTab && shouldDetachDraggedTab(e)) {
           scheduleDetachCheck(draggedTab, e.screenX, e.screenY);
         }
 
@@ -4636,6 +4711,7 @@ function renderTabs() {
     }
   });
   tabsContainer.appendChild(fragment);
+  syncTabsNewTabButton();
   if (previousScrollLeft) tabsContainer.scrollLeft = previousScrollLeft;
 
   scheduleSessionSave();
@@ -10640,6 +10716,7 @@ function initializePanelLayout() {
       }
     },
     createTab: (url, switchTo) => createTab(url, switchTo),
+    syncTabsNewTabButton: () => syncTabsNewTabButton(),
     navigate: (url) => {
       if (window.naptureAPI && window.naptureAPI.navigate) window.naptureAPI.navigate(url);
     },

@@ -2314,11 +2314,13 @@ body.sidebar-collapsed #sidebar .sidebar-bottom.panel-widgets-host > .panel-widg
   display: none !important;
 }
 
-.panel-widget--active.is-empty {
+.panel-widget--active.is-empty,
+.panel-widget--extensions.is-empty {
   display: none !important;
 }
 
-body.panel-edit-mode .panel-widget--active.is-empty {
+body.panel-edit-mode .panel-widget--active.is-empty,
+body.panel-edit-mode .panel-widget--extensions.is-empty {
   display: flex !important;
 }
 
@@ -2462,43 +2464,10 @@ body.sidebar-collapsed #sidebar .active-widgets-content.active-widget-menu-open 
   box-shadow: none;
 }
 
-.active-widgets-placeholder {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-body.panel-edit-mode .active-widgets-content.is-empty .active-widgets-placeholder {
-  display: flex;
-}
-
-.active-widgets-placeholder-icon {
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px dashed var(--popup-border);
-  border-radius: 50%;
-}
-
-.active-widgets-placeholder-icon svg {
-  width: 12px;
-  height: 12px;
-}
-
 body.sidebar-collapsed #sidebar .active-widgets-content,
 .panel-is-narrow .active-widgets-content {
   margin-left: auto;
   margin-right: auto;
-}
-
-body.sidebar-collapsed #sidebar .active-widgets-placeholder-text,
-.panel-is-narrow .active-widgets-placeholder-text {
-  display: none;
 }
 
 .close-activity-btn {
@@ -4692,6 +4661,21 @@ body.sidebar-collapsed #sidebar .pinned-shortcuts::-webkit-scrollbar {
   -webkit-app-region: no-drag !important;
 }
 
+/* While a tab, bookmark or pinned site is dragged, the strip is a drop target
+   instead of a titlebar handle. Without this, empty tab-strip space in the
+   window-drag panel moves the window and never sends drop events. */
+body.dragging-tab .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs,
+body.dragging-tab .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs .tabs-section,
+body.dragging-tab .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs #tabs-container,
+body.dragging-bookmark .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs,
+body.dragging-bookmark .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs .tabs-section,
+body.dragging-bookmark .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs #tabs-container,
+body.dragging-pinned-site .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs,
+body.dragging-pinned-site .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs .tabs-section,
+body.dragging-pinned-site .chrome-panel.panel-window-drag > .panel-widgets > .panel-widget--tabs #tabs-container {
+  -webkit-app-region: no-drag !important;
+}
+
 /* Spacers are deliberately empty stretches of the toolbar, so they are the
    widest window-drag handles in the titlebar. The editor restores no-drag so a
    spacer can be grabbed as a widget there. */
@@ -5306,6 +5290,28 @@ body:not(.panel-edit-mode):not(.dragging-tab):not(.dragging-bookmark):not(.dragg
   display: none !important;
 }
 
+/* Give the empty tab strip a real drop target while a tab, bookmark or pin is
+   being dragged. The content-sized vertical strip otherwise collapses to its
+   padding when it has no rows. */
+body.dragging-tab .chrome-panel--vertical .panel-widget--tabs #tabs-container,
+body.dragging-bookmark .chrome-panel--vertical .panel-widget--tabs #tabs-container,
+body.dragging-pinned-site .chrome-panel--vertical .panel-widget--tabs #tabs-container {
+  min-height: 100px;
+}
+
+body.dragging-tab #tabs-container,
+body.dragging-bookmark #tabs-container,
+body.dragging-pinned-site #tabs-container {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+/* A panel whose only widgets are empty (or structural spacers/separators) has
+   no content to show, so hide the panel until something real is added. */
+body:not(.panel-edit-mode):not(.dragging-tab):not(.dragging-bookmark):not(.dragging-pinned-site)
+  .chrome-panel:not(:has(.panel-widget:not(.is-empty):not(.panel-widget--spacer):not(.panel-widget--separator))) {
+  display: none !important;
+}
+
 /* The layout editor has to show every widget, including an empty pinned or
    bookmarks slot, or it cannot be selected, moved or removed there. */
 body.panel-edit-mode .panel-widget--bookmarks .bookmarks-section.is-empty {
@@ -5874,6 +5880,139 @@ body.panel-edit-mode .panel-widget:hover {
   outline: 1px dashed var(--nb-border-strong);
   outline-offset: 1px;
   background-color: var(--nb-accent-softer);
+}
+
+/* Editor-only empty marker: a bordered icon shows that a widget has no
+   content yet. It disappears as soon as the editor closes. */
+body.panel-edit-mode .panel-widget > .panel-widget-empty-icon {
+  display: none;
+}
+
+body.panel-edit-mode .panel-widget.is-empty > .panel-widget-empty-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--nb-accent, #7f8cff);
+  border-radius: 7px;
+  background: var(--nb-accent-softer, rgba(127, 140, 255, 0.12));
+  color: var(--nb-accent, #7f8cff);
+  pointer-events: none;
+  z-index: 9;
+}
+
+body.panel-edit-mode .panel-widget.is-empty > .panel-widget-empty-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+body.panel-edit-mode .panel-widget--tabs.is-empty,
+body.panel-edit-mode .panel-widget--bookmarks.is-empty {
+  min-height: 38px;
+}
+
+body.panel-edit-mode .panel-widget--active.is-empty,
+body.panel-edit-mode .panel-widget--extensions.is-empty,
+body.panel-edit-mode .panel-widget--pinned.is-empty {
+  min-width: 32px;
+  min-height: 26px;
+}
+
+/* Tabs and bookmarks keep their empty icon at the leading edge. */
+body.panel-edit-mode .panel-widget--tabs.is-empty > .panel-widget-empty-icon,
+body.panel-edit-mode .panel-widget--bookmarks.is-empty > .panel-widget-empty-icon {
+  left: 4px;
+  transform: translateY(-50%);
+}
+
+/* Editor-only size guides: dotted accent lines across spacers and full-width
+   widgets. Full-width widgets get end caps that show their cross dimension. */
+body.panel-edit-mode .panel-widget-edit-guide {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+}
+
+body.panel-edit-mode .panel-widget-edit-guide-line,
+body.panel-edit-mode .panel-widget-edit-guide-cap {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+body.panel-edit-mode .chrome-panel--horizontal .panel-widget-edit-guide-line {
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 0;
+  border-top: 1.5px dotted var(--nb-accent, #7f8cff);
+  transform: translateY(-50%);
+}
+
+body.panel-edit-mode .chrome-panel--horizontal .panel-widget-edit-guide-cap {
+  top: 5px;
+  bottom: 5px;
+  width: 0;
+  border-left: 1.5px dotted var(--nb-accent, #7f8cff);
+}
+
+body.panel-edit-mode .chrome-panel--horizontal .panel-widget-edit-guide-cap--start { left: 2px; }
+body.panel-edit-mode .chrome-panel--horizontal .panel-widget-edit-guide-cap--end { right: 2px; }
+
+body.panel-edit-mode .chrome-panel--vertical .panel-widget-edit-guide-line {
+  top: 4px;
+  bottom: 4px;
+  left: 50%;
+  width: 0;
+  border-left: 1.5px dotted var(--nb-accent, #7f8cff);
+  transform: translateX(-50%);
+}
+
+/* Rows inside a vertical panel still run horizontally, so their spacers keep
+   a horizontal guide line. */
+body.panel-edit-mode .chrome-panel--vertical .panel-widget-row--nav .panel-widget-edit-guide-line,
+body.panel-edit-mode .chrome-panel--vertical .panel-actions.panel-widgets-host .panel-widget-edit-guide-line,
+body.panel-edit-mode #sidebar .sidebar-bottom .panel-widget-edit-guide-line {
+  top: 50%;
+  bottom: auto;
+  left: 4px;
+  right: 4px;
+  width: auto;
+  height: 0;
+  border-left: 0;
+  border-top: 1.5px dotted var(--nb-accent, #7f8cff);
+  transform: translateY(-50%);
+}
+
+body.panel-edit-mode .chrome-panel--vertical .panel-widget-edit-guide-cap {
+  left: 5px;
+  right: 5px;
+  height: 0;
+  border-top: 1.5px dotted var(--nb-accent, #7f8cff);
+}
+
+body.panel-edit-mode .chrome-panel--vertical .panel-widget-edit-guide-cap--start { top: 2px; }
+body.panel-edit-mode .chrome-panel--vertical .panel-widget-edit-guide-cap--end { bottom: 2px; }
+
+/* The empty-icon side needs no end cap on horizontal tabs/bookmarks. */
+body.panel-edit-mode .chrome-panel--horizontal .panel-widget--tabs .panel-widget-edit-guide-cap--start,
+body.panel-edit-mode .chrome-panel--horizontal .panel-widget--bookmarks[data-full-width="true"] .panel-widget-edit-guide-cap--start {
+  display: none;
+}
+
+/* Separators turn blurple in the editor so they stand apart from real
+   chrome while their position is being edited. */
+body.panel-edit-mode .panel-separator-line {
+  background-color: var(--nb-accent, #7f8cff) !important;
 }
 
 body.panel-edit-mode .panel-widget.is-dragging {
@@ -8616,6 +8755,52 @@ body.sidebar-collapsed #sidebar .sidebar-bottom > .panel-widget--active,
   margin: calc(4px * var(--panel-scale, 1)) 0;
 }
 
+/* A horizontal bookmarks widget with no other full-width widget in its panel
+   fills the bar like the tabs widget. When tabs or the address bar share the
+   panel, the widget only takes the width its folders and entries need. Once
+   even that does not fit, the entries keep their natural width and the
+   container scrolls sideways (the wheel handler drives this). */
+.chrome-panel--horizontal .panel-widget--bookmarks[data-full-width="true"] {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none;
+}
+
+/* Like the tabs widget, a full-width bookmarks widget owns the flexible gap
+   in its bar; spacers stay at their minimum width instead of taking half. */
+.chrome-panel--horizontal:has(> .panel-widgets > .panel-widget--bookmarks[data-full-width="true"]) > .panel-widgets > .panel-widget--spacer {
+  flex-grow: 0;
+}
+
+.chrome-panel--horizontal .panel-widget--bookmarks[data-full-width="false"] {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.chrome-panel--horizontal .panel-widget--bookmarks .bookmarks-section,
+.chrome-panel--horizontal .panel-widget--bookmarks #bookmarks-container {
+  width: 100%;
+  min-width: 0;
+}
+
+.chrome-panel--horizontal .panel-widget--bookmarks #bookmarks-container {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.chrome-panel--horizontal .panel-widget--bookmarks[data-display="full"] .bookmark-item,
+#header-bar .panel-widget--bookmarks[data-display="full"] .bookmark-item {
+  flex: 0 0 auto;
+}
+
+.chrome-panel--horizontal .panel-widget--bookmarks[data-display="full"] .bookmark-folder-group {
+  flex: 0 0 auto;
+}
+
 /* The settings button for the panel popover. */
 .panel-editor-btn--icon {
   width: 29px;
@@ -9210,6 +9395,48 @@ body.sidebar-collapsed #sidebar .panel-widget--urlbar #address-container::before
 body.sidebar-collapsed #sidebar .panel-widget--urlbar #address-container:hover::before,
 .chrome-panel--vertical.panel-collapsed .panel-widget--urlbar #address-container:hover::before {
   background-color: var(--text-primary);
+}
+
+/* The optional + button follows the last tab in every tab-strip layout. */
+.panel-widget--tabs[data-display="icons"] .tabs-new-tab-btn {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  aspect-ratio: 1;
+  flex: none;
+  margin: 0;
+}
+
+.chrome-panel--horizontal .panel-widget--tabs .tabs-new-tab-btn,
+#header-bar .panel-widget--tabs .tabs-new-tab-btn {
+  width: 30px;
+  min-width: 30px;
+  max-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  flex: 0 0 30px;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0;
+  align-self: center;
+}
+
+body.sidebar-collapsed #sidebar .panel-widget--tabs .tabs-new-tab-btn,
+.chrome-panel--vertical.panel-is-narrow .panel-widget--tabs .tabs-new-tab-btn {
+  width: 32px;
+  min-width: 32px;
+  max-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  flex: 0 0 32px;
+  aspect-ratio: auto;
+  margin: 2px auto 4px;
+  padding: 0;
 }
 
 body.sidebar-collapsed #sidebar .panel-widget--urlbar #address-container > *,
