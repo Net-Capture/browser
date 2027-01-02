@@ -4,8 +4,8 @@
 // written to userData and loaded by a frameless BrowserWindow from
 // onboarding-preload.js, while the browser window steps aside. It opens on a
 // "Meet Napture" hero, then walks the profile through the choices that
-// otherwise live in separate Settings screens: the panel layout and widgets,
-// the search engine, the privacy/experience defaults, and importing data from
+// otherwise live in separate Settings screens: the panel widgets, the search
+// engine, the privacy/experience defaults, and importing data from
 // another browser or a bookmark file. There is no skip path in the window;
 // finishing writes every choice and marks the profile as onboarded, and the
 // main process only re-asks while that flag is still false.
@@ -243,7 +243,7 @@ function buildOnboardingSettings(choices) {
   const input = choices && typeof choices === 'object' ? choices : {};
   if (input.skip === true) return { onboardingComplete: true };
 
-  const preset = getPanelLayoutTheme(input.layout) || getPanelLayoutTheme(DEFAULT_LAYOUT_ID) || PANEL_LAYOUT_THEMES[0];
+  const preset = getPanelLayoutTheme(DEFAULT_LAYOUT_ID) || PANEL_LAYOUT_THEMES[0];
   const layout = applyWidgetChoices(preset.layout, input.widgets);
   const experience = normalizeExperience(input.experience);
 
@@ -311,64 +311,6 @@ function registerOnboardingIpc({ ipcMain, setSetting, broadcastSettingChanged, f
   });
 }
 
-// Each widget type maps to the chip the layout thumbnail draws for it. `count`
-// groups chips that read as one control, like the window buttons.
-const PREVIEW_CHIPS = {
-  brand: { chip: 'brand' },
-  urlbar: { chip: 'address' },
-  tabs: { chip: 'tab' },
-  pinned: { chip: 'pin', count: 3 },
-  bookmarks: { chip: 'bookmark' },
-  active: { chip: 'item' },
-  system: { chip: 'button' },
-  'window-controls': { chip: 'window', count: 3 },
-  spacer: { chip: 'spacer' },
-  separator: { chip: 'divider' }
-};
-
-function previewChip(chip, count) {
-  let out = '';
-  for (let i = 0; i < (count || 1); i += 1) {
-    out += `<span class="nb-layout-preview__chip nb-layout-preview__chip--${chip}"></span>`;
-  }
-  return out;
-}
-
-// `axis` is the panel's direction: a top panel is a row of chips, the left
-// panel is a column of them.
-function previewPanelChips(panel, axis) {
-  const widgets = Array.isArray(panel && panel.widgets) ? panel.widgets : [];
-  return widgets.map((widget) => {
-    const spec = PREVIEW_CHIPS[widget && widget.type] || PREVIEW_CHIPS.system;
-    const chips = previewChip(spec.chip, spec.count);
-    if (axis === 'col' && spec.count) {
-      return `<span class="nb-layout-preview__group">${chips}</span>`;
-    }
-    return chips;
-  }).join('');
-}
-
-// Draws a preset from its own panels rather than from a generic sketch: one
-// strip per top panel, the left panel as a column, and a page area, so the
-// three layouts read differently at a glance.
-function buildLayoutPreview(layout) {
-  const panels = Array.isArray(layout && layout.panels) ? layout.panels : [];
-  const strips = panels
-    .filter((panel) => panel && panel.edge === 'top')
-    .map((panel) => `<span class="nb-layout-preview__strip">${previewPanelChips(panel, 'row')}</span>`)
-    .join('');
-  const side = panels.find((panel) => panel && panel.edge === 'left');
-  const column = side
-    ? `<span class="nb-layout-preview__col">${previewPanelChips(side, 'col')}</span>`
-    : '';
-  const page = '<span class="nb-layout-preview__page">'
-    + '<span class="nb-layout-preview__line"></span>'
-    + '<span class="nb-layout-preview__line"></span>'
-    + '<span class="nb-layout-preview__line"></span>'
-    + '</span>';
-  return `<span class="nb-layout-preview" aria-hidden="true">${strips}<span class="nb-layout-preview__main">${column}${page}</span></span>`;
-}
-
 // Builds the wizard window from the same tokens and .nb-* components as
 // Settings, History and Downloads. The design system is inlined once; the
 // <style> below only composes layout (grid tracks, widths, the draggable
@@ -377,12 +319,6 @@ function buildLayoutPreview(layout) {
 const { cspMeta, filePageCsp } = require('./internal-page-csp');
 
 function buildOnboardingPage() {
-  const presets = PANEL_LAYOUT_THEMES.map((preset) => ({
-    id: preset.id,
-    name: preset.name,
-    description: preset.description
-  }));
-
   const widgetChoices = [
     { key: 'pinned', name: 'Pinned sites', description: 'Keep frequently used sites one click away.' },
     { key: 'bookmarks', name: 'Bookmarks', description: 'Show your bookmark tree in the panel.' },
@@ -392,7 +328,6 @@ function buildOnboardingPage() {
   ];
 
   const data = {
-    presets,
     widgetChoices,
     experiencePresets: EXPERIENCE_PRESETS,
     experienceDefaults: EXPERIENCE_DEFAULTS,
@@ -405,19 +340,6 @@ function buildOnboardingPage() {
   const checkMark = '<span class="ob-choice__mark" aria-hidden="true">'
     + elements.icon('check', { size: 11, strokeWidth: 3 })
     + '</span>';
-
-  const presetCards = PANEL_LAYOUT_THEMES.map((preset) => {
-    const selected = preset.id === DEFAULT_LAYOUT_ID;
-    return `
-        <button type="button" class="nb-card nb-card--interactive ob-choice${selected ? ' is-selected' : ''}" data-layout="${escapeHtml(preset.id)}" aria-pressed="${selected ? 'true' : 'false'}">
-          <span class="ob-choice__preview">${buildLayoutPreview(preset.layout)}</span>
-          <span class="ob-choice__body">
-            <span class="nb-card__title">${escapeHtml(preset.name)}</span>
-            <span class="nb-card__desc">${escapeHtml(preset.description)}</span>
-          </span>
-          ${checkMark}
-        </button>`;
-  }).join('');
 
   const engineCards = data.searchEngines.map((engine) => {
     const selected = engine.id === EXPERIENCE_DEFAULTS.searchEngine;
@@ -471,7 +393,6 @@ function buildOnboardingPage() {
   // experience description) read undefined fields and never rendered.
   const ONBOARDING_PAGE_DATA_JSON = JSON.stringify({
     payload: data,
-    defaultLayoutId: DEFAULT_LAYOUT_ID,
     defaultExperiencePreset: DEFAULT_EXPERIENCE_PRESET
   }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
@@ -650,8 +571,6 @@ function buildOnboardingPage() {
       font: inherit;
       color: inherit;
     }
-    .ob-choice__preview { flex: none; width: 132px; }
-    .ob-choice__preview .nb-layout-preview { height: 64px; }
     .ob-choice__avatar {
       display: flex;
       align-items: center;
@@ -780,7 +699,6 @@ function buildOnboardingPage() {
 
     @media (max-width: 760px) {
       .ob-wizard { padding: var(--nb-space-4) 0 var(--nb-space-6); }
-      .ob-choice__preview { display: none; }
       .ob-status { position: static; max-width: none; }
       .ob-footer { flex-direction: column; }
     }
@@ -802,7 +720,7 @@ function buildOnboardingPage() {
         <section class="ob-screen ob-welcome" data-screen="0">
           ${heroLogo}
           <h1 class="ob-welcome-title">Meet Napture</h1>
-          <p class="ob-welcome-lede">A fast, private browser that fits the way you work. Set up your layout, search engine and privacy once.</p>
+          <p class="ob-welcome-lede">A fast, private browser that fits the way you work. Set up your panels, search engine and privacy once.</p>
           ${elements.button({ label: "Let's set it up", variant: 'primary', size: 'lg', className: 'nb-btn--rounded', id: 'start' })}
         </section>
 
@@ -812,10 +730,8 @@ function buildOnboardingPage() {
               <span class="ob-head-icon">${elements.icon('toolbar', { size: 22 })}</span>
               <h1 class="ob-title">Set up your panels</h1>
             </div>
-            <p class="ob-lede">Choose the starting layout. It decides where tabs, the address bar and your tools live; you can drag widgets around and save your own layout later.</p>
+            <p class="ob-lede">Choose what to show in your panels. You can add, remove or move widgets in the panel editor later.</p>
           </header>
-          <div class="ob-choice-list" id="layout-grid">${presetCards}
-          </div>
           <section class="nb-section ob-section">
             <header class="nb-section__header">
               <h2 class="nb-section__title">Widgets to include</h2>
@@ -996,7 +912,6 @@ module.exports = {
   SEARCH_ENGINES,
   COOKIE_CHOICES,
   applyWidgetChoices,
-  buildLayoutPreview,
   normalizeExperience,
   buildOnboardingSettings,
   ensureOnboardingState,

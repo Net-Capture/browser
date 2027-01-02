@@ -7,7 +7,6 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
   var FINAL_STEP = STEP_COUNT - 1;
   var state = {
     step: 0,
-    layout: PAGE_DATA.defaultLayoutId,
     widgets: { pinned: true, bookmarks: true, activeWidgets: true, downloads: true, history: true },
     experience: Object.assign({ preset: PAGE_DATA.defaultExperiencePreset }, DATA.experienceDefaults),
     importTypes: { bookmarks: true, history: true, cookies: false },
@@ -106,7 +105,6 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
   }
 
   function renderSummary() {
-    var preset = DATA.presets.filter(function (entry) { return entry.id === state.layout; })[0] || DATA.presets[0];
     var engine = DATA.searchEngines.filter(function (entry) { return entry.id === state.experience.searchEngine; })[0];
     var importLabel = 'Start fresh \u2014 no import';
     if (state.importTarget) {
@@ -119,7 +117,6 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
     var importedTypes = importDataTypeNames();
     if (importedTypes) importLabel += ' \u2014 ' + importedTypes;
     var rows = [
-      ['Panel layout', preset.name],
       ['Widgets', enabledWidgetNames()],
       ['Search engine', engine ? engine.name : state.experience.searchEngine],
       ['Ad & tracker blocker', onOff(state.experience.adBlock)],
@@ -178,17 +175,8 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
     }
   }
 
-  // Layout and engine rows are single-choice cards: the click sets the value
-  // and moves the filled check, exactly like the aria-pressed state says.
-  function selectLayout(id) {
-    state.layout = id;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-layout]'), function (card) {
-      var active = card.getAttribute('data-layout') === id;
-      card.classList.toggle('is-selected', active);
-      card.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
-  }
-
+  // Engine rows are single-choice cards: the click sets the value and moves
+  // the filled check, exactly like the aria-pressed state says.
   function selectEngine(id) {
     state.experience.searchEngine = id;
     Array.prototype.forEach.call(document.querySelectorAll('[data-engine]'), function (card) {
@@ -222,7 +210,6 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
 
   function choicesPayload() {
     return {
-      layout: state.layout,
       widgets: state.widgets,
       experience: state.experience
     };
@@ -241,7 +228,7 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
     if (state.busy) return;
     state.busy = true;
     setStatus('');
-    showOverlay('Finishing up', 'Saving your layout and preferences\u2026', true);
+    showOverlay('Finishing up', 'Saving your preferences\u2026', true);
     leave().then(function () {
       hideOverlay();
     }).catch(function (error) {
@@ -274,11 +261,6 @@ var PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
       showOverlay('Import failed', (error && error.message) || 'The import could not start.', false);
     });
   }
-
-  document.getElementById('layout-grid').addEventListener('click', function (event) {
-    var card = event.target.closest('[data-layout]');
-    if (card) selectLayout(card.getAttribute('data-layout'));
-  });
 
   document.getElementById('engine-grid').addEventListener('click', function (event) {
     var card = event.target.closest('[data-engine]');

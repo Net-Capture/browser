@@ -2538,8 +2538,7 @@ try {
 // normally. Runs before any window is created.
 try { onboarding.ensureOnboardingState({ getSetting, setSetting }); } catch (e) {}
 // A brand-new profile starts on the "Tab strip with toolbar and bookmarks"
-// layout, the same preset the setup wizard offers first. Finishing setup
-// replaces this with the layout the user picked there.
+// layout. Setup keeps this layout and only changes its widget choices.
 try {
   if (getSetting('onboardingComplete', true) === false && getSetting('panelLayout', null) === null) {
     const { getPanelLayoutTheme } = require('./panel-layout-themes');
