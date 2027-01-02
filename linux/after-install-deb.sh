@@ -10,6 +10,44 @@ esac
 
 resources="/opt/Napture/resources"
 
+# Electron's Chromium sandbox needs unprivileged user namespaces. Ubuntu 24.04
+# and later block them for programs without an AppArmor profile, so install the
+# profile that electron-builder bundles for this binary and load it. This runs
+# before the repository dependency check so a missing curl or gpg cannot stop
+# the browser from starting.
+profile="$resources/apparmor-profile"
+if [ -f "$profile" ] && command -v apparmor_status >/dev/null 2>&1 && apparmor_status --enabled >/dev/null 2>&1; then
+  # Check that this AppArmor version accepts the bundled profile before install.
+  # Ubuntu 22.04 uses AppArmor 3, which does not know abi/4.0.
+  if command -v apparmor_parser >/dev/null 2>&1 && apparmor_parser --skip-kernel-load --debug "$profile" >/dev/null 2>&1; then
+    install -D -m 0644 "$profile" /etc/apparmor.d/napture
+    if ! { [ -x /usr/bin/ischroot ] && /usr/bin/ischroot; } && command -v apparmor_parser >/dev/null 2>&1; then
+      apparmor_parser --replace --write-cache --skip-read-cache /etc/apparmor.d/napture || true
+    fi
+  else
+    echo "Skipping the installation of the AppArmor profile as this version of AppArmor does not seem to support the bundled profile"
+  fi
+fi
+
+# Use the setuid helper on systems where user namespaces do not work. On
+# Ubuntu 24.04 and later the profile above allows the namespace sandbox.
+sandbox="/opt/Napture/chrome-sandbox"
+if [ -f "$sandbox" ]; then
+  if [ -L /proc/self/ns/user ] && unshare --user true >/dev/null 2>&1; then
+    chmod 0755 "$sandbox" || true
+  else
+    chown root:root "$sandbox" || true
+    chmod 4755 "$sandbox" || true
+  fi
+fi
+
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime >/dev/null 2>&1 || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+
 # Do not write an APT source for a keyring that is not there or with tools that
 # cannot finish the setup. curl and gpg are checked as well: the repository
 # instructions and key rotation need them, and a fresh image may not ship curl.
