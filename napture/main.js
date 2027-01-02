@@ -7596,6 +7596,8 @@ function removeExtensionToolbarButton(extensionId) {
   writeToolbarLayoutSetting(layout.filter((item) => item && item.id !== itemId));
 }
 
+let applyingSyncedExtensions = false;
+
 function broadcastExtensionsChanged() {
   const payload = extensionHost.list();
   try { extensionProxy.syncExtensions(); } catch (e) {}
@@ -7610,6 +7612,13 @@ function broadcastExtensionsChanged() {
         view.webContents.send('extensions-changed', payload);
       }
     }
+  }
+  if (!applyingSyncedExtensions) {
+    try {
+      if (syncEngine && typeof syncEngine.isLinked === 'function' && syncEngine.isLinked()) {
+        scheduleDebouncedSyncPush();
+      }
+    } catch (e) {}
   }
 }
 
@@ -9889,10 +9898,65 @@ function scheduleDebouncedSyncPush() {
 }
 setHistoryChangeListener(scheduleDebouncedSyncPush);
 
-// The installed extensions list is sent as information only. Each computer
-// keeps its own extensions.
+// Installed extensions follow the linked computers. The adapter lists them and
+// makes this computer match the list sent by the other computer.
+function syncedExtensionInfo(ext) {
+  const out = { id: ext.id, name: ext.name || ext.id, version: ext.version || '' };
+  if (ext.source === 'store' || ext.source === 'shop' || ext.source === 'zip') out.source = ext.source;
+  if (typeof ext.shopSlug === 'string' && ext.shopSlug) out.shopSlug = ext.shopSlug;
+  return out;
+}
+
+async function applySyncedExtensions(list) {
+  const wanted = new Map();
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item.id !== 'string' || !item.id) continue;
+    if (!wanted.has(item.id)) wanted.set(item.id, item);
+  }
+  applyingSyncedExtensions = true;
+  try {
+    let changed = false;
+    for (const ext of extensionHost.list()) {
+      if (wanted.has(ext.id)) continue;
+      try {
+        await extensionHost.remove(ext.id);
+        destroyExtensionPopupsForExtension(ext.id);
+        removeExtensionToolbarButton(ext.id);
+        extensionContextMenus.delete(ext.id);
+        extensionMenuSyncAt.delete(ext.id);
+        changed = true;
+      } catch (e) {
+        console.warn('[Sync] Could not remove extension ' + ext.id + ':', e && e.message);
+      }
+    }
+    for (const [id, item] of wanted) {
+      if (extensionHost.getDescriptor(id)) continue;
+      let installed = null;
+      try {
+        if (item.source === 'shop' && item.shopSlug && typeof extensionHost.installFromShop === 'function') {
+          installed = await extensionHost.installFromShop(item.shopSlug, { reuseId: id });
+        } else if (item.source !== 'zip') {
+          installed = await extensionHost.installFromStore(id);
+        }
+      } catch (e) {
+        console.warn('[Sync] Could not install extension ' + id + ':', e && e.message);
+      }
+      if (installed) {
+        addExtensionToolbarButton(installed);
+        refreshExtensionContextMenus(installed.id).catch(() => {});
+        changed = true;
+      }
+    }
+    if (changed) broadcastExtensionsChanged();
+    return extensionHost.list().map(syncedExtensionInfo);
+  } finally {
+    applyingSyncedExtensions = false;
+  }
+}
+
 syncEngine.setExtensionsAdapter({
-  get: () => extensionHost.list().map((ext) => ({ id: ext.id, name: ext.name, version: ext.version }))
+  get: () => extensionHost.list().map(syncedExtensionInfo),
+  apply: (list) => applySyncedExtensions(list)
 });
 
 // Configure real-time sync broadcast to all active windows

@@ -1254,6 +1254,33 @@ async function updateFromShop(input, options = {}) {
   }
 }
 
+// Install a Napture Extension Shop extension by slug. Used by Sync to add an
+// extension that another linked computer has installed.
+async function installFromShop(slug, options = {}) {
+  const cleanSlug = typeof slug === 'string' ? slug.trim() : '';
+  if (!shopInstall.isValidShopSlug(cleanSlug)) return null;
+  const zipUrl = shopInstall.buildShopZipUrl(cleanSlug);
+  if (!zipUrl) return null;
+  const reuseId = options && typeof options.reuseId === 'string' && isValidExtensionId(options.reuseId)
+    ? options.reuseId
+    : null;
+  let tmpDir = '';
+  try {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'napture-shop-sync-'));
+    const zipPath = path.join(tmpDir, cleanSlug + '.zip');
+    await downloadShopZip(zipUrl, zipPath, { t, timeoutMs: options && options.timeoutMs });
+    return await installFromZip(zipPath, {
+      source: 'shop',
+      shopSlug: cleanSlug,
+      ...(reuseId ? { reuseId } : {})
+    });
+  } finally {
+    if (tmpDir) {
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
+    }
+  }
+}
+
 // Check every shop-installed extension and install newer builds. Errors for
 // one extension do not stop the others and never throw to the caller.
 async function updateShopExtensions(options = {}) {
@@ -1337,6 +1364,7 @@ module.exports = {
   readZipManifestInfo,
   updateFromStore,
   updateFromShop,
+  installFromShop,
   updateShopExtensions,
   updateAll,
   checkShopUpdates,

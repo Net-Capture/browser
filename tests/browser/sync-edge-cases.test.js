@@ -793,23 +793,28 @@ describe('Napture Sync edge cases', () => {
     expect(({}).polluted).toBeUndefined();
   });
 
-  test('does not add or remove extensions on the other computer', async () => {
+  test('adds and removes extensions on the other computer', async () => {
     const a = makeClient(server, 'A');
     const b = makeClient(server, 'B');
     a.setExtensions([{ id: 'ext-a', name: 'A', version: '1.0' }, { id: 'ext-b', name: 'B', version: '1.0' }]);
     b.setExtensions([{ id: 'ext-b', name: 'B', version: '1.0' }]);
     await firstSync(a, b);
 
-    expect(b.getExtensions()).toEqual([{ id: 'ext-b', name: 'B', version: '1.0' }]);
+    expect(b.getExtensions().map((ext) => ext.id)).toEqual(['ext-a', 'ext-b']);
     expect(a.getExtensions().map((ext) => ext.id)).toEqual(['ext-a', 'ext-b']);
 
-    const result = await b.engine.applyEntry({ kind: 'extensions', itemId: 'ext-a', value: { id: 'ext-a', name: 'A', version: '1.0' } }, 999, { fromRemote: true });
-    expect(result.applied).toBe(false);
-    expect(b.getExtensions()).toEqual([{ id: 'ext-b', name: 'B', version: '1.0' }]);
-
+    a.setExtensions([{ id: 'ext-a', name: 'A', version: '1.0' }, { id: 'ext-b', name: 'B', version: '1.0' }, { id: 'ext-c', name: 'C', version: '2.0' }]);
+    await a.engine.syncNow();
     await b.engine.syncNow();
+    expect(b.getExtensions().map((ext) => ext.id)).toEqual(['ext-a', 'ext-b', 'ext-c']);
+
+    a.setExtensions([{ id: 'ext-b', name: 'B', version: '1.0' }, { id: 'ext-c', name: 'C', version: '2.0' }]);
+    await a.engine.syncNow();
+    await b.engine.syncNow();
+    expect(b.getExtensions().map((ext) => ext.id)).toEqual(['ext-b', 'ext-c']);
+
     const next = await b.engine.syncNow();
     expect(next.push.pushed).toBe(0);
-    expect(a.getExtensions().map((ext) => ext.id)).toEqual(['ext-a', 'ext-b']);
+    expect(a.getExtensions().map((ext) => ext.id)).toEqual(['ext-b', 'ext-c']);
   });
 });
