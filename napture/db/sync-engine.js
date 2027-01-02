@@ -46,6 +46,7 @@ const FIRST_SYNC_RESUME_VERSION = 1;
 const MAX_ENTRY_NUMBER = 100000000;
 const FIRST_SYNC_MAX_STAGED_ENTRIES = 50000;
 const FIRST_SYNC_MAX_STAGED_BYTES = 64 * 1024 * 1024;
+const EXTENSIONS_SYNC_VERSION = 2;
 
 const KEYS = {
   pairId: 'sync_pair_id',
@@ -70,6 +71,7 @@ const KEYS = {
   unlinkedReason: 'sync_unlinked_reason',
   linkVersion: 'sync_link_version',
   extensionsList: 'sync_extensions_list',
+  extensionsVersion: 'sync_extensions_sync_version',
   confirmPending: 'sync_confirm_pending',
   lastIssue: 'sync_last_issue',
   lastError: 'sync_last_error'
@@ -487,13 +489,29 @@ function normalizeHistoryItem(item) {
 
 function normalizeExtensionItem(item) {
   if (!item || typeof item !== 'object') return null;
-  const id = typeof item.id === 'string' ? item.id : '';
+  const id = typeof item.id === 'string' ? item.id.trim() : '';
   if (!id) return null;
-  return {
+  const out = {
     id,
-    name: typeof item.name === 'string' ? item.name : id,
+    name: typeof item.name === 'string' && item.name ? item.name : id,
     version: typeof item.version === 'string' ? item.version : ''
   };
+  if (item.source === 'store' || item.source === 'shop' || item.source === 'zip') out.source = item.source;
+  if (typeof item.shopSlug === 'string' && item.shopSlug) out.shopSlug = item.shopSlug;
+  return out;
+}
+
+function sanitizeExtensionsList(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of value) {
+    const ext = normalizeExtensionItem(item);
+    if (!ext || seen.has(ext.id)) continue;
+    seen.add(ext.id);
+    out.push(ext);
+  }
+  return out;
 }
 
 function itemKey(entry) {
@@ -708,6 +726,20 @@ function createSyncEngine(deps = {}) {
     updateBaselineEntries(updates);
   }
 
+  // Links made before extensions were synced already passed their extension
+  // entries. Drop the old extension baseline once so the next sync sends the
+  // extension list again and the other computer installs what is missing.
+  function migrateExtensionsBaseline() {
+    if (get(KEYS.extensionsVersion, null) === EXTENSIONS_SYNC_VERSION) return;
+    const baseline = loadBaseline();
+    const updates = new Map();
+    for (const key of Object.keys(baseline)) {
+      if (key.startsWith('extensions:')) updates.set(key, null);
+    }
+    updateBaselineEntries(updates);
+    set(KEYS.extensionsVersion, EXTENSIONS_SYNC_VERSION);
+  }
+
   function listExtensions() {
     if (extensionsAdapter && typeof extensionsAdapter.get === 'function') {
       try {
@@ -723,6 +755,29 @@ function createSyncEngine(deps = {}) {
     }
     const stored = get(KEYS.extensionsList, []);
     return Array.isArray(stored) ? stored : [];
+  }
+
+  async function applyExtensionsList(list) {
+    const clean = sanitizeExtensionsList(list);
+    if (extensionsAdapter && typeof extensionsAdapter.apply === 'function') {
+      try {
+        const result = await extensionsAdapter.apply(clean);
+        if (Array.isArray(result)) return sanitizeExtensionsList(result);
+      } catch (e) {
+        try { console.warn('[sync] Could not apply extensions:', (e && e.message) || e); } catch (err) {}
+      }
+      return collectExtensionsList();
+    }
+    if (typeof deps.applyExtensionsList === 'function') {
+      try {
+        const result = await deps.applyExtensionsList(clean);
+        if (Array.isArray(result)) return sanitizeExtensionsList(result);
+      } catch (e) {
+        try { console.warn('[sync] Could not apply extensions:', (e && e.message) || e); } catch (err) {}
+      }
+      return collectExtensionsList();
+    }
+    return collectExtensionsList();
   }
 
   function getDeviceId() {
@@ -913,6 +968,7 @@ function createSyncEngine(deps = {}) {
     set(KEYS.entryNumber, 0);
     set(KEYS.firstSyncChoice, null);
     set(KEYS.firstSyncDone, false);
+    set(KEYS.extensionsVersion, null);
     clearFirstSyncResume();
     set(KEYS.confirmPending, false);
     set(KEYS.lastIssue, null);
@@ -1125,8 +1181,8 @@ function createSyncEngine(deps = {}) {
     replacePinned(pins);
     const history = (Array.isArray(snap.history) ? snap.history : []).map(normalizeHistoryItem).filter(Boolean);
     replaceHistory(history);
-    // The extensions list is information only and is never applied remotely.
-    const extensions = [];
+    const requestedExtensions = sanitizeExtensionsList(snap.extensions);
+    const extensions = await applyExtensionsList(requestedExtensions);
 
     set(KEYS.outbox, []);
     set(KEYS.itemVersions, {});
@@ -1134,6 +1190,7 @@ function createSyncEngine(deps = {}) {
     set(KEYS.appliedNumber, applied);
     set(KEYS.firstSyncChoice, 'other');
     set(KEYS.firstSyncDone, true);
+    set(KEYS.extensionsVersion, EXTENSIONS_SYNC_VERSION);
     const baseline = new Map();
     for (const [key, entry] of collectItems()) baseline.set(key, entry.value);
     replaceBaseline(baseline);
@@ -1353,7 +1410,25 @@ function createSyncEngine(deps = {}) {
         baselineValue = null;
         break;
       }
-      case 'extensions':
+      case 'extensions': {
+        const targetId = entry.itemId;
+        if (!targetId) return { applied: false, reason: 'bad_entry' };
+        const current = collectExtensionsList();
+        let next;
+        if (entry.value === null || entry.value === undefined) {
+          next = current.filter((ext) => ext.id !== targetId);
+        } else {
+          if (typeof entry.value !== 'object') return { applied: false, reason: 'bad_entry' };
+          const ext = normalizeExtensionItem({ ...entry.value, id: entry.value.id || targetId });
+          if (!ext) return { applied: false, reason: 'bad_entry' };
+          next = current.filter((item) => item.id !== ext.id);
+          next.push(ext);
+        }
+        const appliedList = await applyExtensionsList(next);
+        baselineValue = appliedList.find((ext) => ext.id === targetId) || null;
+        addContextUpdate(ctx, { importedExtensions: appliedList });
+        break;
+      }
       case 'cookies':
         return { applied: false, reason: 'local_only' };
       default:
@@ -1837,6 +1912,7 @@ function createSyncEngine(deps = {}) {
 
       set(KEYS.firstSyncChoice, 'this');
       set(KEYS.firstSyncDone, true);
+      set(KEYS.extensionsVersion, EXTENSIONS_SYNC_VERSION);
       set(KEYS.outbox, []);
       set(KEYS.confirmPending, false);
       set(KEYS.lastError, null);
@@ -2272,6 +2348,7 @@ function createSyncEngine(deps = {}) {
         }
       }
       freeStaged('extensions');
+      const appliedExtensions = await applyExtensionsList(extensions);
 
       if (typeof deps.applyFirstSyncSnapshot === 'function') {
         deps.applyFirstSyncSnapshot({
@@ -2279,7 +2356,7 @@ function createSyncEngine(deps = {}) {
           tree,
           pins: finalPins,
           history,
-          extensions: [],
+          extensions: appliedExtensions,
           settingAll: Object.fromEntries(Array.from(settingKeys).filter((key) => isSyncableSettingKey(key)).map((key) => [key, Object.prototype.hasOwnProperty.call(incomingSettings, key) ? incomingSettings[key] : null]))
         });
       } else {
@@ -2308,6 +2385,7 @@ function createSyncEngine(deps = {}) {
       set(KEYS.appliedNumber, applied);
       set(KEYS.firstSyncChoice, 'other');
       set(KEYS.firstSyncDone, true);
+      set(KEYS.extensionsVersion, EXTENSIONS_SYNC_VERSION);
       set(KEYS.unlinked, false);
       set(KEYS.lastSyncedAt, now());
       clearFirstSyncResume();
@@ -2328,10 +2406,10 @@ function createSyncEngine(deps = {}) {
         importedPinnedSites: finalPins,
         importedHistory: [],
         historyChanged: history.length > 0,
-        importedExtensions: [],
+        importedExtensions: appliedExtensions,
         snapshot: true
       });
-      let summary = `Received ${history.length} history items, ${nodes.size} bookmarks, ${finalPins.length} pinned sites, and ${extensions.length} extensions.`;
+      let summary = `Received ${history.length} history items, ${nodes.size} bookmarks, ${finalPins.length} pinned sites, and ${appliedExtensions.length} extensions.`;
       if (skipped > 0) summary += ` Skipped ${skipped} unreadable entries.`;
       emitProgress({
         stage: 'done',
@@ -2497,6 +2575,7 @@ function createSyncEngine(deps = {}) {
         canceledError.canceled = true;
         throw canceledError;
       }
+      migrateExtensionsBaseline();
       captureLocalChanges();
       emitProgress({
         stage: 'upload',
@@ -2669,6 +2748,7 @@ function createSyncEngine(deps = {}) {
     set(KEYS.entryNumber, 0);
     set(KEYS.firstSyncChoice, null);
     set(KEYS.firstSyncDone, false);
+    set(KEYS.extensionsVersion, null);
     clearFirstSyncResume();
     set(KEYS.confirmPending, false);
     set(KEYS.lastIssue, null);
@@ -3022,6 +3102,7 @@ module.exports = {
   normalizePin,
   normalizeHistoryItem,
   normalizeExtensionItem,
+  sanitizeExtensionsList,
   encryptPayload: syncCrypto.encryptPayload,
   decryptPayload: syncCrypto.decryptPayload,
   encryptEntry: syncCrypto.encryptEntry,
