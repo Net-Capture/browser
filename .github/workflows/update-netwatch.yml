@@ -11,10 +11,11 @@ name: Update NetWatch blocklist
 # fine-grained personal access token with Contents and Pull requests read/write
 # access to this repository as the NETWATCH_PR_TOKEN repository secret, or turn
 # that setting on in the organization settings.
+
 on:
   schedule:
-    - cron: '0 8 * * *'   # 4am Toronto during EDT (approx. Mar–Nov); 3am during EST
-  workflow_dispatch:
+    - cron: '0 4 * * *'      
+      timezone: 'America/Toronto'
 
 permissions:
   contents: write
