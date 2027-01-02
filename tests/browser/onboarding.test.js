@@ -10,7 +10,6 @@ const pageScriptSource = require('fs').readFileSync(require('path').resolve(__di
 const sharedScriptSource = require('fs').readFileSync(require('path').resolve(__dirname, '../../napture/pages/shared-ui.js'), 'utf8');
 const {
   applyWidgetChoices,
-  buildLayoutPreview,
   normalizeExperience,
   buildOnboardingSettings,
   ensureOnboardingState,
@@ -95,9 +94,8 @@ describe('onboarding experience settings', () => {
     expect(experience.searchEngine).toBe(EXPERIENCE_DEFAULTS.searchEngine);
   });
 
-  it('turns the chosen layout and experience into settings rows', () => {
+  it('turns the widget and experience choices into settings rows on the default layout', () => {
     const settings = buildOnboardingSettings({
-      layout: 'arc',
       widgets: allWidgets({ downloads: false }),
       experience: { adBlock: true, blockAi: true, httpsOnly: true, doNotTrack: true, blockCookies: 'all', searchEngine: 'brave' }
     });
@@ -110,13 +108,17 @@ describe('onboarding experience settings', () => {
     expect(settings.memorySaver).toBeUndefined();
 
     const layout = JSON.parse(settings.panelLayout);
-    expect(layout.panels.some((panel) => panel.id === 'panel-sidebar')).toBe(true);
+    expect(layout.version).toBe(getPanelLayoutTheme('chrome').layout.version);
+    expect(layout.panels.map((panel) => panel.id)).toEqual(
+      getPanelLayoutTheme('chrome').layout.panels.map((panel) => panel.id)
+    );
     expect(widgetIds(layout)).not.toContain('downloads-btn');
   });
 
-  it('falls back to the default layout for an unknown preset', () => {
-    const settings = buildOnboardingSettings({ layout: 'nope', widgets: allWidgets() });
+  it('ignores a requested layout preset and keeps the default layout', () => {
+    const settings = buildOnboardingSettings({ layout: 'arc', widgets: allWidgets() });
     const layout = JSON.parse(settings.panelLayout);
+    expect(layout.panels.some((panel) => panel.id === 'panel-sidebar')).toBe(false);
     expect(layout).toEqual(getPanelLayoutTheme('chrome').layout);
   });
 
@@ -156,31 +158,15 @@ describe('onboarding first-run detection', () => {
 describe('onboarding page', () => {
   const html = buildOnboardingPage();
 
-  it('offers every layout preset and import browser', () => {
-    for (const preset of PANEL_LAYOUT_THEMES) expect(html).toContain(`data-layout="${preset.id}"`);
+  it('has no panel layout selector and offers every import browser', () => {
+    for (const preset of PANEL_LAYOUT_THEMES) expect(html).not.toContain(`data-layout="${preset.id}"`);
+    expect(html).not.toContain('id="layout-grid"');
+    expect(html).not.toContain('class="nb-layout-preview"');
+    expect(html).not.toContain('ob-choice__preview');
     for (const browser of ['chrome', 'firefox', 'edge', 'all']) expect(html).toContain(`data-browser="${browser}"`);
   });
 
-  it('previews each preset from its own panels', () => {
-    // A layout thumbnail, not a generic sketch: top panels become strips and a
-    // left panel becomes a column, drawn from the preset's real widgets.
-    const chrome = buildLayoutPreview(getPanelLayoutTheme('chrome').layout);
-    const arc = buildLayoutPreview(getPanelLayoutTheme('arc').layout);
-    const napture = buildLayoutPreview(getPanelLayoutTheme('napture').layout);
-
-    expect(chrome.match(/nb-layout-preview__strip/g)).toHaveLength(3);
-    expect(chrome).not.toContain('nb-layout-preview__col');
-    expect(arc.match(/nb-layout-preview__strip/g)).toHaveLength(1);
-    expect(arc).toContain('nb-layout-preview__col');
-    expect(napture).toContain('nb-layout-preview__chip--address');
-    expect(napture).toContain('nb-layout-preview__chip--pin');
-    expect(html).toContain('class="nb-layout-preview"');
-    expect(html).not.toContain('ob-preview');
-  });
-
-  it('starts on the tab strip with toolbar and bookmarks and the Balanced preset', () => {
-    expect(html).toContain('data-layout="chrome" aria-pressed="true"');
-    expect(html).toContain('data-layout="napture" aria-pressed="false"');
+  it('starts on the Balanced preset', () => {
     expect(html).toContain('data-experience="balanced" aria-pressed="true"');
     // The highlighted segment must describe the values the wizard starts with,
     // otherwise Balanced looks selected while its switches say otherwise.
@@ -298,7 +284,7 @@ describe('onboarding page', () => {
     expect(() => new vm.Script(sharedScriptSource)).not.toThrow();
   });
 
-  it('hands the chosen layout to the standalone setup window', () => {
+  it('hands the chosen widgets and preferences to the standalone setup window', () => {
     expect(pageScriptSource).toContain('window.naptureOnboarding');
     expect(pageScriptSource).toContain('.finish(choicesPayload');
     expect(html).not.toContain('napture://welcome');
@@ -383,7 +369,6 @@ describe('onboarding page', () => {
 
     const titles = Array.from(doc.querySelectorAll('#summary .nb-list-item__title')).map((el) => el.textContent);
     expect(titles).toEqual([
-      'Panel layout',
       'Widgets',
       'Search engine',
       'Ad & tracker blocker',
