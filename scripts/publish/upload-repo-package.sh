@@ -95,7 +95,8 @@ for file in "${files[@]}"; do
   index=0
   for part in "${parts[@]}"; do
     if [ "$index" -eq "$((total - 1))" ]; then expected=200; else expected=202; fi
-    status="$(curl -sS -o "$response_file" -w '%{http_code}' -X POST \
+    status="$(curl --http1.1 -sS --retry 5 --retry-all-errors --retry-delay 2 \
+      --retry-max-time 900 --max-time 600 -o "$response_file" -w '%{http_code}' -X POST \
       "$REPO_URL/_publish?channel=$CHANNEL&arch=$arch" \
       -H "Authorization: Bearer $TOKEN" \
       -H "X-Upload-Id: $upload_id" \

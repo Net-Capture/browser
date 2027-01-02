@@ -166,7 +166,8 @@ jobs:
           echo "Uploading $TOTAL chunk(s) in upload $UPLOAD_ID"
           INDEX=0
           for PART in "$RUNNER_TEMP"/flatpak-part-*; do
-            HTTP="$(curl --silent --show-error --max-time 600 \
+            HTTP="$(curl --http1.1 --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+              --retry-max-time 900 --max-time 600 \
               -o "$RUNNER_TEMP/publish-response.json" -w '%{http_code}' \
               -X POST "https://flatpak.napture.xyz/_publish?branch=$FLATPAK_BRANCH&arch=x86_64" \
               -H "Authorization: Bearer $FLATPAK_UPLOAD_TOKEN" \

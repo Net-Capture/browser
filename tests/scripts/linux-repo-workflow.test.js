@@ -75,6 +75,21 @@ describe('APT, DNF and Pacman repository publishing', () => {
     expect(script).toContain('X-Chunk-Total: $total');
   });
 
+  test('repository uploads use HTTP/1.1 and retry transient tunnel failures', () => {
+    const script = fs.readFileSync(uploadScriptPath, 'utf8');
+    expect(script).toContain('--http1.1');
+    expect(script).toContain('--retry 5');
+    expect(script).toContain('--retry-all-errors');
+    expect(script).toContain('--retry-delay 2');
+
+    const flatpak = jobCommands('build-flatpak').find((cmd) => cmd.includes('flatpak.napture.xyz/_publish'));
+    expect(flatpak).toBeDefined();
+    expect(flatpak).toContain('--http1.1');
+    expect(flatpak).toContain('--retry 5');
+    expect(flatpak).toContain('--retry-all-errors');
+    expect(flatpak).toContain('--retry-delay 2');
+  });
+
   test('the build workflow also builds pacman packages but never publishes a release', () => {
     const buildWorkflow = YAML.parse(
       fs.readFileSync(path.resolve(__dirname, '../../.github/workflows/build.yml'), 'utf8')
