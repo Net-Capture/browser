@@ -6,6 +6,54 @@
 set -e
 
 resources="/opt/Napture/resources"
+
+# Do not change pacman.conf or the keyring with tools that are missing. curl and
+# gpg are checked as well: the repository instructions and key rotation need
+# them.
+missing=""
+for tool in curl gpg pacman pacman-key awk head install tr mktemp rm chmod cat; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    missing="$missing
+- $tool"
+  fi
+done
+if [ ! -d /etc/pacman.d ]; then
+  missing="$missing
+- /etc/pacman.d"
+fi
+if [ ! -f "$resources/repo-pacman/napture.gpg" ]; then
+  missing="$missing
+- $resources/repo-pacman/napture.gpg"
+fi
+if [ ! -f "$resources/repo-pacman/fingerprint" ]; then
+  missing="$missing
+- $resources/repo-pacman/fingerprint"
+fi
+if [ -n "$missing" ]; then
+  message="Napture cannot start because these dependencies are missing:$missing
+
+Install them with:
+  sudo pacman -S --needed curl gnupg
+
+The Napture pacman repository was not added."
+  printf '%s\n' "$message" >&2
+  if command -v logger >/dev/null 2>&1; then
+    logger -t napture "Skipped pacman repository setup: missing dependencies:$missing" 2>/dev/null || true
+  fi
+  # Package post-install runs before Electron starts, so use the desktop's
+  # native dialog helper when a display is available.
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    if command -v zenity >/dev/null 2>&1; then
+      zenity --error --no-markup --title="Napture" --text="$message" >/dev/null 2>&1 || true
+    elif command -v kdialog >/dev/null 2>&1; then
+      kdialog --title "Napture" --error "$message" >/dev/null 2>&1 || true
+    elif command -v xmessage >/dev/null 2>&1; then
+      xmessage -center "$message" >/dev/null 2>&1 || true
+    fi
+  fi
+  exit 0
+fi
+
 version="$(pacman -Q napture 2>/dev/null | awk '{print $2}' | head -n 1 || true)"
 channel="stable"
 case "$version" in

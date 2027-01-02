@@ -358,6 +358,38 @@ describe('Linux package repository wiring', () => {
     expect(script).toContain("printf '%s\\n' apt > /var/lib/napture/package-manager");
   });
 
+  test.each([
+    ['after-install-deb.sh', 'sudo apt install -y curl gnupg'],
+    ['after-install-rpm.sh', 'sudo dnf install -y curl gnupg2'],
+    ['after-install-pacman.sh', 'sudo pacman -S --needed curl gnupg']
+  ])('%s checks dependencies and shows a native message before adding the repository', (name, installHint) => {
+    const script = readScript(name);
+    const checkIndex = script.indexOf('missing=""');
+    const addIndex = script.indexOf('mkdir -p /var/lib/napture');
+
+    expect(checkIndex).toBeGreaterThan(-1);
+    expect(addIndex).toBeGreaterThan(checkIndex);
+    expect(script).toContain('command -v "$tool"');
+    expect(script).toContain('curl gpg');
+    expect(script).toContain('Napture cannot start because these dependencies are missing:');
+    expect(script).toContain(installHint);
+    expect(script).toContain('The Napture');
+    expect(script).toContain('repository was not added.');
+    expect(script).toContain('logger -t napture');
+    expect(script).toContain('zenity');
+    expect(script).toContain('kdialog');
+    expect(script).toContain('xmessage');
+    expect(script).toContain('exit 0');
+    expect(script.indexOf('exit 0', checkIndex)).toBeLessThan(addIndex);
+  });
+
+  test('APT post-install checks the keyring path and the bundled key before writing the source', () => {
+    const script = readScript('after-install-deb.sh');
+    expect(script).toContain('[ ! -d /usr/share/keyrings ]');
+    expect(script).toContain('repo-apt/napture-archive-keyring.gpg');
+    expect(script.indexOf('/usr/share/keyrings')).toBeLessThan(script.indexOf('version="$(dpkg-query'));
+  });
+
   test('APT post-remove removes repository files only on real removal', () => {
     const script = readScript('after-remove-deb.sh');
     expect(script).toContain('remove|purge)');
